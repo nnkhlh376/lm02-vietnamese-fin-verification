@@ -340,7 +340,7 @@ Các file tối thiểu theo kế hoạch v7:
 | **Trang** | Gold policy, candidate labels, evaluator E1–E3, bootstrap, 50% kiểm PDF TEST, error analysis | Dùng candidate cache Long và gold Nhân; xuất metrics và chart cho paper |
 | **Long** | Shared model client, hai LLM generator/candidate cache, B0/B1, Evidence/Period/Unit, orchestrator P1, E4, README/archive | Có D3 cache/fixtures để Trang bắt đầu; import Spec/Formula/B2 từ Linh qua contract |
 
-**Seminar 15 slide:** Linh 1–4 & 11; Trang 5–6 & 12–13 (Related Work, gap, RQs, metrics); Nhân 7–9 & 15, ghép deck; Long 10 & 14.
+**Seminar 15 slide:** Linh 1–4 & 11; Trang 5–6 & 12–13 (Related Work, gap, RQs, metrics); Nhân 7–9 & 15; Long 10 & 14. Owner slide cung cấp **nội dung**; **Trang làm toàn bộ slide/ghép deck** (cập nhật 07/12).
 
 **Mốc** (lịch nhóm v7; cập nhật chỉ khi nhóm duyệt):
 
@@ -352,7 +352,7 @@ Các file tối thiểu theo kế hoạch v7:
 | G3 | **D19–D21 — 25–27/12** | Mục tiêu 150–200 QA, 80–100 test theo công ty, **100% evidence TEST kiểm PDF**, cache, runner | 100–120 QA + giới hạn; bỏ ablation mở rộng trước |
 | G4 | **D24 — 30/12** | PDF ACL, slides, data/code/notebook/README, links và rerun | 31/12 chỉ dự phòng/nộp, không thêm tính năng |
 
-Seminar chưa có ngày S cố định. Outline duyệt S−4; deck ghép S−2; rehearsal S−1. Nếu S sát với gate kỹ thuật, **dùng kế hoạch thí nghiệm**, không tự tạo số liệu kết quả.
+**Seminar S = 11/12/2026.** Linh outline S−4 (07/12); nội dung gửi Trang và Trang ghép deck S−2 (09/12); rehearsal S−1 (10/12). Nếu S sát với gate kỹ thuật, **dùng kế hoạch thí nghiệm**, không tự tạo số liệu kết quả.
 
 ---
 
@@ -491,7 +491,8 @@ Phụ thuộc cần bàn giao cho ai:
 
 - Linh: slide 1–4, 11 — motivation, problem, input/output, P1 concept.
 - Trang: slide 5–6, 12–13 — **Related Work, research gap, RQ1–RQ3** (survey ACL 2026 làm nền; FinVerify là tham khảo phương pháp; gap theo §2.1), baseline, metrics/experiments.
-- Nhân: slide 7–9, 15 — dữ liệu Việt, audit, gold QA, references; ghép deck.
+- Nhân: slide 7–9, 15 — dữ liệu Việt, audit, gold QA, references (nội dung).
+- Trang: dựng toàn bộ slide và ghép deck từ outline của Linh + nội dung các thành viên.
 - Long: slide 10, 14 — generator/cache, timeline và risks.
 
 **Final ACL Short Paper (tiếng Anh):** Abstract; Introduction; Problem/Background; Related Work; Method; Experimental Setup; Results & Analysis; Conclusion/Future Work; Summary of proposed method khi phù hợp; link data/code/notebook. **Nội dung chính ≤4 trang**, References ngoài 4 trang. Điều quan trọng là **thực nghiệm và giải thích**, không phải tóm tắt dài bài báo.
