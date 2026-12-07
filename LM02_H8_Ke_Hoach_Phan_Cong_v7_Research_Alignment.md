@@ -278,6 +278,22 @@ Nhân tạo gold_answer, gold_formula và gold_evidence bằng script riêng d�
 
 Mỗi mã việc có một owner rõ ràng. Đặc biệt, Nhân có quyền sở hữu và tự triển khai generate_gold_qa.py, Trang kiểm định chất lượng nhãn; không dùng P1, Question Specification hay Formula Registry làm nguồn sự thật cho gold. Reviewer chỉ kiểm tra và phê duyệt; không thay owner.
 
+### 6.1. Quy trình PR và bảo vệ `main` (cập nhật 07/12)
+
+`main` được bảo vệ, áp dụng cho mọi người kể cả admin: không push thẳng, không force-push. Mọi thay đổi (code, dữ liệu, tài liệu) đi qua pull request; CI phải qua; không bắt buộc người khác duyệt trước G3.
+
+| **BƯỚC** | **VIỆC CẦN LÀM** |
+|----------|------------------|
+| 1. Tạo nhánh | Mỗi issue một nhánh từ `main` mới nhất, tên `<người>/<số issue>-<mô tả>`, ví dụ `nhan/10-gold-pilot`. |
+| 2. Làm việc | Chỉ sửa file thuộc phần mình theo `.github/CODEOWNERS`; file chung (schema, `pyproject.toml`, `requirements.txt`) phải báo nhóm trước. Có unit test cho phần mới. |
+| 3. Cập nhật | Mỗi ngày `git pull --rebase origin main`; tự sửa conflict trên nhánh của mình. |
+| 4. Mở PR | Dùng mẫu PR, ghi `Closes #<số issue>`; PR nhỏ, gộp trong 1–2 ngày. |
+| 5. CI | Check `test` phải qua: ruff, pytest, chặn verifier/generator đọc gold, chặn `generate_gold_qa.py` import code P1. |
+| 6. Duyệt | Không bắt buộc duyệt trước khi gộp (để không phải chờ nhau); GitHub tự gắn Code Owner của phần bị sửa làm người xem, họ xem lại sau khi gộp. Từ khi khóa TEST (G3, 25–27/12) bật lại bắt buộc 1 người duyệt. |
+| 7. Gộp | Nhánh phải cập nhật theo `main`; chỉ gộp kiểu squash; nhánh tự xóa sau khi gộp. |
+
+Code Owners: Linh — `question_spec`, `formula_registry`, `calculation` và file mặc định; Nhân — `src/data/`; Long — `src/generation/`, các verifier còn lại; Trang — `src/eval/`. Không commit dữ liệu thô, cache candidate hay outputs vào code (xem `.gitignore`).
+
 ## 7. Seminar 17 slide — cập nhật owner
 
 | **SLIDE** | **NỘI DUNG**                                                          | **OWNER** |
