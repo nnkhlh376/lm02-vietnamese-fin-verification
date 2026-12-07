@@ -271,28 +271,30 @@ Nhân tạo gold_answer, gold_formula và gold_evidence bằng script riêng d�
 
 | **THÀNH VIÊN** | **KỸ THUẬT, DỮ LIỆU VÀ ĐÁNH GIÁ**                                                                                                                                                                                                                                                 | **SEMINAR / PAPER**                                                                                |
 |----------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------|
-| Linh           | L01 problem + RQs; L02 Question Spec; L03 Formula Registry, calculation.py/B2, ≥12 unit test; L04 method review P1; L05 kiểm soát G0–G4, tổng biên tập.                                                                                                                           | Slide 1–4, 11; Abstract, Intro, Problem, phần ý tưởng Method, Conclusion, biên tập ACL.            |
-| Nhân           | N01: audit D2 (profile/unit/scope/source) và D4 (dấu chi phí, provider-derived, tên chỉ tiêu); N02: dựng bảng nhiều năm + generate_gold_qa.py độc lập P1 (150–200 QA); N03: kiểm đẳng thức, PDF mẫu 3–5 ô/bảng và 50% evidence TEST; N04: tập U; N05: hỗ trợ kiểm nhãn / dữ liệu. | Nội dung slide 7–9, 15 (Trang dựng slide); Experimental Setup: dữ liệu, QA generation độc lập, audit và provenance. |
-| Trang          | T01 gold policy; T02 auto-label candidate + audit ≥20% và toàn bộ ca mơ hồ; T03 evaluator; T04 E1–E3, bootstrap và biểu đồ; T05 khóa test, 50% PDF evidence TEST, adjudication & error analysis.                                                                                  | Slide 5–6, 12–13; Related Work, Results & Analysis, References review.                             |
-| Long           | G01 repo/schema/client; G02 generator 2 LLM + cache; G03 B0 và B1 LLM-as-a-Judge (D10–D16); G04 Evidence/Period/Unit Checks; G05 P1 orchestrator, E4, README và đóng gói.                                                                                                         | Slide 10, 14; Implementation trong Method, model/config trong Setup.                               |
+| Linh           | L01 problem + RQs; L02 Question Spec; L03 Formula Registry, calculation.py/B2, ≥12 unit test; L04 method review P1; L05 kiểm soát G0–G4, tổng biên tập.                                                                                                                           | Slide 1–4, 11, 15; Abstract, Intro, Problem, phần ý tưởng Method, Conclusion, biên tập ACL.            |
+| Nhân           | N01: audit D2 (profile/unit/scope/source) và D4 (dấu chi phí, provider-derived, tên chỉ tiêu); N02: dựng bảng nhiều năm + generate_gold_qa.py độc lập P1 (150–200 QA); N03: kiểm đẳng thức, PDF mẫu 3–5 ô/bảng và 50% evidence TEST; N04: tập U; N05: hỗ trợ kiểm nhãn / dữ liệu. | Nội dung slide 7–9, 17 (Trang dựng slide); Experimental Setup: dữ liệu, QA generation độc lập, audit và provenance. |
+| Trang          | T01 gold policy; T02 auto-label candidate + audit ≥20% và toàn bộ ca mơ hồ; T03 evaluator; T04 E1–E3, bootstrap và biểu đồ; T05 khóa test, 50% PDF evidence TEST, adjudication & error analysis.                                                                                  | Slide 5–6, 12–14; Related Work, Results & Analysis, References review.                             |
+| Long           | G01 repo/schema/client; G02 generator 2 LLM + cache; G03 B0 và B1 LLM-as-a-Judge (D10–D16); G04 Evidence/Period/Unit Checks; G05 P1 orchestrator, E4, README và đóng gói.                                                                                                         | Slide 10, 16; Implementation trong Method, model/config trong Setup.                               |
 
 Mỗi mã việc có một owner rõ ràng. Đặc biệt, Nhân có quyền sở hữu và tự triển khai generate_gold_qa.py, Trang kiểm định chất lượng nhãn; không dùng P1, Question Specification hay Formula Registry làm nguồn sự thật cho gold. Reviewer chỉ kiểm tra và phê duyệt; không thay owner.
 
-## 7. Seminar 15 slide — cập nhật owner
+## 7. Seminar 17 slide — cập nhật owner
 
 | **SLIDE** | **NỘI DUNG**                                                          | **OWNER** |
 |-----------|-----------------------------------------------------------------------|-----------|
 | 1–2       | Title & Motivation / Lý do cần kiểm chứng đáp án tài chính            | Linh      |
 | 3–4       | Problem, Input/Output, ví dụ ACCEPT–REJECT–ABSTAIN                    | Linh      |
 | 5–6       | Related Work (survey ACL 2026 làm nền TQA; Direct TQA, LLM-as-a-Judge, Calculation-only, FinVerify), research gap theo mục 1.4.3, RQ1–RQ3 | Trang     |
-| 7–9       | Dữ liệu Việt, quy trình kiểm chứng theo bảng, nhãn gold và data split | Nhân      |
+| 7–9       | Dữ liệu Việt, so với dữ liệu tài liệu tham khảo, kiểm chứng theo bảng, ví dụ QA, gold, split, hạn chế dữ liệu | Nhân      |
 | 10        | Generator hai mô hình + candidate cache / giao tiếp module            | Long      |
 | 11        | Question Spec, Formula Registry, các checks và quyết định 3 lớp; ghi rõ phần kế thừa từ FinVerify và phần nhóm tự thiết kế (mục 4) | Linh      |
-| 12–13     | Baseline B0–P1, metrics, E1–E4 và U                                   | Trang     |
-| 14        | Timeline, risks, milestone và vai trò dự phòng                        | Long      |
-| 15        | References (Nhân biên soạn nội dung; Trang dựng slide)                | Nhân      |
+| 12–13     | Baseline B0–P1, độ đo thường dùng và lý do chọn, E1–E4 và U           | Trang     |
+| 14        | Kế hoạch phân tích kết quả: định lượng, định tính, ca khó             | Trang     |
+| 15        | Hướng phát triển                                                      | Linh      |
+| 16        | Timeline, risks, milestone và vai trò dự phòng                        | Long      |
+| 17        | References (Nhân biên soạn nội dung; Trang dựng slide)                | Nhân      |
 
-Seminar: tối đa 20 slide theo yêu cầu thầy. **Cập nhật 07/12: S = 11/12/2026.** Linh soạn/duyệt outline S−4 (07/12); mỗi người gửi **nội dung** phần slide của mình cho **Trang** trước S−2 (09/12); **Trang làm toàn bộ slide/ghép deck** (chuyển từ Nhân để Nhân tập trung audit D2/D4); toàn nhóm duyệt, diễn tập S−1 (10/12); mỗi người trình bày phần mình. Không trình bày kết quả chưa được chạy như số liệu thật.
+Seminar: tối đa 20 slide theo yêu cầu thầy; outline 17 slide phủ đủ 9 mục yêu cầu (cập nhật 07/12: thêm slide 14 phân tích kết quả, slide 15 hướng phát triển). **Cập nhật 07/12: S = 11/12/2026.** Linh soạn/duyệt outline S−4 (07/12); mỗi người gửi **nội dung** phần slide của mình cho **Trang** trước S−2 (09/12); **Trang làm toàn bộ slide/ghép deck** (chuyển từ Nhân để Nhân tập trung audit D2/D4); toàn nhóm duyệt, diễn tập S−1 (10/12); mỗi người trình bày phần mình. Không trình bày kết quả chưa được chạy như số liệu thật.
 
 ## 8. Timeline 3,5 tuần và gates kiểm soát
 
@@ -328,7 +330,7 @@ Seminar: tối đa 20 slide theo yêu cầu thầy. **Cập nhật 07/12: S = 11
 <td>B2 + executor; Spec/parser; slide 1–4,11</td>
 <td>D4: nộp sign_convention, provider_derived, label_alignment trước khi sinh QA diện rộng; sau đó 10–15 QA pilot qua generate_gold_qa.py, ≥2 bảng logic có audit; U pilot; slides.</td>
 <td>Auto labels pilot, audit 20%, baseline evaluator; slide 5–6,12–13</td>
-<td>D3 cache ≥30 natural candidates; generator batch; B0; Evidence/Period stub; slide 10/14</td>
+<td>D3 cache ≥30 natural candidates; generator batch; B0; Evidence/Period stub; slide 10/16</td>
 </tr>
 <tr class="odd">
 <td>D8–D14<br />
