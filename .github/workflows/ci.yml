@@ -1,0 +1,33 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          pip install ruff pytest
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+      - name: Lint
+        run: ruff check .
+      - name: Unit tests
+        run: |
+          if [ -d tests ]; then pytest -q; else echo "Chưa có tests/, bỏ qua"; fi
+      - name: Verifier/generator không đọc gold
+        run: |
+          for d in src/verifiers src/generation; do
+            if [ -d "$d" ] && grep -rnE "qa_gold|gold_verdict|gold_answer|error_types" "$d"; then
+              echo "::error::$d tham chiếu tới gold"; exit 1; fi
+          done
+      - name: generate_gold_qa.py độc lập với P1
+        run: |
+          f=src/data/generate_gold_qa.py
+          if [ -f "$f" ] && grep -nE "question_spec|formula_registry|calculation|verifiers|proposed_verifier" "$f"; then
+            echo "::error::$f import code của P1"; exit 1; fi
