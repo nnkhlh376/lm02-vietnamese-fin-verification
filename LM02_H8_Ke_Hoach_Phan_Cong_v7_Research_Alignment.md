@@ -280,7 +280,7 @@ Mỗi mã việc có một owner rõ ràng. Đặc biệt, Nhân có quyền s�
 
 ### 6.1. Quy trình PR và bảo vệ `main` (cập nhật 07/12)
 
-`main` được bảo vệ, áp dụng cho mọi người kể cả admin: không push thẳng, không force-push. Mọi thay đổi (code, dữ liệu, tài liệu) đi qua pull request.
+`main` được bảo vệ, áp dụng cho mọi người kể cả admin: không push thẳng, không force-push. Mọi thay đổi (code, dữ liệu, tài liệu) đi qua pull request; CI phải qua; không bắt buộc người khác duyệt trước G3.
 
 | **BƯỚC** | **VIỆC CẦN LÀM** |
 |----------|------------------|
@@ -289,7 +289,7 @@ Mỗi mã việc có một owner rõ ràng. Đặc biệt, Nhân có quyền s�
 | 3. Cập nhật | Mỗi ngày `git pull --rebase origin main`; tự sửa conflict trên nhánh của mình. |
 | 4. Mở PR | Dùng mẫu PR, ghi `Closes #<số issue>`; PR nhỏ, gộp trong 1–2 ngày. |
 | 5. CI | Check `test` phải qua: ruff, pytest, chặn verifier/generator đọc gold, chặn `generate_gold_qa.py` import code P1. |
-| 6. Duyệt | Ít nhất 1 người khác duyệt; sửa vào phần của ai thì Code Owner đó phải duyệt. Có commit mới sau khi duyệt thì phải duyệt lại. |
+| 6. Duyệt | Không bắt buộc duyệt trước khi gộp (để không phải chờ nhau); GitHub tự gắn Code Owner của phần bị sửa làm người xem, họ xem lại sau khi gộp. Từ khi khóa TEST (G3, 25–27/12) bật lại bắt buộc 1 người duyệt. |
 | 7. Gộp | Nhánh phải cập nhật theo `main`; chỉ gộp kiểu squash; nhánh tự xóa sau khi gộp. |
 
 Code Owners: Linh — `question_spec`, `formula_registry`, `calculation` và file mặc định; Nhân — `src/data/`; Long — `src/generation/`, các verifier còn lại; Trang — `src/eval/`. Không commit dữ liệu thô, cache candidate hay outputs vào code (xem `.gitignore`).

@@ -485,7 +485,7 @@ Phụ thuộc cần bàn giao cho ai:
 
 ---
 
-**Quy trình PR:** `main` được bảo vệ (kể cả admin); mỗi issue một nhánh, PR có `Closes #`, CI `test` phải qua, 1 người duyệt + Code Owner, nhánh cập nhật theo `main`, chỉ squash merge. Chi tiết: v7 mục 6.1.
+**Quy trình PR:** `main` được bảo vệ (kể cả admin); mỗi issue một nhánh, PR có `Closes #`, CI `test` phải qua, không bắt buộc duyệt trước G3 (Code Owner xem sau), nhánh cập nhật theo `main`, chỉ squash merge. Chi tiết: v7 mục 6.1.
 
 ## 11. NGUYÊN TẮC ĐỐI VỚI SEMINAR VÀ BÀI BÁO
 
