@@ -1,6 +1,6 @@
 # FORMULA_POLICY: contract khoa học cho P1 (issue #1)
 
-Trạng thái: **NHÁP v0.1, chờ Linh duyệt** · Owner: Linh · Căn cứ: kế hoạch v7 mục 1, 4, 5 và PROJECT_CONTEXT mục 4.3, 9.
+Trạng thái: **v1.0, đã chốt 08/12/2026** · Owner: Linh · Căn cứ: kế hoạch v7 mục 1, 4, 5 và PROJECT_CONTEXT mục 4.3, 9.
 
 Tài liệu này là contract chung để mọi người code cùng một cách hiểu:
 
@@ -10,7 +10,7 @@ Tài liệu này là contract chung để mọi người code cùng một cách 
 
 Thay đổi contract sau khi chốt phải tăng version (`v0.x` → `v1.0`) và báo nhóm. Không sửa contract sau khi đã nhìn kết quả TEST.
 
-Các chỗ còn cần quyết định được đánh dấu **[CHỐT?]**.
+Các quyết định chốt ngày 08/12 được ghi lại ở mục 9.
 
 ---
 
@@ -53,16 +53,16 @@ Ký hiệu: `v(m, t)` là giá trị ô của chỉ tiêu `m`, kỳ `t`, trong *
 
 ### 2.2. Formula Registry cho `share_margin` (bản đầu)
 
-Mã chỉ tiêu (`item_code`) sẽ điền khi Nhân chốt nguồn ở D2 (08/12). Tạm dùng tên chuẩn hóa.
+`item_code` lấy từ `data/audit/unit_audit.csv` (nguồn A, HF `v1.0.0`). Nguồn A dùng nhãn của nhà cung cấp ("Doanh số thuần", "Lãi gộp"…), không phải nhãn VAS in trên BCTC, nên việc ánh xạ nhãn A ↔ dòng trên PDF do D4 của Nhân (#9) xác nhận.
 
-| Tên trong câu hỏi | part | whole | Statement |
-|-------------------|------|-------|-----------|
-| biên lợi nhuận gộp | Lợi nhuận gộp về bán hàng và cung cấp dịch vụ | Doanh thu thuần về bán hàng và cung cấp dịch vụ | Kết quả kinh doanh |
-| biên lợi nhuận ròng / biên LNST | Lợi nhuận sau thuế thu nhập doanh nghiệp | Doanh thu thuần | Kết quả kinh doanh |
-| tỷ trọng X trong tổng tài sản | X (một khoản mục con của tài sản) | Tổng cộng tài sản | Cân đối kế toán |
-| tỷ trọng X trong tổng nguồn vốn | X (nợ phải trả hoặc vốn chủ sở hữu) | Tổng cộng nguồn vốn | Cân đối kế toán |
+| Tên trong câu hỏi | part (`item_code`) | whole (`item_code`) | Statement |
+|-------------------|--------------------|---------------------|-----------|
+| biên lợi nhuận gộp | Lợi nhuận gộp về bán hàng và cung cấp dịch vụ (`is_lai_gop`) | Doanh thu thuần về bán hàng và cung cấp dịch vụ (`is_doanh_so_thuan`) | Kết quả kinh doanh |
+| biên lợi nhuận ròng / biên LNST | Lợi nhuận sau thuế thu nhập doanh nghiệp (`is_lai_lo_thuan_sau_thue`) | Doanh thu thuần (`is_doanh_so_thuan`) | Kết quả kinh doanh |
+| tỷ trọng X trong tổng tài sản | X (một khoản mục con của tài sản) | Tổng cộng tài sản (`bs_tong_tai_san`; một số mã dùng `bs_tong_cong_tai_san`) | Cân đối kế toán |
+| tỷ trọng X trong tổng nguồn vốn | X: nợ phải trả (`bs_no_phai_tra`) hoặc vốn chủ sở hữu (`bs_von_chu_so_huu_4d280b22`) | Tổng cộng nguồn vốn (`bs_tong_cong_nguon_von`) | Cân đối kế toán |
 
-**[CHỐT?]** Có thêm biên lợi nhuận trước thuế hoặc biên lợi nhuận hoạt động không. Chỉ thêm nếu định nghĩa không mơ hồ trên nguồn đã chọn.
+**Đã chốt:** v1.0 **không** thêm biên lợi nhuận trước thuế hay biên lợi nhuận hoạt động: ở nguồn A các dòng lợi nhuận hoạt động có nhiều tên khác nhau, dễ mơ hồ. Chỉ xem xét lại sau G2 nếu còn thời gian, và khi đó phải tăng version.
 
 ### 2.3. Ngoài phạm vi (P1 trả `OUT_OF_SCOPE_OPERATION` → ABSTAIN; không sinh gold)
 
@@ -164,9 +164,10 @@ Candidate khai báo chương trình dạng cây JSON. Long chốt tên trường
 
 Đơn vị của ô phải lấy từ `unit_audit` của Nhân. Ô có đơn vị `UNKNOWN` thì không ACCEPT được: `METADATA_UNKNOWN` → ABSTAIN, trừ khi có lỗi khác đã được chứng minh.
 
-**Dung sai so khớp số** [CHỐT? cùng Trang]:
+**Dung sai so khớp số** (đã chốt cùng Trang, 08/12):
 - `percent`: `|answer − đúng| ≤ 0,1` điểm phần trăm.
 - Tiền và EPS: sau khi đổi về đơn vị chuẩn, `|answer − đúng| ≤ 0,5% × |đúng|`. Mức này đủ rộng cho làm tròn theo đơn vị hiển thị (vd đáp án ghi "1,2 tỷ").
+- Theo quyết định nguồn D2, EPS chưa vào pilot cho tới khi xong D4; trong pilot, mức 0,5% thực tế chỉ áp cho tiền.
 
 Gold, B2 và P1 phải dùng **đúng một** bộ dung sai này.
 
@@ -229,7 +230,14 @@ Spec: `operation = growth`, `base` = (Doanh thu thuần, 2022), `compare` = (Doa
 
 ## 9. Việc còn mở
 
-- [ ] **[CHỐT?]** Dung sai mục 5: Linh và Trang chốt trước khi Nhân sinh gold pilot (#10).
-- [ ] **[CHỐT?]** Thêm cặp vào registry mục 2.2.
-- [ ] Điền `item_code` cho registry sau khi chốt nguồn A/B/C (G0, 08/12, cùng Nhân).
+**Đã chốt (08/12/2026, v1.0):**
+
+- [x] Dung sai mục 5: giữ ±0,1 điểm phần trăm cho `percent`; ±0,5% tương đối cho tiền (và EPS khi được đưa vào sau D4).
+- [x] Quy ước kỳ gốc mục 2.1: hai năm mà câu hỏi không nói rõ chiều → `base` là năm sớm hơn.
+- [x] Registry mục 2.2: không thêm biên LN trước thuế / biên LN hoạt động ở v1.0.
+- [x] Nguồn dữ liệu: A + C (duyệt trên #45); `item_code` của registry điền theo `unit_audit.csv`.
+
+**Còn mở (không chặn G0):**
+
+- [ ] D4 (#9) xác nhận ánh xạ nhãn nguồn A ↔ dòng VAS trên PDF cho các `item_code` ở mục 2.2.
 - [ ] Long đối chiếu mục 4.1 với `candidate_schema.json` (#4, #14).
