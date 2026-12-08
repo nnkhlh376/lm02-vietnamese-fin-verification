@@ -2,7 +2,7 @@
 
 **Owner:** Nhân · **Duyệt chọn nguồn:** Linh · **Xem tác động gold policy:** Trang · Issue #2
 
-> Trạng thái: **đã chạy audit trên snapshot thật (HF `v1.0.0`)**, đề xuất ở mục 4 chờ Linh duyệt.
+> Trạng thái: **đã chạy audit trên snapshot thật (HF `v1.0.0`)**; nguồn **A + C đã được duyệt** (mục 5).
 > Mục 2 là bằng chứng từ tài liệu nguồn; mục 3 là kết quả từ `d2_summary.json` và 4 CSV.
 
 ## 1. Cách tái lập
@@ -64,7 +64,7 @@ Theo README của gói `vnfinancialdata` 0.1.2 (loader chính thức của datas
 Sau khi sửa script, `unit_audit.csv` đã được sinh lại: 698 chỉ tiêu tiền tệ, 4 chỉ tiêu EPS
 (`DICTIONARY_CONFLICT`, scale `UNKNOWN`), 1 cờ `PER_SHARE_OUTLIER`.
 
-## 4. Đề xuất A/B/C (chờ Linh duyệt)
+## 4. Đề xuất A/B/C
 
 **Đề xuất: A + C (lai).** Không dùng A một mình làm nguồn sự thật cho gold.
 
@@ -82,3 +82,16 @@ Sau khi sửa script, `unit_audit.csv` đã được sinh lại: 698 chỉ tiêu
 Tác động tới gold policy (cho Trang): ô chưa đối chiếu PDF chỉ được ghi
 `verification_level = SOURCE_A_ONLY` và không vào TEST; chỉ tiêu `PROVIDER_DERIVED_CANDIDATE`
 không vào gold cho tới khi D4 xử lý.
+
+## 5. Quyết định đã duyệt (G0, 08/12/2026)
+
+Duyệt trên PR #45: **nguồn A + C**.
+
+- **A** dùng làm chỉ mục và dữ liệu bảng: 8–12 doanh nghiệp phi tài chính, khung **2023–2025**.
+  Loại EPS, EBIT/EBITDA và các dòng gắn chế độ báo cáo cho tới khi xong D4.
+- **C**: với mỗi doanh nghiệp × năm, mở PDF xem trang bìa/tiêu đề để ghi scope (riêng/hợp nhất)
+  và đơn vị in trên BCTC.
+- Kiểm giá trị theo mức v7: PDF spot-check 3–5 ô/bảng, phần 50% evidence TEST, kèm identity check
+  (ví dụ Tổng tài sản = Nợ phải trả + Vốn chủ sở hữu).
+- Ô chưa kiểm được ghi `UNKNOWN` / `SOURCE_A_ONLY`, không vào TEST.
+- Tác động tới gold policy: Trang xem ở #3.
