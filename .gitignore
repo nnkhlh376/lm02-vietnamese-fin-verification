@@ -2,11 +2,41 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
-.env
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
 .ipynb_checkpoints/
+*.egg-info/
+build/
+dist/
+.coverage
+htmlcov/
+
+# Secrets: API keys only via environment variables, never committed
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets/
+credentials*.json
+.claude/settings.local.json
+
+# Data: restricted-license / large / generated (see data/README.md)
+# Source snapshots (Parquet) and downloaded statement PDFs are raw data and are
+# never committed, wherever they land under data/. Exceptions: audit artifacts in
+# data/audit/ and small hand-made fixtures in tests/fixtures/ stay trackable.
+# Trackable is not permission: restricted-license content must not be committed
+# anywhere, including data/audit/.
 data/raw/
 data/cache/
+data/**/*.parquet
+data/**/*.pdf
+!data/audit/**/*.parquet
+!data/audit/**/*.pdf
 outputs/
 *.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
