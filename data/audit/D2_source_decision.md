@@ -2,10 +2,8 @@
 
 **Owner:** Nhân · **Duyệt chọn nguồn:** Linh · **Xem tác động gold policy:** Trang · Issue #2
 
-> Trạng thái: **ĐỀ XUẤT, chờ chạy audit trên snapshot thật.** Bốn CSV trong thư mục này
-> được sinh bằng `src/data/audit_d2.py`; các con số trong mục 2 chỉ là bằng chứng từ
-> tài liệu của nguồn, chưa phải kết quả audit. Sau khi chạy script, điền mục 3 từ
-> `d2_summary.json` và chốt mục 4.
+> Trạng thái: **đã chạy audit trên snapshot thật (HF `v1.0.0`)**, đề xuất ở mục 4 chờ Linh duyệt.
+> Mục 2 là bằng chứng từ tài liệu nguồn; mục 3 là kết quả từ `d2_summary.json` và 4 CSV.
 
 ## 1. Cách tái lập
 
@@ -39,8 +37,34 @@ Theo README của gói `vnfinancialdata` 0.1.2 (loader chính thức của datas
 
 ## 3. Kết quả audit trên snapshot thật
 
-_Điền sau khi chạy script (từ `d2_summary.json`):_ số dòng, số mã, số bảng logic có khung 3 năm,
-số bảng `pilot_candidate`, số chỉ tiêu có đơn vị từ từ điển, số cặp (năm, item) trùng lặp.
+| Chỉ số | Giá trị | Ghi chú |
+|---|---|---|
+| Dòng (long-format) | 1.879.465 | 6 file Parquet, SHA-256 trong `source_manifest.csv` |
+| Mã chứng khoán | 693 (HSX 386, HNX 307) | khớp tài liệu |
+| Năm | 2006–2025 | chỉ có cột `year` |
+| Bảng logic (mã × loại BC) có khung 3 năm liên tiếp | 2.079 | 1.892 khung gần nhất là 2023–2025 |
+| Bảng `pilot_candidate` (phi tài chính, có khung 3 năm, không trùng) | 1.908 = 636 mã × 3 loại BC | đủ để chọn 8–12 doanh nghiệp |
+| Mẫu biểu ngành tài chính (loại khỏi pilot) | 63 ngân hàng, 81 chứng khoán, 27 bảo hiểm (bảng) | theo dòng đặc trưng |
+| Cặp (mã, năm, item) trùng lặp | 0 | không thấy dấu hiệu nhiều phiên bản báo cáo |
+| `source_file` | 6 file `*_Tong_Hop.xlsx` (vd. `HSX_Income_Statement_Tong_Hop.xlsx`) | mỗi file chứa 307–386 mã → **0/6 truy được tới PDF** |
+| `scope` xác định được | 0 / 2.079 | 1.962 bảng có giá trị ở dòng lợi ích CĐTS/LN công ty mẹ (gợi ý hợp nhất), 117 không có; **cả hai vẫn là UNKNOWN** |
+| Đơn vị từ `item_dictionary.csv` | 702/702 chỉ tiêu ghi `VND` | gán đồng loạt, kể cả EPS (xem dưới) |
+
+**Phát hiện cần lưu ý:**
+
+1. **Từ điển ghi `VND` cho mọi chỉ tiêu, kể cả 4 dòng EPS.** Giá trị EPS có trung vị 1.291–1.621,
+   tức VND/cổ phiếu, không phải VND tổng. Script bản mới gắn `DICTIONARY_UNIT_CONFLICT` và để
+   `scale = UNKNOWN` cho các dòng này: không được tin cột `unit` của từ điển ở cấp từng chỉ tiêu.
+2. **EPS có giá trị bất thường:** `Lãi cơ bản trên cổ phiếu` có min = −19.880.000 (ngoài khoảng hợp lý
+   ±100.000 VND/cp). Script bản mới gắn `PER_SHARE_OUTLIER(n)`; cần xem ô này ở D4/PDF.
+3. **EBIT, EBITDA** có mặt và có giá trị âm → `PROVIDER_DERIVED_CANDIDATE`, chuyển D4.
+4. **22 chỉ tiêu** có tên gắn chế độ báo cáo (“trước/từ năm …”) → tránh khung năm vắt qua mốc đổi.
+5. Scale tiền tệ suy theo độ lớn `TỔNG TÀI SẢN` là **VND đồng** (heuristic, chưa đối chiếu PDF).
+
+> Lưu ý tái lập: `unit_audit.csv` trong commit này được sinh bằng bản script trước khi sửa
+> 2 lỗi phân loại theo tên (6 chỉ tiêu tiền tệ bị xếp nhầm `count`/`percent_or_ratio` vì chứa
+> “nhân viên” hoặc “100%”) và trước khi có cờ 1–2 ở trên. Chạy lại lệnh ở mục 1 để cập nhật
+> `unit_audit.csv`; 3 CSV còn lại không đổi.
 
 ## 4. Đề xuất A/B/C (chờ Linh duyệt)
 

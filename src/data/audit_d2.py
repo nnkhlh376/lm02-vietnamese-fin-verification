@@ -58,10 +58,12 @@ WINDOW_YEARS = 3
 _PER_SHARE = re.compile(
     r"trên cổ phiếu|trên mỗi cổ phiếu|\beps\b|/\s*cp\b|/\s*cổ phiếu", re.IGNORECASE
 )
-_PERCENT = re.compile(r"%|tỷ lệ|tỷ suất|\bbiên\b|\bmargin\b", re.IGNORECASE)
-_COUNT = re.compile(
-    r"số lượng|số cổ phiếu|khối lượng|số lao động|nhân viên", re.IGNORECASE
-)
+# "(%)" chứ không phải "%" trần: tên như "Thu xử lý hàng bồi thường 100%" là tiền.
+_PERCENT = re.compile(r"\(%\)|tỷ lệ|tỷ suất|\bbiên\b|\bmargin\b", re.IGNORECASE)
+# Không dùng "nhân viên"/"số lượng" trần: "Thanh toán cho nhân viên..." là tiền.
+_COUNT = re.compile(r"số lượng cổ phiếu|số cổ phiếu|khối lượng cổ phiếu", re.IGNORECASE)
+_CURRENCY_UNITS = {"vnd", "đồng", "dong", "vnđ"}
+PER_SHARE_MAX_PLAUSIBLE = 1e5
 _PROVIDER_DERIVED = re.compile(r"^\s*(ebit|ebitda)\s*$", re.IGNORECASE)
 _REGIME = re.compile(r"\((trước|từ)( năm)? \d{4}\)", re.IGNORECASE)
 
@@ -305,6 +307,10 @@ def build_unit_audit(df: pd.DataFrame, item_dict: pd.DataFrame | None) -> pd.Dat
             )
         if len(nz) and (nz < 0).any():
             exceptions.append(f"HAS_NEGATIVE({int((nz < 0).sum())})")
+        if kind == "per_share" and len(nz):
+            n_out = int((nz.abs() > PER_SHARE_MAX_PLAUSIBLE).sum())
+            if n_out:
+                exceptions.append(f"PER_SHARE_OUTLIER({n_out})")
 
         if kind == "currency":
             scale_inf = currency_scale
@@ -314,6 +320,11 @@ def build_unit_audit(df: pd.DataFrame, item_dict: pd.DataFrame | None) -> pd.Dat
             scale_inf = UNKNOWN
         unit_dict = dict_unit.get(str(code), "")
         unit_dict = unit_dict if unit_dict and unit_dict.lower() != "nan" else UNKNOWN
+        dict_conflict = (
+            kind != "currency" and unit_dict.strip().lower() in _CURRENCY_UNITS
+        )
+        if dict_conflict:
+            exceptions.append(f"DICTIONARY_UNIT_CONFLICT({unit_dict}_vs_{kind})")
         rows.append(
             {
                 "statement": st,
@@ -322,7 +333,7 @@ def build_unit_audit(df: pd.DataFrame, item_dict: pd.DataFrame | None) -> pd.Dat
                 "unit_kind": kind,
                 "unit_kind_basis": "item_name_rule",
                 "unit_from_dictionary": unit_dict,
-                "scale": unit_dict if unit_dict != UNKNOWN else UNKNOWN,
+                "scale": UNKNOWN if dict_conflict else unit_dict,
                 "scale_inferred": scale_inf,
                 "scale_inferred_basis": (
                     "median |TỔNG TÀI SẢN| toàn bộ dữ liệu"
@@ -341,7 +352,9 @@ def build_unit_audit(df: pd.DataFrame, item_dict: pd.DataFrame | None) -> pd.Dat
                 "max": float(nz.max()) if len(nz) else "",
                 "exceptions": ";".join(exceptions),
                 "verification_status": (
-                    "FROM_DICTIONARY_NOT_PDF_VERIFIED"
+                    "DICTIONARY_CONFLICT"
+                    if dict_conflict
+                    else "FROM_DICTIONARY_NOT_PDF_VERIFIED"
                     if unit_dict != UNKNOWN
                     else NOT_VERIFIED
                 ),

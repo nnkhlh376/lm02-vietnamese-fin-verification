@@ -105,6 +105,9 @@ def test_longest_run_and_window():
         ("Tỷ suất lợi nhuận gộp (%)", "percent_or_ratio"),
         ("Số lượng cổ phiếu lưu hành", "count"),
         ("TỔNG TÀI SẢN", "currency"),
+        # tên có "nhân viên"/"100%" nhưng là tiền (gặp trong dữ liệu thật)
+        ("Thanh toán cho nhân viên và nhà cung cấp", "currency"),
+        ("Thu xử lý hàng bồi thường 100%", "currency"),
     ],
 )
 def test_classify_unit_kind(name, kind):
@@ -154,6 +157,22 @@ def test_unit_audit_uses_dictionary_when_present(df):
     assert u.loc["IS_EPS", "scale"] == "VND/cổ phiếu"
     assert u.loc["IS_EPS", "verification_status"] == "FROM_DICTIONARY_NOT_PDF_VERIFIED"
     assert u.loc["BS_TA", "scale"] == a.UNKNOWN
+
+
+def test_dictionary_vnd_for_eps_is_flagged_not_trusted(df):
+    d = pd.DataFrame({"item_code": ["IS_EPS", "BS_TA"], "unit": ["VND", "VND"]})
+    u = a.build_unit_audit(a._prep(df), d).set_index("item_code")
+    assert u.loc["IS_EPS", "scale"] == a.UNKNOWN
+    assert u.loc["IS_EPS", "verification_status"] == "DICTIONARY_CONFLICT"
+    assert "DICTIONARY_UNIT_CONFLICT" in u.loc["IS_EPS", "exceptions"]
+    assert u.loc["BS_TA", "scale"] == "VND"
+
+
+def test_per_share_outlier_flagged(df):
+    df = df.copy()
+    df.loc[(df.item_code == "IS_EPS") & (df.year == 2021), "value"] = -19_880_000
+    u = a.build_unit_audit(a._prep(df), None).set_index("item_code")
+    assert "PER_SHARE_OUTLIER(1)" in u.loc["IS_EPS", "exceptions"]
 
 
 def test_scope_is_never_asserted(df):
