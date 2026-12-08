@@ -171,6 +171,8 @@ Candidate khai báo chương trình dạng cây JSON. Long chốt tên trường
 
 Gold, B2 và P1 phải dùng **đúng một** bộ dung sai này.
 
+Căn cứ: FinGround dùng ±0,5% để xử lý làm tròn khi tính lại công thức; VeriFin đặt dung sai theo độ chính xác được công bố của số liệu (Guo et al., 2026; Hall et al., 2026). Xem `docs/related_work/VeriFin_FinGround_review.md`.
+
 ---
 
 ## 6. Reason codes (dùng chung)
