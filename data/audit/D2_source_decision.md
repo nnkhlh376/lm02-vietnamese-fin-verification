@@ -61,10 +61,8 @@ Theo README của gói `vnfinancialdata` 0.1.2 (loader chính thức của datas
 4. **22 chỉ tiêu** có tên gắn chế độ báo cáo (“trước/từ năm …”) → tránh khung năm vắt qua mốc đổi.
 5. Scale tiền tệ suy theo độ lớn `TỔNG TÀI SẢN` là **VND đồng** (heuristic, chưa đối chiếu PDF).
 
-> Lưu ý tái lập: `unit_audit.csv` trong commit này được sinh bằng bản script trước khi sửa
-> 2 lỗi phân loại theo tên (6 chỉ tiêu tiền tệ bị xếp nhầm `count`/`percent_or_ratio` vì chứa
-> “nhân viên” hoặc “100%”) và trước khi có cờ 1–2 ở trên. Chạy lại lệnh ở mục 1 để cập nhật
-> `unit_audit.csv`; 3 CSV còn lại không đổi.
+Sau khi sửa script, `unit_audit.csv` đã được sinh lại: 698 chỉ tiêu tiền tệ, 4 chỉ tiêu EPS
+(`DICTIONARY_CONFLICT`, scale `UNKNOWN`), 1 cờ `PER_SHARE_OUTLIER`.
 
 ## 4. Đề xuất A/B/C (chờ Linh duyệt)
 
