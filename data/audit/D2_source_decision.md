@@ -91,7 +91,9 @@ Duyệt trên PR #45: **nguồn A + C**.
   Loại EPS, EBIT/EBITDA và các dòng gắn chế độ báo cáo cho tới khi xong D4.
 - **C**: với mỗi doanh nghiệp × năm, mở PDF xem trang bìa/tiêu đề để ghi scope (riêng/hợp nhất)
   và đơn vị in trên BCTC.
-- Kiểm giá trị theo mức v7: PDF spot-check 3–5 ô/bảng, phần 50% evidence TEST, kèm identity check
-  (ví dụ Tổng tài sản = Nợ phải trả + Vốn chủ sở hữu).
+- Kiểm giá trị theo mức v7:
+  - Dev/pilot: PDF spot-check 3–5 ô/bảng, kèm identity check
+    (ví dụ Tổng tài sản = Nợ phải trả + Vốn chủ sở hữu).
+  - TEST: đối chiếu PDF **100% ô gold evidence**, Nhân kiểm 50%, Trang kiểm 50%, cùng duyệt ca bất đồng.
 - Ô chưa kiểm được ghi `UNKNOWN` / `SOURCE_A_ONLY`, không vào TEST.
 - Tác động tới gold policy: Trang xem ở #3.
