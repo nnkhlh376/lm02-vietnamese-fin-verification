@@ -1,0 +1,33 @@
+{
+  "dataset_repo": "thanhnp-uel/vietnam-listed-companies-financial-statements",
+  "dataset_revision": "v1.0.0",
+  "n_rows": 1879465,
+  "n_tickers": 693,
+  "exchanges": [
+    "HNX",
+    "HSX"
+  ],
+  "statements": [
+    "balance_sheet",
+    "cash_flow",
+    "income_statement"
+  ],
+  "year_min": 2006,
+  "year_max": 2025,
+  "n_logical_tables_with_3y_window": 2079,
+  "n_pilot_candidate_tables": 1908,
+  "n_items": 702,
+  "n_items_unit_from_dictionary": 702,
+  "unit_kind_counts": {
+    "currency": 698,
+    "per_share": 4
+  },
+  "scope_known": 0,
+  "scope_hint_counts": {
+    "CONSOLIDATED_INDICATOR_PRESENT": 1962,
+    "NO_CONSOLIDATION_INDICATOR": 117
+  },
+  "n_source_files": 6,
+  "n_source_traceable_to_pdf": 0,
+  "n_duplicate_year_item": 0
+}
