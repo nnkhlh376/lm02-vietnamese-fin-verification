@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "question_spec_schema.json",
+  "title": "Question Specification (v1.0)",
+  "description": "Output of question_spec.py. Input is question_vi plus visible table metadata only; never candidate or gold. See docs/FORMULA_POLICY.md section 3.",
+  "type": "object",
+  "required": ["question_id", "status", "operation", "operand_requirements", "scope", "output_unit", "unknown_fields", "parser"],
+  "additionalProperties": false,
+  "properties": {
+    "question_id": {"type": "string"},
+    "status": {"enum": ["OK", "UNKNOWN", "OUT_OF_SCOPE"]},
+    "operation": {"enum": ["lookup", "difference", "growth", "share_margin", "UNKNOWN"]},
+    "operand_requirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["role", "item", "period"],
+        "additionalProperties": false,
+        "properties": {
+          "role": {"enum": ["value", "base", "compare", "part", "whole"]},
+          "item": {
+            "type": "object",
+            "required": ["item_name_vi"],
+            "additionalProperties": false,
+            "properties": {
+              "item_name_vi": {"type": "string"},
+              "item_code": {"type": ["string", "null"]}
+            }
+          },
+          "period": {
+            "type": "object",
+            "required": ["year"],
+            "additionalProperties": false,
+            "properties": {
+              "year": {"type": ["integer", "string"], "description": "Integer year, or \"UNKNOWN\"."},
+              "period_type": {"enum": ["annual"], "default": "annual"}
+            }
+          }
+        }
+      }
+    },
+    "scope": {"enum": ["separate", "consolidated", "UNKNOWN"]},
+    "output_unit": {"enum": ["VND", "percent", "VND_per_share", "UNKNOWN"]},
+    "requested_scale": {"enum": ["unit", "thousand", "million", "billion", null], "default": null},
+    "direction": {"enum": ["increase", "decrease", "none"], "default": "none"},
+    "unknown_fields": {"type": "array", "items": {"type": "string"}},
+    "parser": {
+      "type": "object",
+      "required": ["method", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "method": {"enum": ["rules", "llm"]},
+        "version": {"type": "string"},
+        "model_id": {"type": "string"},
+        "prompt_hash": {"type": "string"},
+        "temperature": {"type": "number"}
+      },
+      "if": {"properties": {"method": {"const": "llm"}}},
+      "then": {"required": ["model_id", "prompt_hash", "temperature"]}
+    }
+  },
+  "examples": [
+    {
+      "question_id": "QA_0001",
+      "status": "OK",
+      "operation": "growth",
+      "operand_requirements": [
+        {"role": "base", "item": {"item_name_vi": "Doanh thu thuần", "item_code": null}, "period": {"year": 2022}},
+        {"role": "compare", "item": {"item_name_vi": "Doanh thu thuần", "item_code": null}, "period": {"year": 2023}}
+      ],
+      "scope": "consolidated",
+      "output_unit": "percent",
+      "requested_scale": null,
+      "direction": "increase",
+      "unknown_fields": [],
+      "parser": {"method": "rules", "version": "0.1"}
+    }
+  ]
+}

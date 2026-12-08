@@ -1,0 +1,243 @@
+# FORMULA_POLICY: contract khoa học cho P1 (issue #1)
+
+Trạng thái: **v1.0, đã chốt 08/12/2026** · Owner: Linh · Căn cứ: kế hoạch v7 mục 1, 4, 5 và PROJECT_CONTEXT mục 4.3, 9.
+
+Tài liệu này là contract chung để mọi người code cùng một cách hiểu:
+
+- **Long** dùng mục 3, 4, 6, 7 để làm schema candidate, các check và orchestrator.
+- **Trang** dùng mục 2, 5, 7 cho gold policy, auto-label và evaluator.
+- **Nhân** dùng mục 2, 5 để sinh gold độc lập. `generate_gold_qa.py` **không import** code P1; chỉ dùng chung định nghĩa viết trong tài liệu này.
+
+Thay đổi contract sau khi chốt phải tăng version (`v0.x` → `v1.0`) và báo nhóm. Không sửa contract sau khi đã nhìn kết quả TEST.
+
+Các quyết định chốt ngày 08/12 được ghi lại ở mục 9.
+
+---
+
+## 1. Câu hỏi nghiên cứu (khóa)
+
+| Mã | Câu hỏi | Cách trả lời |
+|----|---------|--------------|
+| RQ1 | LLM tự kiểm tra (B1) phát hiện bao nhiêu lỗi tự nhiên trong câu trả lời QA tài chính tiếng Việt? | FAR, FRR, Accepted Precision, coverage trên lỗi tự nhiên. |
+| **RQ2 (chính)** | P1 (Question Specification + Formula Registry + Evidence/Period/Unit + Calculation) có giảm **FAR** so với B1/B2 **ở mức answer coverage tương đương** không? | Cùng candidate cache; matched hoặc nearest-matched coverage; bootstrap ghép cặp theo `question_id`. |
+| RQ3 | Evidence/Period, Formula và Unit Checks phát hiện nhóm lỗi nào, và làm tăng ABSTAIN bao nhiêu? | Ablation E3 trên dev (3 nhóm), FA/FR theo reason code, `spec_unknown_rate`, `abstain_by_reason`. |
+
+RQ2 là **giả thuyết cần kiểm định**, không phải kết quả định trước.
+
+---
+
+## 2. Bốn phép toán trong phạm vi
+
+Ký hiệu: `v(m, t)` là giá trị ô của chỉ tiêu `m`, kỳ `t`, trong **cùng một bảng logic** (1 công ty × 1 loại báo cáo × 1 scope). Mọi phép toán chỉ dùng ô trong bảng logic đó.
+
+| Phép toán | Công thức chuẩn | Vai trò toán hạng | Đơn vị output |
+|-----------|-----------------|-------------------|---------------|
+| `lookup` | `v(m, t)` | `value`: (m, t) | Đơn vị của ô; đổi sang đơn vị câu hỏi yêu cầu nếu có (vd "bao nhiêu tỷ đồng"). |
+| `difference` | `v(m, t_cmp) − v(m, t_base)` | `compare`: (m, t_cmp); `base`: (m, t_base) | Đơn vị tiền của ô (VND sau chuẩn hóa). |
+| `growth` | `(v(m, t_cmp) − v(m, t_base)) / v(m, t_base) × 100` | `compare`, `base`; **mẫu số bắt buộc là `base`** | `percent` (số phần trăm, vd 25 nghĩa là 25%). |
+| `share_margin` | `v(m_part, t) / v(m_whole, t) × 100` | `part`: (m_part, t); `whole`: (m_whole, t); cùng kỳ `t` | `percent`. |
+
+### 2.1. Quy ước bắt buộc
+
+1. **Kỳ gốc và kỳ so sánh.**
+   - "X năm B so với năm A" → `base = A`, `compare = B`.
+   - "từ năm A đến năm B" → `base = A`, `compare = B`.
+   - Hai năm mà câu hỏi không nói rõ chiều → `base` là năm sớm hơn.
+2. **Dấu của `difference`.** Kết quả có dấu, `compare − base`. Câu hỏi "giảm bao nhiêu" có thể được trả lời bằng độ lớn dương; khi đó so `|answer|` với `|compare − base|` và kiểm hướng (giảm thì `compare < base`). Sai hướng là `WRONG_FORMULA_ORDER`.
+3. **`growth`:**
+   - `v(base) = 0`: không xác định, ra `UNDEFINED_BASE_ZERO` → ABSTAIN. Nhân không sinh câu hỏi dạng này.
+   - `v(base) < 0`: **ngoài phạm vi** (ý nghĩa % mơ hồ). Nhân không sinh câu hỏi; P1 ra `OUT_OF_SCOPE_OPERATION` → ABSTAIN.
+   - Chỉ 2 kỳ. Tăng trưởng bình quân nhiều năm (CAGR) ngoài phạm vi.
+4. **`share_margin`** chỉ dùng các cặp (part, whole) có trong **Formula Registry** (mục 2.2). Cặp không có trong registry → `OUT_OF_SCOPE_OPERATION` → ABSTAIN. Yêu cầu `v(whole) > 0`.
+5. **Không trộn** scope (riêng/hợp nhất), loại kỳ (năm/quý) hay công ty trong một phép toán.
+
+### 2.2. Formula Registry cho `share_margin` (bản đầu)
+
+`item_code` lấy từ `data/audit/unit_audit.csv` (nguồn A, HF `v1.0.0`). Nguồn A dùng nhãn của nhà cung cấp ("Doanh số thuần", "Lãi gộp"…), không phải nhãn VAS in trên BCTC, nên việc ánh xạ nhãn A ↔ dòng trên PDF do D4 của Nhân (#9) xác nhận.
+
+| Tên trong câu hỏi | part (`item_code`) | whole (`item_code`) | Statement |
+|-------------------|--------------------|---------------------|-----------|
+| biên lợi nhuận gộp | Lợi nhuận gộp về bán hàng và cung cấp dịch vụ (`is_lai_gop`) | Doanh thu thuần về bán hàng và cung cấp dịch vụ (`is_doanh_so_thuan`) | Kết quả kinh doanh |
+| biên lợi nhuận ròng / biên LNST | Lợi nhuận sau thuế thu nhập doanh nghiệp (`is_lai_lo_thuan_sau_thue`) | Doanh thu thuần (`is_doanh_so_thuan`) | Kết quả kinh doanh |
+| tỷ trọng X trong tổng tài sản | X (một khoản mục con của tài sản) | Tổng cộng tài sản (`bs_tong_tai_san`; một số mã dùng `bs_tong_cong_tai_san`) | Cân đối kế toán |
+| tỷ trọng X trong tổng nguồn vốn | X: nợ phải trả (`bs_no_phai_tra`) hoặc vốn chủ sở hữu (`bs_von_chu_so_huu_4d280b22`) | Tổng cộng nguồn vốn (`bs_tong_cong_nguon_von`) | Cân đối kế toán |
+
+**Đã chốt:** v1.0 **không** thêm biên lợi nhuận trước thuế hay biên lợi nhuận hoạt động: ở nguồn A các dòng lợi nhuận hoạt động có nhiều tên khác nhau, dễ mơ hồ. Chỉ xem xét lại sau G2 nếu còn thời gian, và khi đó phải tăng version.
+
+### 2.3. Ngoài phạm vi (P1 trả `OUT_OF_SCOPE_OPERATION` → ABSTAIN; không sinh gold)
+
+- ROE, ROA, EPS tự tính, P/E và mọi chỉ số dùng **bình quân** đầu kỳ/cuối kỳ hoặc có nhiều cách tính.
+- CAGR, tăng trưởng nhiều kỳ, TTM, số liệu quý.
+- So sánh giữa hai công ty, giữa riêng và hợp nhất.
+- Chỉ tiêu do nhà cung cấp tự tính mà không truy được về ô BCTC gốc (theo audit D4 của Nhân).
+
+---
+
+## 3. Question Specification
+
+Schema đầy đủ: [`schemas/question_spec_schema.json`](../schemas/question_spec_schema.json).
+
+**Input được phép nhìn:** `question_vi` cùng metadata nhìn thấy của bảng (`ticker`, `statement`, `scope`, `years`, danh sách `item_name` và `item_code`). **Không** nhận candidate, không nhận gold.
+
+| Trường | Ý nghĩa |
+|--------|---------|
+| `question_id` | Khóa nối với candidate. |
+| `status` | `OK`, `UNKNOWN` (không hiểu một trường thiết yếu) hoặc `OUT_OF_SCOPE`. |
+| `operation` | `lookup`, `difference`, `growth`, `share_margin` hoặc `UNKNOWN`. |
+| `operand_requirements` | Danh sách `{role, item, period}`; `role` thuộc `value`, `base`, `compare`, `part`, `whole`. Đây là thứ Formula Check dùng để so vai trò toán hạng. |
+| `scope` | `separate`, `consolidated` hoặc `UNKNOWN`. Lấy từ câu hỏi nếu nêu rõ, nếu không thì từ metadata bảng. |
+| `output_unit` | `VND`, `percent`, `VND_per_share` hoặc `UNKNOWN`; kèm `requested_scale` nếu câu hỏi yêu cầu (vd `billion`). |
+| `direction` | `increase`, `decrease` hoặc `none` (chỉ dùng cho `difference`/`growth`). |
+| `unknown_fields` | Danh sách trường không xác định được. |
+| `parser` | `method` (`rules` hoặc `llm`), `version`; nếu `llm` thì bắt buộc `model_id`, `prompt_hash`, `temperature`. |
+
+**Quy tắc:** không chắc thì ghi `UNKNOWN`, không đoán. Spec `UNKNOWN` ở trường thiết yếu, nếu không có lỗi nào khác được chứng minh, dẫn tới ABSTAIN với `SPEC_UNKNOWN`.
+
+### 3.1. Từ khóa nhận dạng phép toán (rules-first, bản đầu)
+
+| Phép toán | Mẫu câu tiếng Việt |
+|-----------|--------------------|
+| `growth` | "tăng/giảm bao nhiêu phần trăm", "tăng trưởng bao nhiêu %", "tốc độ tăng trưởng", "tăng/giảm … %" |
+| `difference` | "tăng/giảm bao nhiêu" (không có %), "chênh lệch", "nhiều hơn/ít hơn bao nhiêu" |
+| `share_margin` | "chiếm bao nhiêu %", "tỷ trọng", "biên lợi nhuận …", "tỷ lệ … trên …" |
+| `lookup` | "là bao nhiêu", "bằng bao nhiêu", "đạt bao nhiêu" (một kỳ, không so sánh) |
+
+"tăng/giảm" đi kèm % thì là `growth`; không kèm % thì là `difference`. Danh sách này sẽ mở rộng trên **dev**, không mở rộng sau khi nhìn TEST.
+
+---
+
+## 4. Contract safe executor (`calculation.py`) và B2
+
+### 4.1. Input chương trình
+
+Candidate khai báo chương trình dạng cây JSON. Long chốt tên trường trong `candidate_schema.json`; executor yêu cầu tối thiểu như sau:
+
+```json
+{"op": "mul", "args": [
+  {"op": "div", "args": [
+    {"op": "sub", "args": [{"ref": {"item_code": "NET_REVENUE", "year": 2023}}, {"ref": {"item_code": "NET_REVENUE", "year": 2022}}]},
+    {"ref": {"item_code": "NET_REVENUE", "year": 2022}}
+  ]},
+  {"const": 100}
+]}
+```
+
+- **Lá:** `{"ref": {...}}` (ô bảng; executor thay bằng giá trị từ bảng nhìn thấy, kèm đơn vị của ô) hoặc `{"const": số}` (hằng, không đơn vị).
+- **Whitelist `op`:** `add`, `sub`, `mul`, `div`, `neg`. Không có op nào khác, không `eval`, không chạy chuỗi code. Nếu candidate chỉ có biểu thức dạng chuỗi, parser chuyển sang cây bằng `ast` với whitelist (`BinOp` gồm `+ - * /`, `UnaryOp -`, số, tên ô đã khai báo); mọi node khác bị từ chối.
+- Độ sâu cây tối đa 10, tối đa 20 lá.
+
+### 4.2. Output và lỗi
+
+```json
+{"status": "OK", "value": 25.0, "unit": "percent_or_ratio", "error_code": null}
+```
+
+| `error_code` | Khi nào |
+|--------------|---------|
+| `INVALID_EXPR` | Cú pháp sai, op ngoài whitelist, vượt độ sâu hoặc số lá. |
+| `REF_NOT_FOUND` | `ref` không có trong bảng nhìn thấy. |
+| `DIV_BY_ZERO` | Mẫu số bằng 0. |
+| `NON_FINITE` | Kết quả hoặc giá trị trung gian là NaN/Inf. |
+| `UNIT_MISMATCH` | Cộng/trừ hai đại lượng khác đơn vị (vd VND với %) hoặc khác scale chưa chuẩn hóa. |
+
+Đơn vị: `add`/`sub` yêu cầu cùng đơn vị. `div` cho hai đại lượng cùng đơn vị ra tỷ lệ không đơn vị. `mul` với `const 100` biến tỷ lệ thành `percent`.
+
+### 4.3. B2 (calculation-only)
+
+- Chạy executor trên chương trình của candidate.
+  - Lỗi executor: REJECT, `CALC_ERROR`.
+  - Kết quả lệch đáp án ghi ra quá dung sai (mục 5): REJECT, `CALC_MISMATCH`.
+  - Khớp: ACCEPT.
+  - Candidate không có chương trình parse được: ABSTAIN, `NO_PROGRAM`.
+- B2 **không** kiểm công thức có đúng ý nghĩa câu hỏi không. Ví dụ `(500 − 400) / 500 × 100 = 20` sẽ được B2 ACCEPT; đó là điểm khác với P1.
+- Ít nhất 12 unit test: mỗi op, mỗi `error_code`, dung sai, ví dụ sai mẫu số được B2 chấp nhận.
+
+---
+
+## 5. Đơn vị và dung sai (dùng chung cho P1, B2, gold và evaluator)
+
+| Loại | Đơn vị chuẩn | Quy đổi |
+|------|--------------|---------|
+| Tiền | `VND` | nghìn = 1e3, triệu = 1e6, tỷ = 1e9. |
+| Tỷ lệ | `percent` (25 nghĩa là 25%) | Đáp án dạng 0,25 khi đơn vị khai báo là `percent` là sai scale: `WRONG_UNIT_SCALE`. |
+| EPS | `VND_per_share` | Không cộng/trừ với tiền tổng. |
+
+Đơn vị của ô phải lấy từ `unit_audit` của Nhân. Ô có đơn vị `UNKNOWN` thì không ACCEPT được: `METADATA_UNKNOWN` → ABSTAIN, trừ khi có lỗi khác đã được chứng minh.
+
+**Dung sai so khớp số** (đã chốt cùng Trang, 08/12):
+- `percent`: `|answer − đúng| ≤ 0,1` điểm phần trăm.
+- Tiền và EPS: sau khi đổi về đơn vị chuẩn, `|answer − đúng| ≤ 0,5% × |đúng|`. Mức này đủ rộng cho làm tròn theo đơn vị hiển thị (vd đáp án ghi "1,2 tỷ").
+- Theo quyết định nguồn D2, EPS chưa vào pilot cho tới khi xong D4; trong pilot, mức 0,5% thực tế chỉ áp cho tiền.
+
+Gold, B2 và P1 phải dùng **đúng một** bộ dung sai này.
+
+---
+
+## 6. Reason codes (dùng chung)
+
+| Code | Nhóm check | Hệ quả |
+|------|------------|--------|
+| `EVIDENCE_NOT_FOUND` | Evidence | REJECT nếu candidate dẫn ô không tồn tại; ABSTAIN nếu không khai báo ô nào. |
+| `WRONG_OPERAND_ITEM` | Evidence | REJECT |
+| `WRONG_PERIOD` | Period | REJECT |
+| `WRONG_SCOPE` | Period/Scope | REJECT |
+| `WRONG_FORMULA_OPERATION` | Formula | REJECT |
+| `WRONG_FORMULA_DENOMINATOR` | Formula | REJECT |
+| `WRONG_FORMULA_ORDER` | Formula | REJECT |
+| `CALC_MISMATCH` | Calculation | REJECT |
+| `CALC_ERROR` | Calculation | REJECT |
+| `WRONG_UNIT_SCALE` | Unit | REJECT |
+| `WRONG_UNIT_TYPE` | Unit | REJECT |
+| `MISSING_EVIDENCE` | Evidence | ABSTAIN |
+| `METADATA_UNKNOWN` | Period/Unit | ABSTAIN |
+| `SPEC_UNKNOWN` | Question Spec | ABSTAIN |
+| `OUT_OF_SCOPE_OPERATION` | Question Spec/Formula | ABSTAIN |
+| `UNDEFINED_BASE_ZERO` | Formula | ABSTAIN |
+| `NO_PROGRAM` | Calculation | ABSTAIN |
+
+---
+
+## 7. Quy tắc verdict
+
+1. Có ít nhất một code dẫn tới **REJECT** → **REJECT**. Liệt kê mọi code tìm được, kể cả code ABSTAIN.
+2. Không có code REJECT nhưng có code dẫn tới **ABSTAIN** → **ABSTAIN**.
+3. Mọi check áp dụng đều `PASS` → **ACCEPT**.
+
+Thứ tự: **REJECT > ABSTAIN > ACCEPT**. Mỗi check trả `PASS`, `FAIL`, `UNKNOWN` hoặc `NOT_APPLICABLE`.
+
+---
+
+## 8. Ví dụ minh họa (số giả định)
+
+Bảng: Doanh thu thuần năm 2022 = 400, năm 2023 = 500 (tỷ VND, scope hợp nhất đã xác minh).
+Câu hỏi: *"Doanh thu thuần năm 2023 tăng bao nhiêu phần trăm so với năm 2022?"*
+Spec: `operation = growth`, `base` = (Doanh thu thuần, 2022), `compare` = (Doanh thu thuần, 2023), `output_unit = percent`.
+
+| Candidate | Chương trình | Đáp án | B2 | P1 | Reason codes |
+|-----------|--------------|--------|----|----|--------------|
+| Đúng | `(v2023 − v2022) / v2022 × 100` | 25% | ACCEPT | **ACCEPT** | — |
+| Sai mẫu số | `(v2023 − v2022) / v2023 × 100` | 20% | ACCEPT | **REJECT** | `WRONG_FORMULA_DENOMINATOR` |
+| Sai năm | dùng giá trị năm 2021 thay cho 2022 | 31,6% | ACCEPT | **REJECT** | `WRONG_PERIOD` |
+| Tính sai | `(500 − 400) / 400 × 100` | 30% | REJECT | **REJECT** | `CALC_MISMATCH` |
+| Sai scale | đúng công thức | 0,25 (%) | REJECT | **REJECT** | `WRONG_UNIT_SCALE` |
+| Thiếu bằng chứng | bảng nhìn thấy không có năm 2022 | 25% | REJECT (`CALC_ERROR` vì `REF_NOT_FOUND`) | **ABSTAIN** | `MISSING_EVIDENCE` |
+
+Ở dòng sai năm, bảng có thêm năm 2021 = 380. Ở dòng sai scale, B2 ra REJECT vì giá trị tính được (25) lệch đáp án ghi ra (0,25).
+
+Ở dòng thiếu bằng chứng, B2 và P1 cho kết quả khác nhau; đây là hành vi đúng của từng phương pháp, không phải lỗi.
+
+---
+
+## 9. Việc còn mở
+
+**Đã chốt (08/12/2026, v1.0):**
+
+- [x] Dung sai mục 5: giữ ±0,1 điểm phần trăm cho `percent`; ±0,5% tương đối cho tiền (và EPS khi được đưa vào sau D4).
+- [x] Quy ước kỳ gốc mục 2.1: hai năm mà câu hỏi không nói rõ chiều → `base` là năm sớm hơn.
+- [x] Registry mục 2.2: không thêm biên LN trước thuế / biên LN hoạt động ở v1.0.
+- [x] Nguồn dữ liệu: A + C (duyệt trên #45); `item_code` của registry điền theo `unit_audit.csv`.
+
+**Còn mở (không chặn G0):**
+
+- [ ] D4 (#9) xác nhận ánh xạ nhãn nguồn A ↔ dòng VAS trên PDF cho các `item_code` ở mục 2.2.
+- [ ] Long đối chiếu mục 4.1 với `candidate_schema.json` (#4, #14).
