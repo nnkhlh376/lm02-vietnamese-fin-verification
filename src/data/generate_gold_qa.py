@@ -325,10 +325,12 @@ def generate(
     n_u: int = 5,
     seed: int = 10,
 ) -> dict:
+    df = df[df["year"].isin(WINDOW) & df["statement"].isin(STATEMENTS)]  # thu nhỏ trước vòng lặp
     excluded = excluded_items(unit_audit)
     units = dict(zip(unit_audit["item_code"], unit_audit["scale"].fillna(UNKNOWN)))
     tickers = sorted(eligible_tickers(profile), key=lambda t: stable_rank(seed, t))
-    tickers = [t for t in tickers if t in set(df["ticker"])]
+    present = set(df["ticker"])
+    tickers = [t for t in tickers if t in present]
 
     tables, qa_inputs, qa_gold, skipped = [], [], [], []
     for t in tickers:
