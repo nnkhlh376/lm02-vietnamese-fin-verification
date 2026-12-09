@@ -1,62 +1,189 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "question_spec_schema.json",
-  "title": "Question Specification (v1.0)",
-  "description": "Output of question_spec.py. Input is question_vi plus visible table metadata only; never candidate or gold. See docs/FORMULA_POLICY.md section 3.",
+  "title": "Question Specification (v1.1)",
+  "description": "Output of question_spec.py. Input is question_vi plus visible table metadata only; never candidate or gold. See docs/FORMULA_POLICY.md section 3. v1.1: status OK requires a known operation and operands whose count/roles match it, with integer years.",
   "type": "object",
-  "required": ["question_id", "status", "operation", "operand_requirements", "scope", "output_unit", "unknown_fields", "parser"],
+  "required": [
+    "question_id",
+    "status",
+    "operation",
+    "operand_requirements",
+    "scope",
+    "output_unit",
+    "unknown_fields",
+    "parser"
+  ],
   "additionalProperties": false,
   "properties": {
-    "question_id": {"type": "string"},
-    "status": {"enum": ["OK", "UNKNOWN", "OUT_OF_SCOPE"]},
-    "operation": {"enum": ["lookup", "difference", "growth", "share_margin", "UNKNOWN"]},
+    "question_id": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "OK",
+        "UNKNOWN",
+        "OUT_OF_SCOPE"
+      ]
+    },
+    "operation": {
+      "enum": [
+        "lookup",
+        "difference",
+        "growth",
+        "share_margin",
+        "UNKNOWN"
+      ]
+    },
     "operand_requirements": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["role", "item", "period"],
+        "required": [
+          "role",
+          "item",
+          "period"
+        ],
         "additionalProperties": false,
         "properties": {
-          "role": {"enum": ["value", "base", "compare", "part", "whole"]},
+          "role": {
+            "enum": [
+              "value",
+              "base",
+              "compare",
+              "part",
+              "whole"
+            ]
+          },
           "item": {
             "type": "object",
-            "required": ["item_name_vi"],
+            "required": [
+              "item_name_vi"
+            ],
             "additionalProperties": false,
             "properties": {
-              "item_name_vi": {"type": "string"},
-              "item_code": {"type": ["string", "null"]}
+              "item_name_vi": {
+                "type": "string"
+              },
+              "item_code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
             }
           },
           "period": {
             "type": "object",
-            "required": ["year"],
+            "required": [
+              "year"
+            ],
             "additionalProperties": false,
             "properties": {
-              "year": {"type": ["integer", "string"], "description": "Integer year, or \"UNKNOWN\"."},
-              "period_type": {"enum": ["annual"], "default": "annual"}
+              "year": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1990,
+                    "maximum": 2100
+                  },
+                  {
+                    "const": "UNKNOWN"
+                  }
+                ],
+                "description": "Integer year, or the constant \"UNKNOWN\"."
+              },
+              "period_type": {
+                "enum": [
+                  "annual"
+                ],
+                "default": "annual"
+              }
             }
           }
         }
       }
     },
-    "scope": {"enum": ["separate", "consolidated", "UNKNOWN"]},
-    "output_unit": {"enum": ["VND", "percent", "VND_per_share", "UNKNOWN"]},
-    "requested_scale": {"enum": ["unit", "thousand", "million", "billion", null], "default": null},
-    "direction": {"enum": ["increase", "decrease", "none"], "default": "none"},
-    "unknown_fields": {"type": "array", "items": {"type": "string"}},
+    "scope": {
+      "enum": [
+        "separate",
+        "consolidated",
+        "UNKNOWN"
+      ]
+    },
+    "output_unit": {
+      "enum": [
+        "VND",
+        "percent",
+        "VND_per_share",
+        "UNKNOWN"
+      ]
+    },
+    "requested_scale": {
+      "enum": [
+        "unit",
+        "thousand",
+        "million",
+        "billion",
+        null
+      ],
+      "default": null
+    },
+    "direction": {
+      "enum": [
+        "increase",
+        "decrease",
+        "none"
+      ],
+      "default": "none"
+    },
+    "unknown_fields": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "parser": {
       "type": "object",
-      "required": ["method", "version"],
+      "required": [
+        "method",
+        "version"
+      ],
       "additionalProperties": false,
       "properties": {
-        "method": {"enum": ["rules", "llm"]},
-        "version": {"type": "string"},
-        "model_id": {"type": "string"},
-        "prompt_hash": {"type": "string"},
-        "temperature": {"type": "number"}
+        "method": {
+          "enum": [
+            "rules",
+            "llm"
+          ]
+        },
+        "version": {
+          "type": "string"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "prompt_hash": {
+          "type": "string"
+        },
+        "temperature": {
+          "type": "number"
+        }
       },
-      "if": {"properties": {"method": {"const": "llm"}}},
-      "then": {"required": ["model_id", "prompt_hash", "temperature"]}
+      "if": {
+        "properties": {
+          "method": {
+            "const": "llm"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "model_id",
+          "prompt_hash",
+          "temperature"
+        ]
+      }
     }
   },
   "examples": [
@@ -65,15 +192,314 @@
       "status": "OK",
       "operation": "growth",
       "operand_requirements": [
-        {"role": "base", "item": {"item_name_vi": "Doanh thu thuần", "item_code": null}, "period": {"year": 2022}},
-        {"role": "compare", "item": {"item_name_vi": "Doanh thu thuần", "item_code": null}, "period": {"year": 2023}}
+        {
+          "role": "base",
+          "item": {
+            "item_name_vi": "Doanh thu thuần",
+            "item_code": null
+          },
+          "period": {
+            "year": 2022
+          }
+        },
+        {
+          "role": "compare",
+          "item": {
+            "item_name_vi": "Doanh thu thuần",
+            "item_code": null
+          },
+          "period": {
+            "year": 2023
+          }
+        }
       ],
       "scope": "consolidated",
       "output_unit": "percent",
       "requested_scale": null,
       "direction": "increase",
       "unknown_fields": [],
-      "parser": {"method": "rules", "version": "0.1"}
+      "parser": {
+        "method": "rules",
+        "version": "0.1"
+      }
+    }
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "OK"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "operation": {
+            "not": {
+              "const": "UNKNOWN"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "OK"
+          },
+          "operation": {
+            "const": "lookup"
+          }
+        },
+        "required": [
+          "status",
+          "operation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "operand_requirements": {
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "properties": {
+                "role": {
+                  "enum": [
+                    "value"
+                  ]
+                },
+                "period": {
+                  "properties": {
+                    "year": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            },
+            "allOf": [
+              {
+                "contains": {
+                  "properties": {
+                    "role": {
+                      "const": "value"
+                    }
+                  },
+                  "required": [
+                    "role"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "OK"
+          },
+          "operation": {
+            "const": "difference"
+          }
+        },
+        "required": [
+          "status",
+          "operation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "operand_requirements": {
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "properties": {
+                "role": {
+                  "enum": [
+                    "base",
+                    "compare"
+                  ]
+                },
+                "period": {
+                  "properties": {
+                    "year": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            },
+            "allOf": [
+              {
+                "contains": {
+                  "properties": {
+                    "role": {
+                      "const": "base"
+                    }
+                  },
+                  "required": [
+                    "role"
+                  ]
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "role": {
+                      "const": "compare"
+                    }
+                  },
+                  "required": [
+                    "role"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "OK"
+          },
+          "operation": {
+            "const": "growth"
+          }
+        },
+        "required": [
+          "status",
+          "operation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "operand_requirements": {
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "properties": {
+                "role": {
+                  "enum": [
+                    "base",
+                    "compare"
+                  ]
+                },
+                "period": {
+                  "properties": {
+                    "year": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            },
+            "allOf": [
+              {
+                "contains": {
+                  "properties": {
+                    "role": {
+                      "const": "base"
+                    }
+                  },
+                  "required": [
+                    "role"
+                  ]
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "role": {
+                      "const": "compare"
+                    }
+                  },
+                  "required": [
+                    "role"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "OK"
+          },
+          "operation": {
+            "const": "share_margin"
+          }
+        },
+        "required": [
+          "status",
+          "operation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "operand_requirements": {
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "properties": {
+                "role": {
+                  "enum": [
+                    "part",
+                    "whole"
+                  ]
+                },
+                "period": {
+                  "properties": {
+                    "year": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            },
+            "allOf": [
+              {
+                "contains": {
+                  "properties": {
+                    "role": {
+                      "const": "part"
+                    }
+                  },
+                  "required": [
+                    "role"
+                  ]
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "role": {
+                      "const": "whole"
+                    }
+                  },
+                  "required": [
+                    "role"
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

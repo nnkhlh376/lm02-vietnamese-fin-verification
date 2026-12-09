@@ -1,6 +1,6 @@
 # FORMULA_POLICY: contract khoa học cho P1 (issue #1)
 
-Trạng thái: **v1.0, đã chốt 08/12/2026** · Owner: Linh · Căn cứ: kế hoạch v7 mục 1, 4, 5 và PROJECT_CONTEXT mục 4.3, 9.
+Trạng thái: **v1.1, 09/12/2026** (v1.0 chốt 08/12; thay đổi xem mục 10) · Owner: Linh · Căn cứ: kế hoạch v7 mục 1, 4, 5 và PROJECT_CONTEXT mục 4.3, 9.
 
 Tài liệu này là contract chung để mọi người code cùng một cách hiểu:
 
@@ -10,7 +10,7 @@ Tài liệu này là contract chung để mọi người code cùng một cách 
 
 Thay đổi contract sau khi chốt phải tăng version (`v0.x` → `v1.0`) và báo nhóm. Không sửa contract sau khi đã nhìn kết quả TEST.
 
-Các quyết định chốt ngày 08/12 được ghi lại ở mục 9.
+Các quyết định chốt ngày 08/12 được ghi lại ở mục 9; thay đổi của v1.1 ở mục 10.
 
 ---
 
@@ -42,8 +42,9 @@ Ký hiệu: `v(m, t)` là giá trị ô của chỉ tiêu `m`, kỳ `t`, trong *
 1. **Kỳ gốc và kỳ so sánh.**
    - "X năm B so với năm A" → `base = A`, `compare = B`.
    - "từ năm A đến năm B" → `base = A`, `compare = B`.
-   - Hai năm mà câu hỏi không nói rõ chiều → `base` là năm sớm hơn.
+   - Hai năm mà câu hỏi không nói rõ chiều → **`UNKNOWN`** (`SPEC_UNKNOWN` → ABSTAIN), theo quy tắc "không chắc thì không đoán" ở mục 3. Câu hỏi gold **luôn** phải nói rõ chiều. *(v1.1, chờ Nhân xác nhận)*
 2. **Dấu của `difference`.** Kết quả có dấu, `compare − base`. Câu hỏi "giảm bao nhiêu" có thể được trả lời bằng độ lớn dương; khi đó so `|answer|` với `|compare − base|` và kiểm hướng (giảm thì `compare < base`). Sai hướng là `WRONG_FORMULA_ORDER`.
+   - Áp dụng tương tự cho `growth` ("giảm bao nhiêu %"): đáp án dương được chấp nhận nếu tăng trưởng thực tế < 0 và `|answer|` khớp `|growth|`; sai hướng là `WRONG_FORMULA_ORDER`. *(v1.1)*
 3. **`growth`:**
    - `v(base) = 0`: không xác định, ra `UNDEFINED_BASE_ZERO` → ABSTAIN. Nhân không sinh câu hỏi dạng này.
    - `v(base) < 0`: **ngoài phạm vi** (ý nghĩa % mơ hồ). Nhân không sinh câu hỏi; P1 ra `OUT_OF_SCOPE_OPERATION` → ABSTAIN.
@@ -124,7 +125,9 @@ Candidate khai báo chương trình dạng cây JSON. Long chốt tên trường
 
 - **Lá:** `{"ref": {...}}` (ô bảng; executor thay bằng giá trị từ bảng nhìn thấy, kèm đơn vị của ô) hoặc `{"const": số}` (hằng, không đơn vị).
 - **Whitelist `op`:** `add`, `sub`, `mul`, `div`, `neg`. Không có op nào khác, không `eval`, không chạy chuỗi code. Nếu candidate chỉ có biểu thức dạng chuỗi, parser chuyển sang cây bằng `ast` với whitelist (`BinOp` gồm `+ - * /`, `UnaryOp -`, số, tên ô đã khai báo); mọi node khác bị từ chối.
-- Độ sâu cây tối đa 10, tối đa 20 lá.
+- Độ sâu cây tối đa 10, tối đa 20 lá; kiểm **trước** khi chạy.
+- **Toán hạng phải là `ref`** *(v1.1)*. `const` chỉ được là `100` hoặc hệ số scale (`1e3`, `1e6`, `1e9`). Chương trình thiếu `ref` cho một toán hạng mà spec yêu cầu (vd chép số cứng vào `const`) thì P1 không ACCEPT: `PROGRAM_NOT_GROUNDED` → ABSTAIN. B2 vẫn chạy bình thường (đúng bản chất calculation-only).
+- JSON đầu vào chứa `NaN`/`Infinity` bị từ chối khi parse (`INVALID_EXPR`); executor vẫn kiểm `NON_FINITE` cho giá trị trung gian.
 
 ### 4.2. Output và lỗi
 
@@ -164,9 +167,13 @@ Candidate khai báo chương trình dạng cây JSON. Long chốt tên trường
 
 Đơn vị của ô phải lấy từ `unit_audit` của Nhân. Ô có đơn vị `UNKNOWN` thì không ACCEPT được: `METADATA_UNKNOWN` → ABSTAIN, trừ khi có lỗi khác đã được chứng minh.
 
-**Dung sai so khớp số** (đã chốt cùng Trang, 08/12):
-- `percent`: `|answer − đúng| ≤ 0,1` điểm phần trăm.
-- Tiền và EPS: sau khi đổi về đơn vị chuẩn, `|answer − đúng| ≤ 0,5% × |đúng|`. Mức này đủ rộng cho làm tròn theo đơn vị hiển thị (vd đáp án ghi "1,2 tỷ").
+**Scope không rõ** *(v1.1)*: nếu câu hỏi **không** yêu cầu scope cụ thể và scope của bảng là `UNKNOWN` (nguồn A), P1 không ABSTAIN vì lý do này mà gắn cờ `SCOPE_UNVERIFIED` (báo cáo riêng, không ảnh hưởng verdict). Nếu câu hỏi yêu cầu riêng/hợp nhất mà bảng `UNKNOWN` → `METADATA_UNKNOWN` → ABSTAIN.
+
+**Dung sai so khớp số** (chốt cùng Trang 08/12; sửa ở v1.1, *chờ Trang xác nhận*):
+- `percent`: `|answer − đúng| ≤ max(0,1; h)` điểm phần trăm.
+- Tiền và EPS: sau khi đổi về đơn vị chuẩn, `|answer − đúng| ≤ max(0,5% × |đúng|; h)`.
+- `h` = nửa đơn vị của chữ số cuối mà candidate ghi ra (vd "1,2 tỷ" → h = 0,05 tỷ; "25,3%" → h = 0,05). Chỉ dùng `h` khi đáp án có **≥ 2 chữ số có nghĩa**; đáp án 1 chữ số có nghĩa (vd "1 tỷ") chỉ dùng mức cố định.
+- v1.0 ghi rằng 0,5% đủ cho làm tròn "1,2 tỷ"; điều đó sai (1,2 so với 1,24 lệch 3,2%), nên v1.1 thêm `h`.
 - Theo quyết định nguồn D2, EPS chưa vào pilot cho tới khi xong D4; trong pilot, mức 0,5% thực tế chỉ áp cho tiền.
 
 Gold, B2 và P1 phải dùng **đúng một** bộ dung sai này.
@@ -179,7 +186,7 @@ Căn cứ: FinGround dùng ±0,5% để xử lý làm tròn khi tính lại côn
 
 | Code | Nhóm check | Hệ quả |
 |------|------------|--------|
-| `EVIDENCE_NOT_FOUND` | Evidence | REJECT nếu candidate dẫn ô không tồn tại; ABSTAIN nếu không khai báo ô nào. |
+| `EVIDENCE_NOT_FOUND` | Evidence | REJECT: ô spec yêu cầu **có** trong bảng nhìn thấy nhưng candidate dẫn ô không tồn tại. |
 | `WRONG_OPERAND_ITEM` | Evidence | REJECT |
 | `WRONG_PERIOD` | Period | REJECT |
 | `WRONG_SCOPE` | Period/Scope | REJECT |
@@ -190,7 +197,8 @@ Căn cứ: FinGround dùng ±0,5% để xử lý làm tròn khi tính lại côn
 | `CALC_ERROR` | Calculation | REJECT |
 | `WRONG_UNIT_SCALE` | Unit | REJECT |
 | `WRONG_UNIT_TYPE` | Unit | REJECT |
-| `MISSING_EVIDENCE` | Evidence | ABSTAIN |
+| `MISSING_EVIDENCE` | Evidence | ABSTAIN: ô spec yêu cầu **không có** trong bảng nhìn thấy (kể cả khi candidate có dẫn), hoặc candidate không khai báo ô nào. |
+| `PROGRAM_NOT_GROUNDED` | Calculation | ABSTAIN: toán hạng spec yêu cầu không được lấy qua `ref` (mục 4.1). *(v1.1)* |
 | `METADATA_UNKNOWN` | Period/Unit | ABSTAIN |
 | `SPEC_UNKNOWN` | Question Spec | ABSTAIN |
 | `OUT_OF_SCOPE_OPERATION` | Question Spec/Formula | ABSTAIN |
@@ -235,11 +243,28 @@ Spec: `operation = growth`, `base` = (Doanh thu thuần, 2022), `compare` = (Doa
 **Đã chốt (08/12/2026, v1.0):**
 
 - [x] Dung sai mục 5: giữ ±0,1 điểm phần trăm cho `percent`; ±0,5% tương đối cho tiền (và EPS khi được đưa vào sau D4).
-- [x] Quy ước kỳ gốc mục 2.1: hai năm mà câu hỏi không nói rõ chiều → `base` là năm sớm hơn.
+- [x] ~~Quy ước kỳ gốc mục 2.1: không nói rõ chiều → `base` là năm sớm hơn.~~ Thay ở v1.1 (mục 10).
 - [x] Registry mục 2.2: không thêm biên LN trước thuế / biên LN hoạt động ở v1.0.
 - [x] Nguồn dữ liệu: A + C (duyệt trên #45); `item_code` của registry điền theo `unit_audit.csv`.
 
 **Còn mở (không chặn G0):**
 
 - [ ] D4 (#9) xác nhận ánh xạ nhãn nguồn A ↔ dòng VAS trên PDF cho các `item_code` ở mục 2.2.
-- [ ] Long đối chiếu mục 4.1 với `candidate_schema.json` (#4, #14).
+- [ ] Long đối chiếu mục 4.1 với `candidate_schema.json` (#4, #14), gồm quy tắc `ref`/`const` của v1.1.
+- [ ] Nhân xác nhận điểm B, Trang xác nhận điểm G ở mục 10.
+
+---
+
+## 10. Thay đổi v1.1 (09/12/2026)
+
+Căn cứ: review ngoài về contract v1.0. Chưa có kết quả TEST nào, nên không vi phạm quy tắc khóa.
+
+| Điểm | Mục | Thay đổi |
+|------|-----|----------|
+| A | 3, schema | `status = OK` bắt buộc `operation ≠ UNKNOWN`, số toán hạng và vai trò khớp phép toán (lookup: `value`; difference/growth: `base` + `compare`; share_margin: `part` + `whole`), năm là số nguyên. Năm chỉ được là số nguyên hoặc `"UNKNOWN"`. Test: `tests/test_question_spec_schema.py`. |
+| B | 2.1 | Không rõ chiều → `UNKNOWN` thay vì đoán năm sớm hơn. **Chờ Nhân xác nhận** (gold ở #52 đã nói rõ chiều). |
+| C | 4.1, 6 | Toán hạng phải là `ref`; `const` chỉ 100 hoặc scale. Code mới `PROGRAM_NOT_GROUNDED` (ABSTAIN). NaN/Inf bị từ chối khi parse. |
+| D | 6, 8 | Tách `MISSING_EVIDENCE` (ô không có trong bảng, hoặc không dẫn ô) với `EVIDENCE_NOT_FOUND` (ô có nhưng dẫn sai). Mục 6 và ví dụ mục 8 giờ nhất quán. |
+| E | 2.1 | Quy tắc độ lớn dương cho "giảm" mở rộng sang `growth`. |
+| G | 5 | Dung sai thêm `h` theo độ chính xác hiển thị; bỏ câu sai về "1,2 tỷ". **Chờ Trang xác nhận** (dùng chung với gold/evaluator). |
+| Scope | 5 | Bảng scope `UNKNOWN` mà câu hỏi không yêu cầu scope → cờ `SCOPE_UNVERIFIED`, không ABSTAIN. |
