@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "label_schema.json",
+  "title": "Gold label record (draft v0.1, issue #3)",
+  "description": "One line of data/labels/labels.jsonl. Evaluator and audit only; never visible to generator or verifiers. See docs/GOLD_POLICY.md.",
+  "type": "object",
+  "required": ["candidate_id", "question_id", "gold_verdict", "error_types", "label_method", "review_status", "reviewer", "adjudication_note"],
+  "additionalProperties": false,
+  "properties": {
+    "candidate_id": {"type": "string", "minLength": 1},
+    "question_id": {"type": "string", "minLength": 1},
+    "gold_verdict": {"enum": ["ACCEPT", "REJECT", "ABSTAIN", null]},
+    "error_types": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "WRONG_ANSWER",
+          "EVIDENCE_NOT_FOUND",
+          "WRONG_OPERAND_ITEM",
+          "WRONG_PERIOD",
+          "WRONG_SCOPE",
+          "WRONG_FORMULA_OPERATION",
+          "WRONG_FORMULA_DENOMINATOR",
+          "WRONG_FORMULA_ORDER",
+          "CALC_MISMATCH",
+          "CALC_ERROR",
+          "WRONG_UNIT_SCALE",
+          "WRONG_UNIT_TYPE"
+        ]
+      }
+    },
+    "label_method": {"enum": ["auto", "manual"]},
+    "review_status": {"enum": ["AUTO", "AUDITED", "ADJUDICATED", "REVIEW_REQUIRED"]},
+    "reviewer": {"type": ["string", "null"], "minLength": 1},
+    "adjudication_note": {"type": ["string", "null"], "minLength": 1}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"review_status": {"const": "REVIEW_REQUIRED"}}},
+      "then": {"properties": {"gold_verdict": {"type": "null"}}},
+      "else": {"properties": {"gold_verdict": {"type": "string"}}}
+    },
+    {
+      "if": {"properties": {"gold_verdict": {"const": "REJECT"}}},
+      "then": {"properties": {"error_types": {"minItems": 1}}}
+    },
+    {
+      "if": {"properties": {"gold_verdict": {"enum": ["ACCEPT", "ABSTAIN"]}}},
+      "then": {"properties": {"error_types": {"maxItems": 0}}}
+    },
+    {
+      "if": {"properties": {"review_status": {"enum": ["AUDITED", "ADJUDICATED"]}}},
+      "then": {"properties": {"reviewer": {"type": "string"}}}
+    },
+    {
+      "if": {"properties": {"review_status": {"const": "ADJUDICATED"}}},
+      "then": {"properties": {"adjudication_note": {"type": "string"}}}
+    }
+  ],
+  "examples": [
+    {
+      "candidate_id": "C_0001",
+      "question_id": "QA_0001",
+      "gold_verdict": "REJECT",
+      "error_types": ["WRONG_FORMULA_DENOMINATOR"],
+      "label_method": "auto",
+      "review_status": "AUTO",
+      "reviewer": null,
+      "adjudication_note": null
+    }
+  ]
+}
