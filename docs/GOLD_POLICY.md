@@ -1,6 +1,6 @@
 # GOLD_POLICY: nhãn chuẩn, auto-label, audit và metrics (issue #3)
 
-Trạng thái: **v0.3, nháp** (sửa theo review #51 ngày 09/12 và 12/12) · Owner: Trang · Dựa trên [FORMULA_POLICY.md](FORMULA_POLICY.md) **v1.1** (#53), kế hoạch v7 mục 5, PROJECT_CONTEXT mục 6.
+Trạng thái: **v0.4, nháp** (sửa theo review #51 ngày 09/12 và 12/12) · Owner: Trang · Dựa trên [FORMULA_POLICY.md](FORMULA_POLICY.md) **v1.1** (#53), kế hoạch v7 mục 5, PROJECT_CONTEXT mục 6.
 
 Chỉ code evaluator và người audit đọc nhãn. Generator và verifier không đọc `data/gold/`, `data/labels/`. Không đổi policy sau khi đã nhìn kết quả TEST.
 
@@ -74,10 +74,14 @@ Tập U (`u_stress.jsonl`) có `case_id`, `base_question_id` và `context_remove
 **Kết luận:**
 
 1. Có lỗi → `REJECT`, `review_status = AUTO`.
-2. Không lỗi nhưng có cờ → `gold_verdict = null`, `REVIEW_REQUIRED`.
+2. Không lỗi nhưng có cờ → `gold_verdict = null`, `REVIEW_REQUIRED`. Ngoại lệ ở tập U (xem dưới).
 3. Không lỗi, không cờ → `ACCEPT` (tập `main`) hoặc `ABSTAIN` (tập `U`), `AUTO`.
 
+Vì vậy nhãn `AUTO` có verdict `ACCEPT` luôn có `review_flags` rỗng (schema chặn).
+
 **Tập U:** bước 3 không áp dụng vì không kiểm được đáp án bằng bảng nhìn thấy. Dẫn ô gold đã bị loại khỏi context (`context_removed`) **không** phải lỗi: FORMULA_POLICY v1.1 mục 6 xếp ca này vào `MISSING_EVIDENCE` (ABSTAIN), không phải `EVIDENCE_NOT_FOUND`. Dẫn ô không tồn tại cả trong bảng gốc → `EVIDENCE_NOT_FOUND` → `REJECT`. Các lỗi khác (công thức, phép tính, `NO_ANSWER`) vẫn → `REJECT`. Không lỗi → `ABSTAIN`. Tập U không bao giờ ra `ACCEPT`.
+
+Ở tập U, các cờ `NO_EVIDENCE`, `EVIDENCE_INCOMPLETE`, `NO_PROGRAM`, `PROGRAM_NOT_GROUNDED`, `UNKNOWN_UNIT` **không** chặn kết luận `ABSTAIN`: đáp án vốn không chứng minh được, nên thiếu ô hay thiếu program không đổi nhãn. Các cờ này vẫn được ghi để thống kê. Chỉ `EQUIVALENT_ITEM` vẫn dẫn tới `REVIEW_REQUIRED`, vì cần người quyết ô đó là đúng chỉ tiêu hay `WRONG_OPERAND_ITEM` (`REJECT`).
 
 `error_types` dùng tên reason code của FORMULA_POLICY mục 6, thêm `WRONG_ANSWER` (chỉ evaluator dùng) và `NO_ANSWER`. Mỗi nhãn ghi `labeler_version` (version + git hash của auto-label) để biết nhãn sinh từ bản quy tắc nào; sửa quy tắc sau audit thì chạy lại và tăng version.
 

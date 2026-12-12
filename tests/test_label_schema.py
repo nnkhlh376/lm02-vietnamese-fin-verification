@@ -1,4 +1,4 @@
-"""Tests for schemas/label_schema.json (draft v0.3, issue #3). Hypothetical data only."""
+"""Tests for schemas/label_schema.json (draft v0.4, issue #3). Hypothetical data only."""
 
 import copy
 import json
@@ -40,6 +40,8 @@ def test_schema_and_example_are_valid():
         {"error_types": ["NO_ANSWER"]},
         {"eval_set": "U", "error_types": ["NO_ANSWER"]},
         {"gold_verdict": None, "error_types": [], "review_status": "REVIEW_REQUIRED", "review_flags": ["PROGRAM_NOT_GROUNDED"]},
+        {"eval_set": "U", "gold_verdict": "ABSTAIN", "error_types": [], "review_flags": ["NO_EVIDENCE", "NO_PROGRAM"]},
+        {"review_flags": ["NO_EVIDENCE"]},
     ],
 )
 def test_valid_labels(changes):
@@ -67,6 +69,8 @@ def test_valid_labels(changes):
         {"eval_set": "dev"},
         {"label_method": "manual"},
         {"labeler_version": ""},
+        {"gold_verdict": "ACCEPT", "error_types": [], "review_flags": ["NO_EVIDENCE"]},
+        {"eval_set": "U", "gold_verdict": "ABSTAIN", "error_types": [], "review_flags": ["EQUIVALENT_ITEM"]},
         {"unexpected_field": 1},
     ],
 )

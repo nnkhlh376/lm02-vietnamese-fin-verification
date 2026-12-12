@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "label_schema.json",
-  "title": "Gold label record (draft v0.3, issue #3)",
+  "title": "Gold label record (draft v0.4, issue #3)",
   "description": "One line of data/labels/labels.jsonl. Evaluator and audit only; never visible to generator or verifiers. See docs/GOLD_POLICY.md.",
   "type": "object",
   "required": ["candidate_id", "question_id", "eval_set", "gold_verdict", "error_types", "review_flags", "label_method", "labeler_version", "review_status", "reviewer", "adjudication_note"],
@@ -89,6 +89,14 @@
     {
       "if": {"properties": {"eval_set": {"const": "U"}}},
       "then": {"properties": {"gold_verdict": {"not": {"const": "ACCEPT"}}}}
+    },
+    {
+      "if": {"properties": {"review_status": {"const": "AUTO"}, "gold_verdict": {"const": "ACCEPT"}}},
+      "then": {"properties": {"review_flags": {"maxItems": 0}}}
+    },
+    {
+      "if": {"properties": {"review_status": {"const": "AUTO"}, "gold_verdict": {"const": "ABSTAIN"}}},
+      "then": {"properties": {"review_flags": {"items": {"not": {"const": "EQUIVALENT_ITEM"}}}}}
     },
     {
       "if": {"properties": {"review_status": {"const": "AUTO"}}},
