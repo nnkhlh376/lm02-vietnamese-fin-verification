@@ -32,14 +32,14 @@ def test_example_valid():
     assert ok(SCHEMA["examples"][0])
 
 
-@pytest.mark.parametrize("operation,roles", [
-    ("lookup", ["value"]),
-    ("difference", ["base", "compare"]),
-    ("growth", ["base", "compare"]),
-    ("share_margin", ["part", "whole"]),
+@pytest.mark.parametrize("operation,roles,unit", [
+    ("lookup", ["value"], "VND"),
+    ("difference", ["base", "compare"], "VND"),
+    ("growth", ["base", "compare"], "percent"),
+    ("share_margin", ["part", "whole"], "percent"),
 ])
-def test_ok_valid_per_operation(operation, roles):
-    assert ok(spec(operation=operation, operand_requirements=[op(r) for r in roles]))
+def test_ok_valid_per_operation(operation, roles, unit):
+    assert ok(spec(operation=operation, operand_requirements=[op(r) for r in roles], output_unit=unit))
 
 
 def test_ok_with_unknown_operation_rejected():
@@ -52,6 +52,39 @@ def test_ok_with_empty_operands_rejected():
 
 def test_ok_wrong_roles_rejected():
     assert not ok(spec(operation="growth", operand_requirements=[op("part"), op("whole")]))
+
+
+@pytest.mark.parametrize("operation,roles,unit", [
+    ("difference", ["part", "whole"], "VND"),
+    ("difference", ["value"], "VND"),
+    ("share_margin", ["base", "compare"], "percent"),
+    ("share_margin", ["part", "part"], "percent"),
+    ("lookup", ["base"], "VND"),
+])
+def test_ok_wrong_roles_rejected_per_operation(operation, roles, unit):
+    assert not ok(spec(operation=operation, operand_requirements=[op(r) for r in roles], output_unit=unit))
+
+
+def test_ok_unknown_output_unit_rejected():
+    assert not ok(spec(output_unit="UNKNOWN"))
+
+
+@pytest.mark.parametrize("operation,roles,unit", [
+    ("growth", ["base", "compare"], "VND"),
+    ("share_margin", ["part", "whole"], "VND"),
+    ("difference", ["base", "compare"], "percent"),
+])
+def test_ok_output_unit_must_match_operation(operation, roles, unit):
+    assert not ok(spec(operation=operation, operand_requirements=[op(r) for r in roles], output_unit=unit))
+
+
+def test_unknown_status_allows_unknown_output_unit():
+    assert ok(spec(status="UNKNOWN", output_unit="UNKNOWN", unknown_fields=["output_unit"]))
+
+
+def test_example_years_inside_d2_window():
+    years = [o["period"]["year"] for o in SCHEMA["examples"][0]["operand_requirements"]]
+    assert all(2023 <= y <= 2025 for y in years)
 
 
 def test_ok_duplicate_role_rejected():
