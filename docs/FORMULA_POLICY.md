@@ -1,6 +1,6 @@
 # FORMULA_POLICY: contract khoa học cho P1 (issue #1)
 
-Trạng thái: **v1.1, 09/12/2026, sửa theo review 12/12** (v1.0 chốt 08/12; thay đổi xem mục 10) · Owner: Linh · Căn cứ: kế hoạch v7 mục 1, 4, 5 và PROJECT_CONTEXT mục 4.3, 9.
+Trạng thái: **v1.2, 12/12/2026** (v1.0 chốt 08/12; v1.1 09/12; thay đổi xem mục 10 và 11) · Owner: Linh · Căn cứ: kế hoạch v7 mục 1, 4, 5 và PROJECT_CONTEXT mục 4.3, 9.
 
 Tài liệu này là contract chung để mọi người code cùng một cách hiểu:
 
@@ -10,7 +10,7 @@ Tài liệu này là contract chung để mọi người code cùng một cách 
 
 Thay đổi contract sau khi chốt phải tăng version (`v0.x` → `v1.0`) và báo nhóm. Không sửa contract sau khi đã nhìn kết quả TEST.
 
-Các quyết định chốt ngày 08/12 được ghi lại ở mục 9; thay đổi của v1.1 ở mục 10.
+Các quyết định chốt ngày 08/12 được ghi lại ở mục 9; thay đổi của v1.1 ở mục 10, của v1.2 ở mục 11.
 
 ---
 
@@ -158,7 +158,9 @@ Candidate khai báo chương trình dạng cây JSON. Long chốt tên trường
   - Kết quả lệch đáp án ghi ra quá dung sai (mục 5): REJECT, `CALC_MISMATCH`.
   - Khớp: ACCEPT.
   - Candidate không có chương trình parse được: ABSTAIN, `NO_PROGRAM`.
+  - Có chương trình nhưng không có đáp án số (hoặc đáp án không hữu hạn): REJECT, `NO_ANSWER`. *(v1.2)*
 - B2 **không** kiểm công thức có đúng ý nghĩa câu hỏi không. Ví dụ `(500 − 400) / 500 × 100 = 20` sẽ được B2 ACCEPT; đó là điểm khác với P1.
+- B2 so **độ lớn** (mục 2.1), nên không bắt được sai chiều tăng/giảm: chương trình `base − compare` với đáp án dương cho câu hỏi "tăng" vẫn được ACCEPT. B2 ghi `signs_agree` vào output để phân tích. P1 bắt lỗi này bằng `WRONG_FORMULA_ORDER` (Formula check). Đây là hạn chế đã biết của baseline, ghi vào phần thảo luận. *(v1.2)*
 - Ít nhất 12 unit test: mỗi op, mỗi `error_code`, dung sai, ví dụ sai mẫu số được B2 chấp nhận.
 
 ---
@@ -205,6 +207,7 @@ Căn cứ: FinGround dùng ±0,5% để xử lý làm tròn khi tính lại côn
 | `WRONG_FORMULA_ORDER` | Formula | REJECT |
 | `CALC_MISMATCH` | Calculation | REJECT |
 | `CALC_ERROR` | Calculation | REJECT |
+| `NO_ANSWER` | Calculation | REJECT: candidate không có đáp án số parse được. Không có đáp án thì không thể đúng. Gold (GOLD_POLICY #51) dùng cùng tên và cùng hệ quả. *(v1.2)* |
 | `WRONG_UNIT_SCALE` | Unit | REJECT |
 | `WRONG_UNIT_TYPE` | Unit | REJECT |
 | `MISSING_EVIDENCE` | Evidence | ABSTAIN: ô spec yêu cầu **không có** trong bảng nhìn thấy (kể cả khi candidate có dẫn), hoặc candidate không khai báo ô nào. |
@@ -289,3 +292,13 @@ Căn cứ: review ngoài về contract v1.0. Chưa có kết quả TEST nào, n�
 | R4 | 3, schema | `status = OK` bắt buộc `output_unit` khác `UNKNOWN` và khớp phép toán. Ràng buộc giữa các toán hạng (cùng chỉ tiêu/khác năm; cùng năm) do parser bảo đảm. Thêm test vai trò sai cho `difference`, `share_margin`. |
 | R5 | 2.3 | Pilot: câu hỏi EPS, EBIT, EBITDA → `OUT_OF_SCOPE` cho tới khi xong D4. |
 
+---
+
+## 11. Thay đổi v1.2 (12/12/2026)
+
+Chưa có kết quả TEST nào, nên không vi phạm quy tắc khóa.
+
+| Điểm | Mục | Thay đổi |
+|------|-----|----------|
+| N1 | 4.3, 6 | Thêm `NO_ANSWER` (REJECT): có chương trình nhưng không có đáp án số. Thống nhất với B2 (#54) và GOLD_POLICY (#51). |
+| N2 | 4.3 | Ghi rõ hạn chế của B2: so độ lớn nên không bắt sai chiều tăng/giảm; ghi `signs_agree`. P1 bắt bằng `WRONG_FORMULA_ORDER`. |
