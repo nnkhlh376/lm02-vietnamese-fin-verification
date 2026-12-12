@@ -133,6 +133,8 @@ _OUT_OF_SCOPE = (
     "roe", "roa", "p/e", "eps tự tính", "bình quân", "trung bình", "cagr", "tăng trưởng kép",
     "ttm", "lũy kế", "bán niên", "6 tháng", "9 tháng", "điểm phần trăm",
     "biên lợi nhuận trước thuế", "biên lợi nhuận hoạt động", "biên ebit", "ebitda",
+    # Pilot (D2 source decision): EPS and EBIT/EBITDA stay out until D4 confirms these lines.
+    "eps", "ebit", "trên cổ phiếu", "trên mỗi cổ phiếu",
 )
 _GROWTH_WORDS = ("tăng", "giảm", "tăng trưởng")
 # Checked before the share words, so "tỷ lệ tăng doanh thu" is growth, not share_margin.
@@ -378,6 +380,8 @@ def build_spec(question_id: str, question_vi: str, visible_context: Mapping[str,
 
     elif operation == "lookup":
         item = _single_item(q, table, reasons, "item")
+        if _per_share(item):
+            return out_of_scope(f"per-share item '{item.name}' (EPS, pilot excludes it until D4)")
         if item is None:
             unknown.append("item")
         year = years[0] if len(years) == 1 else None
@@ -392,6 +396,8 @@ def build_spec(question_id: str, question_vi: str, visible_context: Mapping[str,
 
     else:  # growth / difference
         item = _single_item(q, table, reasons, "item")
+        if _per_share(item):
+            return out_of_scope(f"per-share item '{item.name}' (EPS, pilot excludes it until D4)")
         if item is None:
             unknown.append("item")
         base, compare = _base_compare(q, years, reasons) if years else (None, None)
@@ -432,11 +438,12 @@ def _metadata_notes(spec: dict, context: Mapping[str, Any], reasons: list[str]) 
         reasons.append("note: scope UNKNOWN in table metadata (SCOPE_UNVERIFIED, policy 5)")
 
 
+def _per_share(item: _Item | None) -> bool:
+    return item is not None and ("eps" in (item.code or "").lower() or " tren co phieu " in _norm(item.name))
+
+
 def _money_unit(spec: dict, q: str, question_vi: str, item: _Item | None) -> None:
-    per_share = item is not None and (
-        "eps" in (item.code or "").lower() or " tren co phieu " in _norm(item.name)
-    )
-    spec["output_unit"] = "VND_per_share" if per_share else "VND"
+    spec["output_unit"] = "VND_per_share" if _per_share(item) else "VND"
     raw = unicodedata.normalize("NFC", question_vi.lower())
     for accented, plain, scale in _SCALES:
         if re.search(rf"(?<!\w)(?:{accented})(?!\w)", raw) or (plain and _has(q, plain)):

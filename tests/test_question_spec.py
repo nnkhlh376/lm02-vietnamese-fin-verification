@@ -194,13 +194,53 @@ def test_unknown_period_writes_unknown_years():
         "Giá vốn hàng bán chiếm bao nhiêu % tổng nguồn vốn năm 2025?",  # pair not in registry
         "Biên lợi nhuận trước thuế năm 2025 là bao nhiêu %?",  # excluded from registry v1.0
         "Doanh thu thuần hợp nhất và báo cáo riêng năm 2025 chênh lệch bao nhiêu?",
+        "EPS năm 2025 của CAP là bao nhiêu đồng?",  # pilot: per-share out until D4
+        "Lãi cơ bản trên cổ phiếu năm 2025 tăng bao nhiêu so với năm 2024?",
+        "EBIT năm 2025 là bao nhiêu tỷ đồng?",
+        "EBITDA năm 2025 tăng bao nhiêu phần trăm so với năm 2024?",
     ],
-    ids=["roe", "cagr", "binh_quan", "quarter", "ratio_change", "two_companies", "pair_not_in_registry", "pretax_margin", "separate_vs_consolidated"],
+    ids=["roe", "cagr", "binh_quan", "quarter", "ratio_change", "two_companies", "pair_not_in_registry", "pretax_margin", "separate_vs_consolidated", "eps", "eps_by_name", "ebit", "ebitda"],
 )
 def test_out_of_scope(question):
     spec, reasons = parse(question)
     assert spec["status"] == "OUT_OF_SCOPE"
     assert any(r.startswith("out of scope") for r in reasons)
+
+
+def test_per_share_item_is_out_of_scope_even_without_keyword():
+    # an EPS line found through the table (code contains "eps"), not through a keyword
+    c = ctx()
+    c["rows"] += [{"item_code": "is_eps_co_ban", "item_name": "Lãi cơ bản", "year": y, "value": 1.0, "unit": "VND_per_share"}
+                  for y in (2023, 2024, 2025)]
+    spec, reasons = build_spec("Q_TEST", "Lãi cơ bản năm 2025 là bao nhiêu đồng?", c)
+    assert spec["status"] == "OUT_OF_SCOPE", reasons
+    assert not list(VALIDATOR.iter_errors(spec))
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Doanh thu thuần năm 2025 tăng bao nhiêu phần trăm so với năm 2024?",
+        "Doanh thu thuần năm 2025 tăng bao nhiêu tỷ đồng so với năm 2024?",
+        "Biên lợi nhuận gộp năm 2025 là bao nhiêu %?",
+        "Hàng tồn kho chiếm bao nhiêu % tổng tài sản năm 2025?",
+    ],
+)
+def test_ok_spec_cross_operand_invariants(question):
+    # FORMULA_POLICY 3: JSON Schema cannot compare array items, so the parser guarantees these
+    spec, _ = parse(question)
+    assert spec["status"] == "OK"
+    ops = {o["role"]: o for o in spec["operand_requirements"]}
+    if spec["operation"] in ("difference", "growth"):
+        assert ops["base"]["item"] == ops["compare"]["item"]
+        assert ops["base"]["period"]["year"] != ops["compare"]["period"]["year"]
+    else:
+        assert ops["part"]["period"]["year"] == ops["whole"]["period"]["year"]
+
+
+def test_same_year_twice_is_unknown_not_ok():
+    spec, _ = parse("Doanh thu thuần năm 2025 tăng bao nhiêu so với năm 2025?")
+    assert spec["status"] == "UNKNOWN"
 
 
 # ----------------------------------------------------------------------------- scope
