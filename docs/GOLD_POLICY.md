@@ -1,86 +1,142 @@
 # GOLD_POLICY: nhãn chuẩn, auto-label, audit và metrics (issue #3)
 
-Trạng thái: **v0.1, nháp** · Owner: Trang · Dựa trên [FORMULA_POLICY.md](FORMULA_POLICY.md) v1.0, kế hoạch v7 mục 5, PROJECT_CONTEXT mục 6.
+Trạng thái: **v0.3, nháp** (sửa theo review #51 ngày 09/12 và 12/12) · Owner: Trang · Dựa trên [FORMULA_POLICY.md](FORMULA_POLICY.md) **v1.1** (#53), kế hoạch v7 mục 5, PROJECT_CONTEXT mục 6.
 
 Chỉ code evaluator và người audit đọc nhãn. Generator và verifier không đọc `data/gold/`, `data/labels/`. Không đổi policy sau khi đã nhìn kết quả TEST.
 
 ## 1. Nhãn
 
-Nhãn trả lời câu hỏi: *candidate này có đúng và có căn cứ không?*
+Nhãn trả lời câu hỏi: *đáp án của candidate này có đúng không?* Việc đáp án có kiểm chứng được hay không là phần việc của verifier (ABSTAIN), không phải của nhãn.
 
 | `gold_verdict` | Nghĩa |
 |---|---|
-| `ACCEPT` | Đúng đáp án, đơn vị, ô bằng chứng và công thức. |
-| `REJECT` | Có ít nhất một lỗi chứng minh được. |
+| `ACCEPT` | Có đáp án số; đáp án và đơn vị đúng; không có lỗi ô bằng chứng hay công thức nào chứng minh được. |
+| `REJECT` | Có ít nhất một lỗi chứng minh được, kể cả không có đáp án số (`NO_ANSWER`). |
 | `ABSTAIN` | Chỉ dùng cho tập U: context nhìn thấy không đủ để chứng minh hay bác bỏ, và không có lỗi nào khác. |
 | `null` | Chưa quyết được (`review_status = REVIEW_REQUIRED`). |
 
-Số trùng nhưng sai ô, sai kỳ hoặc sai công thức vẫn là `REJECT`.
+Số trùng nhưng **dẫn sai** ô, sai kỳ hoặc sai công thức vẫn là `REJECT`. Số đúng mà **không dẫn** ô hoặc chương trình không lấy toán hạng qua `ref` được xử lý theo mục 4.1.
 
-## 2. Gold cần từ Nhân (đề xuất, chờ Nhân xác nhận)
+Ràng buộc theo tập (`eval_set`):
+
+- `main` (dev, test, pilot): không có `ABSTAIN`.
+- `U`: không có `ACCEPT`, vì bằng chứng cần thiết đã bị loại khỏi context nên không chứng minh được đáp án đúng. `REJECT` vẫn hợp lệ nếu có lỗi chứng minh được.
+
+## 2. Gold từ Nhân
+
+Đã khớp với `qa_gold.jsonl` và `u_stress.jsonl` ở #52.
 
 | Trường | Quy ước |
 |---|---|
 | `question_id`, `table_id`, `company`, `split` | Như v7 mục 3.3. |
 | `operation` | `lookup`, `difference`, `growth`, `share_margin`. |
-| `gold_answer` | Số ở đơn vị chuẩn (VND đồng hoặc số phần trăm), `difference` giữ dấu. |
+| `gold_answer` | Số ở đơn vị chuẩn (VND đồng hoặc số phần trăm); `difference` và `growth` giữ dấu (vd câu "giảm" có `gold_answer` âm). |
 | `answer_unit` | `VND`, `percent`, `VND_per_share`. |
-| `direction` | `increase`, `decrease`, `none`: câu hỏi hỏi theo hướng nào. |
+| `requested_scale` | `unit`, `thousand`, `million`, `billion` hoặc `null`: scale câu hỏi yêu cầu (vd "bao nhiêu tỷ đồng"). |
+| `direction` | `increase`, `decrease`, `none`: câu hỏi hỏi theo hướng nào (`difference` và `growth`). |
 | `gold_evidence_ids` | Danh sách `{item_code, year, role}`. |
 | `gold_formula` | Cây phép tính cùng dạng `program` trong `candidate_schema.json`. |
+| `scope`, `verification_level` | Mọi bảng nguồn A hiện là `scope = UNKNOWN`, `SOURCE_A_ONLY` (mục 6). |
+| `qa_generation_version` | Ghi vào `gold_version` của nhãn. |
+
+Tập U (`u_stress.jsonl`) có `case_id`, `base_question_id` và `context_removed` (các ô đã bị loại khỏi context).
+
+**Hai trạng thái review khác nhau, không lẫn:**
+
+- `review_status` **trong file gold** (vd `PENDING_REVIEW`) là trạng thái duyệt **câu hỏi và đáp án gold** của Nhân. Gold chưa duyệt chỉ dùng cho pilot, không dùng cho TEST.
+- `review_status` **trong `labels.jsonl`** (`AUTO`, `AUDITED`, `ADJUDICATED`, `REVIEW_REQUIRED`, mục 4) là trạng thái của **nhãn candidate**.
 
 ## 3. Auto-label
 
-Đầu vào: gold, candidate, bảng nhìn thấy. Auto-label tính toán bằng code riêng trong `src/eval/`, không import `src/verifiers/`. Chạy đủ các bước, gom mọi lỗi và mọi cờ review.
+Đầu vào: gold, candidate, bảng nhìn thấy. Auto-label tính toán bằng code riêng trong `src/eval/`, không import `src/verifiers/`. Chạy đủ các bước, gom mọi lỗi và mọi cờ review (`review_flags`).
 
-| Bước | Kiểm | Lỗi (`error_types`) | Cờ review |
+| Bước | Kiểm | Lỗi (`error_types`) | Cờ review (`review_flags`) |
 |---|---|---|---|
-| 1. Đáp án | Parse được số và đơn vị | | `parsed_answer = null`; `claimed_unit = UNKNOWN` |
+| 1. Đáp án | Parse được số và đơn vị | `parsed_answer = null`: `NO_ANSWER` (bỏ qua bước 2, 3, 6) | `claimed_unit = UNKNOWN`: `UNKNOWN_UNIT` |
 | 2. Đơn vị | Loại đơn vị khớp `answer_unit` | `WRONG_UNIT_TYPE` | |
-| 3. Giá trị | `parsed_answer × claimed_scale` khớp `gold_answer` theo dung sai FORMULA_POLICY mục 5 | Lệch đúng hệ số 100 hoặc 10^3, 10^6, 10^9: `WRONG_UNIT_SCALE`. Lệch khác mà bước 4–6 không giải thích được: `WRONG_ANSWER` | |
-| 4. Bằng chứng | Tập ô dẫn khớp `gold_evidence_ids` | Ô không có trong bảng: `EVIDENCE_NOT_FOUND`; đúng chỉ tiêu, sai năm: `WRONG_PERIOD`; sai chỉ tiêu: `WRONG_OPERAND_ITEM` | Không dẫn ô nào; dẫn thiếu hoặc thừa ô mà không sai ô nào; ô thuộc cặp chỉ tiêu có thể tương đương (vd `bs_tong_tai_san` và `bs_tong_cong_tai_san`) |
-| 5. Công thức | Thay giá trị giả ngẫu nhiên vào các ô, so kết quả `program` với `gold_formula` | Mẫu số sai: `WRONG_FORMULA_DENOMINATOR`; đảo thứ tự: `WRONG_FORMULA_ORDER`; còn lại: `WRONG_FORMULA_OPERATION` | `program = null`; chương trình chép số thành hằng thay vì tham chiếu ô |
-| 6. Phép tính | Chạy `program` trên giá trị thật, so với đáp án ghi ra | Lệch: `CALC_MISMATCH`; không chạy được: `CALC_ERROR` | |
+| 3. Giá trị | `parsed_answer × claimed_scale` khớp `gold_answer` theo dung sai FORMULA_POLICY v1.1 mục 5 | Lệch đúng hệ số 10^k: `WRONG_UNIT_SCALE` (xem quy tắc scale). Lệch khác mà bước 4–6 không giải thích được: `WRONG_ANSWER` | |
+| 4. Bằng chứng | Tập ô dẫn khớp `gold_evidence_ids` | Dẫn ô không có trong bảng nhìn thấy (và không phải ô gold đã bị loại ở tập U): `EVIDENCE_NOT_FOUND`; đúng chỉ tiêu, sai năm: `WRONG_PERIOD`; sai chỉ tiêu: `WRONG_OPERAND_ITEM` | Không dẫn ô nào: `NO_EVIDENCE`; dẫn thiếu hoặc thừa ô mà không sai ô nào: `EVIDENCE_INCOMPLETE`; ô thuộc cặp chỉ tiêu có thể tương đương (vd `bs_tong_tai_san` và `bs_tong_cong_tai_san`): `EQUIVALENT_ITEM` |
+| 5. Công thức | Thay giá trị giả ngẫu nhiên vào các ô, so kết quả `program` với `gold_formula` | Mẫu số sai: `WRONG_FORMULA_DENOMINATOR`; đảo thứ tự: `WRONG_FORMULA_ORDER`; còn lại: `WRONG_FORMULA_OPERATION` | `program = null`: `NO_PROGRAM`; toán hạng không lấy qua `ref` hoặc `const` khác `100`/hệ số scale (FORMULA_POLICY v1.1 mục 4.1): `PROGRAM_NOT_GROUNDED` |
+| 6. Phép tính | Chạy `program` trên giá trị thật, so với `parsed_answer × claimed_scale` | Lệch: `CALC_MISMATCH`; không chạy được: `CALC_ERROR` | |
 
-Nếu chỉ sai ô (bước 4) khiến công thức khác đi thì ghi lỗi ô, không ghi thêm lỗi công thức.
+**Dung sai (bước 3, 6):** dùng đúng bộ dung sai FORMULA_POLICY v1.1 mục 5, chung với B2 và P1. Với `percent`, `h` tính theo số **như candidate viết trong `raw_output`** (vd "25,30%" khác "25,3%"), nên auto-label đọc chuỗi số gốc, không chỉ `parsed_answer`. Tiền chỉ dùng ±0,5%, không dùng `h`.
 
-Câu hỏi `direction = decrease`: chấp nhận độ lớn dương nếu giá trị thật sự giảm (FORMULA_POLICY mục 2.1).
+**Quy tắc tránh đếm trùng:**
+
+- **Ô sai kéo theo công thức khác:** nếu chỉ vì sai ô (bước 4) mà công thức khác đi thì ghi lỗi ô, không ghi thêm lỗi công thức.
+- **Scale:** lệch đúng một hệ số 10^k với k ∈ {±2, ±3, ±6, ±9} ở bất kỳ bước nào (bước 3, 5 hoặc 6) chỉ ghi `WRONG_UNIT_SCALE`, không ghi lỗi công thức hay `CALC_MISMATCH`. Ở bước 5, điều kiện là tỷ số `program / gold_formula` bằng cùng một hệ số 10^k ở mọi lần thay giá trị ngẫu nhiên (vd quên `× 100`). Ví dụ "Sai scale" ở FORMULA_POLICY mục 8 chỉ có một code, nhãn gold cũng vậy.
+- **Câu hỏi `direction = decrease`** với `operation` là `difference` hoặc `growth` (FORMULA_POLICY v1.1 mục 2.1): bước 3 so `|answer|` với `|gold_answer|`, nên "giảm 94,6 tỷ" khớp gold `−94.592.400.624`. Bước 5 chấp nhận `program` bằng `gold_formula` **hoặc** bằng `−gold_formula` (vd `base − compare`, `(base − compare) / base × 100`). Mẫu số sai vẫn bị bắt vì không bằng ±gold. Câu `direction = increase` mà ra `−gold_formula` vẫn là `WRONG_FORMULA_ORDER`.
+
+**`NO_ANSWER`:** cùng tên và cùng hệ quả với verifier (B2 ở #54; FORMULA_POLICY v1.2): không có đáp án số thì không thể là "đúng", nên `REJECT`. Không dùng `WRONG_ANSWER` vì `WRONG_ANSWER` nghĩa là *có* số nhưng sai, tách riêng để thống kê lỗi. Mọi ca `NO_ANSWER` vào audit 100% để phân biệt model không trả lời với parser đọc sót (mục 4); parser đọc sót thì sửa parser, không sửa nhãn.
+
+`WRONG_SCOPE` có trong từ vựng nhưng auto-label không sinh ra (ô chỉ có `item_code`, `year`; mọi bảng nguồn A có `scope = UNKNOWN`). Nhãn này chỉ dùng khi audit tay.
 
 **Kết luận:**
 
 1. Có lỗi → `REJECT`, `review_status = AUTO`.
 2. Không lỗi nhưng có cờ → `gold_verdict = null`, `REVIEW_REQUIRED`.
-3. Không lỗi, không cờ → `ACCEPT`, `AUTO`.
+3. Không lỗi, không cờ → `ACCEPT` (tập `main`) hoặc `ABSTAIN` (tập `U`), `AUTO`.
 
-`error_types` dùng tên reason code của FORMULA_POLICY mục 6, thêm `WRONG_ANSWER` (chỉ evaluator dùng).
+**Tập U:** bước 3 không áp dụng vì không kiểm được đáp án bằng bảng nhìn thấy. Dẫn ô gold đã bị loại khỏi context (`context_removed`) **không** phải lỗi: FORMULA_POLICY v1.1 mục 6 xếp ca này vào `MISSING_EVIDENCE` (ABSTAIN), không phải `EVIDENCE_NOT_FOUND`. Dẫn ô không tồn tại cả trong bảng gốc → `EVIDENCE_NOT_FOUND` → `REJECT`. Các lỗi khác (công thức, phép tính, `NO_ANSWER`) vẫn → `REJECT`. Không lỗi → `ABSTAIN`. Tập U không bao giờ ra `ACCEPT`.
+
+`error_types` dùng tên reason code của FORMULA_POLICY mục 6, thêm `WRONG_ANSWER` (chỉ evaluator dùng) và `NO_ANSWER`. Mỗi nhãn ghi `labeler_version` (version + git hash của auto-label) để biết nhãn sinh từ bản quy tắc nào; sửa quy tắc sau audit thì chạy lại và tăng version.
+
+### 3.1. Test bắt buộc khi viết `src/eval/` (#12)
+
+Mỗi ca một unit test, số giả định trừ khi ghi khác:
+
+| Ca | Kỳ vọng |
+|---|---|
+| `difference` giảm, gold có dấu (dạng `QA_P0015`, gold âm), candidate trả độ lớn dương | Không lỗi |
+| `growth` giảm, program `(base − compare) / base × 100`, đáp án dương | Không lỗi |
+| `direction = increase`, program `base − compare` | `WRONG_FORMULA_ORDER` |
+| `growth` thiếu `× 100`, đáp án 0,25 | Chỉ `WRONG_UNIT_SCALE` |
+| Program đúng (ra 25) nhưng ghi 0,25 | Chỉ `WRONG_UNIT_SCALE` |
+| Sai mẫu số | `WRONG_FORMULA_DENOMINATOR` |
+| `parsed_answer = null` | `REJECT`, `NO_ANSWER` |
+| Tập U, dẫn ô gold đã bị loại, không lỗi khác | `ABSTAIN` |
+| Đáp án `percent` làm tròn "19%" khi đúng là 19,37 | Khớp (dung sai `h`) |
 
 ## 4. Audit
 
 Người audit: Trang, Nhân hỗ trợ.
 
-- **100%:** mọi ca `REVIEW_REQUIRED`; mọi ca đáp án số khớp gold nhưng bị `REJECT`.
+- **100%:** mọi ca `REVIEW_REQUIRED`; mọi ca đáp án số khớp gold nhưng bị `REJECT`; mọi ca `NO_ANSWER`.
 - **Ngẫu nhiên ≥20%** các nhãn `AUTO` còn lại, phân tầng theo công ty × phép toán × verdict, mỗi tầng ít nhất 1 mẫu. Ghi seed để tái lập.
 - Nếu người audit sửa nhãn trong một tầng, kiểm thêm toàn bộ tầng đó và sửa auto-label nếu là lỗi quy tắc.
 - Người audit đối chiếu câu hỏi, bảng, gold và `raw_output`, không nhìn kết quả của B1, B2, P1.
+- Sau audit vẫn giữ nguyên `review_flags` để thống kê.
 
 | `review_status` | Nghĩa | Bắt buộc |
 |---|---|---|
-| `AUTO` | Nhãn máy, chưa ai xem | |
+| `AUTO` | Nhãn máy, chưa ai xem | `label_method = auto` |
 | `AUDITED` | Người đã xem và chốt | `reviewer` |
 | `ADJUDICATED` | Hai người bất đồng hoặc ca khó đã phân xử | `reviewer`, `adjudication_note` |
-| `REVIEW_REQUIRED` | Chờ người quyết | `gold_verdict = null` |
+| `REVIEW_REQUIRED` | Chờ người quyết | `gold_verdict = null`, ít nhất một `review_flags` |
 
 Ca còn `REVIEW_REQUIRED` sau audit bị loại khỏi main test và được báo số lượng.
 
+### 4.1. Đáp án đúng nhưng không dẫn ô hoặc chương trình không bám ô
+
+Cờ `NO_EVIDENCE`, `NO_PROGRAM`, `PROGRAM_NOT_GROUNDED` khi không có lỗi nào khác. Các ca này **không** bị loại khỏi main test: loại đi sẽ che mất chi phí thật của P1 (P1 ABSTAIN `MISSING_EVIDENCE`, `NO_PROGRAM` hoặc `PROGRAM_NOT_GROUNDED` ở các ca này, làm giảm coverage). Người audit đọc `raw_output`:
+
+1. Số đúng và `raw_output` không mâu thuẫn (không nêu sai toán hạng, kỳ hay công thức) → `ACCEPT`.
+2. `raw_output` cho thấy toán hạng, kỳ hoặc công thức sai → `REJECT` với lỗi tương ứng.
+3. Mơ hồ thật → giữ `REVIEW_REQUIRED`.
+
+Báo riêng số ca có các cờ này theo từng model.
+
 ## 5. File `labels.jsonl`
 
-Schema: [`schemas/label_schema.json`](../schemas/label_schema.json). Mỗi dòng một candidate, lưu ở `data/labels/`.
+Schema: [`schemas/label_schema.json`](../schemas/label_schema.json). Mỗi dòng một candidate, lưu ở `data/labels/`. Trường chính: `gold_verdict`, `error_types`, `review_flags`, `eval_set`, `label_method`, `review_status`, `labeler_version`, `reviewer`, `adjudication_note`; tùy chọn `gold_version`.
 
 ## 6. Metrics
 
 **Đơn vị đo: candidate.** Báo cho từng model và gộp. E4 báo thêm theo question.
 
-**Tập được tính (N):** candidate tự nhiên (không phải mock) có nhãn `ACCEPT` hoặc `REJECT`. Gọi *đúng* là nhãn `ACCEPT`, *sai* là nhãn `REJECT`.
+**Tập được tính (N):** candidate tự nhiên (không phải mock) thuộc `eval_set = main` có nhãn `ACCEPT` hoặc `REJECT`. Gọi *đúng* là nhãn `ACCEPT`, *sai* là nhãn `REJECT`.
+
+**Scope chưa xác minh:** câu hỏi trên bảng `SOURCE_A_ONLY` (scope `UNKNOWN`, P1 gắn cờ `SCOPE_UNVERIFIED`) không vào TEST và không tính vào FAR, FRR, coverage của TEST (FORMULA_POLICY v1.1 mục 5). Evaluator lấy `verification_level` từ gold và báo các câu này thành một bảng riêng, dưới nhãn "scope chưa xác minh". Toàn bộ pilot hiện thuộc nhóm này.
 
 | Metric | Công thức |
 |---|---|
@@ -95,10 +151,13 @@ Schema: [`schemas/label_schema.json`](../schemas/label_schema.json). Mỗi dòng
 - Mọi so sánh FAR đi kèm FRR, ABSTAIN rate và Coverage.
 - RQ2: chỉ nói "cùng coverage" khi coverage khớp; nếu verdict rời rạc thì báo điểm gần nhất và độ lệch.
 - Tập U báo riêng: macro-F1 và confusion matrix 3 lớp.
-- Khoảng tin cậy: bootstrap ghép cặp theo `question_id` (làm ở T04).
+- Khoảng tin cậy: bootstrap ghép cặp theo `question_id` (làm ở T04). Thêm phân tích độ nhạy bằng bootstrap theo cụm **doanh nghiệp** khi đủ cluster; TEST chỉ có ≥4 doanh nghiệp nên đây là phân tích phụ, ghi rõ giới hạn.
 
 ## 7. Cần chốt với nhóm
 
-- [ ] Linh: đáp án đúng nhưng không dẫn ô hoặc không có chương trình đang là `REVIEW_REQUIRED`. Nếu model nhỏ bỏ trống nhiều, người audit gán theo quy tắc nào? Đề xuất: `ACCEPT` chỉ khi `raw_output` cho thấy đúng toán hạng và công thức, còn lại loại khỏi main test.
-- [ ] Linh: đồng ý thêm `WRONG_ANSWER` vào từ vựng nhãn.
-- [ ] Nhân: xác nhận trường gold ở mục 2 và danh sách cặp chỉ tiêu tương đương (D4).
+- [x] Linh: đáp án đúng nhưng không dẫn ô hoặc không có chương trình → không loại khỏi main test, audit theo mục 4.1 (review #51, 09/12).
+- [x] Linh: đồng ý thêm `WRONG_ANSWER` vào từ vựng nhãn, chỉ evaluator dùng (review #51, 09/12).
+- [x] Linh: quy ước "giảm" dương cho `growth` đã vào FORMULA_POLICY v1.1 mục 2.1 (#53).
+- [x] Không có đáp án số → `REJECT` với mã `NO_ANSWER`, khớp B2 (#54) (review #51, 12/12).
+- [ ] Linh: đưa `NO_ANSWER` vào FORMULA_POLICY v1.2 mục 6 như đã hẹn ở #54.
+- [ ] Nhân: xác nhận danh sách cặp chỉ tiêu tương đương (D4, #9).

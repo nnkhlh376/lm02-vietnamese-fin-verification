@@ -1,14 +1,18 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "label_schema.json",
-  "title": "Gold label record (draft v0.1, issue #3)",
+  "title": "Gold label record (draft v0.3, issue #3)",
   "description": "One line of data/labels/labels.jsonl. Evaluator and audit only; never visible to generator or verifiers. See docs/GOLD_POLICY.md.",
   "type": "object",
-  "required": ["candidate_id", "question_id", "gold_verdict", "error_types", "label_method", "review_status", "reviewer", "adjudication_note"],
+  "required": ["candidate_id", "question_id", "eval_set", "gold_verdict", "error_types", "review_flags", "label_method", "labeler_version", "review_status", "reviewer", "adjudication_note"],
   "additionalProperties": false,
   "properties": {
     "candidate_id": {"type": "string", "minLength": 1},
     "question_id": {"type": "string", "minLength": 1},
+    "eval_set": {
+      "enum": ["main", "U"],
+      "description": "main: dev/test/pilot questions (never ABSTAIN). U: missing-evidence stress set (never ACCEPT)."
+    },
     "gold_verdict": {"enum": ["ACCEPT", "REJECT", "ABSTAIN", null]},
     "error_types": {
       "type": "array",
@@ -16,6 +20,7 @@
       "items": {
         "enum": [
           "WRONG_ANSWER",
+          "NO_ANSWER",
           "EVIDENCE_NOT_FOUND",
           "WRONG_OPERAND_ITEM",
           "WRONG_PERIOD",
@@ -30,15 +35,43 @@
         ]
       }
     },
+    "review_flags": {
+      "type": "array",
+      "uniqueItems": true,
+      "description": "Why auto-label could not decide (GOLD_POLICY section 3). Kept after audit for statistics.",
+      "items": {
+        "enum": [
+          "UNKNOWN_UNIT",
+          "NO_EVIDENCE",
+          "EVIDENCE_INCOMPLETE",
+          "EQUIVALENT_ITEM",
+          "NO_PROGRAM",
+          "PROGRAM_NOT_GROUNDED"
+        ]
+      }
+    },
     "label_method": {"enum": ["auto", "manual"]},
-    "review_status": {"enum": ["AUTO", "AUDITED", "ADJUDICATED", "REVIEW_REQUIRED"]},
+    "labeler_version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Version and git hash of the auto-label rules that produced or seeded this label, e.g. autolabel/0.1+abc1234."
+    },
+    "gold_version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Optional version of the gold file the label was computed against (qa_generation_version in qa_gold.jsonl)."
+    },
+    "review_status": {
+      "enum": ["AUTO", "AUDITED", "ADJUDICATED", "REVIEW_REQUIRED"],
+      "description": "Review state of this candidate label. Not the review state of the gold QA itself (e.g. PENDING_REVIEW in qa_gold.jsonl)."
+    },
     "reviewer": {"type": ["string", "null"], "minLength": 1},
     "adjudication_note": {"type": ["string", "null"], "minLength": 1}
   },
   "allOf": [
     {
       "if": {"properties": {"review_status": {"const": "REVIEW_REQUIRED"}}},
-      "then": {"properties": {"gold_verdict": {"type": "null"}}},
+      "then": {"properties": {"gold_verdict": {"type": "null"}, "review_flags": {"minItems": 1}}},
       "else": {"properties": {"gold_verdict": {"type": "string"}}}
     },
     {
@@ -48,6 +81,18 @@
     {
       "if": {"properties": {"gold_verdict": {"enum": ["ACCEPT", "ABSTAIN"]}}},
       "then": {"properties": {"error_types": {"maxItems": 0}}}
+    },
+    {
+      "if": {"properties": {"eval_set": {"const": "main"}}},
+      "then": {"properties": {"gold_verdict": {"not": {"const": "ABSTAIN"}}}}
+    },
+    {
+      "if": {"properties": {"eval_set": {"const": "U"}}},
+      "then": {"properties": {"gold_verdict": {"not": {"const": "ACCEPT"}}}}
+    },
+    {
+      "if": {"properties": {"review_status": {"const": "AUTO"}}},
+      "then": {"properties": {"label_method": {"const": "auto"}}}
     },
     {
       "if": {"properties": {"review_status": {"enum": ["AUDITED", "ADJUDICATED"]}}},
@@ -62,9 +107,12 @@
     {
       "candidate_id": "C_0001",
       "question_id": "QA_0001",
+      "eval_set": "main",
       "gold_verdict": "REJECT",
       "error_types": ["WRONG_FORMULA_DENOMINATOR"],
+      "review_flags": [],
       "label_method": "auto",
+      "labeler_version": "autolabel/0.1",
       "review_status": "AUTO",
       "reviewer": null,
       "adjudication_note": null
