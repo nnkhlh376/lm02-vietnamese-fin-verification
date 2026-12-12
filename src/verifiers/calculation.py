@@ -69,6 +69,7 @@ CLAIMED_SCALE = {None: 1.0, "unit": 1.0, "thousand": 1e3, "million": 1e6, "billi
 
 PERCENT_ABS_TOL = 0.1  # percentage points (FORMULA_POLICY 5)
 MONEY_REL_TOL = 0.005  # 0.5% of the true value (FORMULA_POLICY 5)
+PERCENT_H_CAP = 0.5  # h never widens a percent tolerance beyond 0.5 points (FORMULA_POLICY 5)
 
 # Internal dimensions. "scalar" is a bare constant; "UNKNOWN" is a cell whose unit is not known.
 _MONEY, _PER_SHARE, _RATIO, _SCALAR, _UNKNOWN = "VND", "VND_per_share", "ratio", "scalar", "UNKNOWN"
@@ -453,7 +454,8 @@ def cells_from_context(visible_context: Mapping[str, Any]) -> dict[tuple[str, in
 def _half_unit_of_last_digit(answer: float, answer_text: str | None) -> float | None:
     """h in FORMULA_POLICY 5: half a unit of the last written digit, only with >= 2 significant
     digits. Uses ``answer_text`` when given (Vietnamese decimal comma accepted), otherwise the
-    shortest repr of the number."""
+    shortest repr of the number. Trailing zeros of the integer part are not significant ("20" has
+    one significant digit); trailing zeros after the decimal point are ("1,0" has two)."""
     if answer_text is not None:
         text = answer_text.strip().replace(" ", "")
         if "," in text and "." not in text:
@@ -468,8 +470,10 @@ def _half_unit_of_last_digit(answer: float, answer_text: str | None) -> float | 
         return None
     if not d.is_finite():
         return None
-    digits = d.as_tuple().digits
-    significant = len("".join(map(str, digits)).lstrip("0"))
+    digits = "".join(map(str, d.as_tuple().digits)).lstrip("0")
+    if d.as_tuple().exponent >= 0:
+        digits = digits.rstrip("0")
+    significant = len(digits)
     if significant < 2:
         return None
     return 0.5 * 10.0 ** d.as_tuple().exponent
@@ -492,12 +496,12 @@ def answer_matches(
     (match, tolerance_in_base_units, signs_agree).
     """
     a = answer * answer_scale
-    h = _half_unit_of_last_digit(answer, answer_text)
-    h = None if h is None else h * answer_scale
     if kind == "percent":
-        tol = max(PERCENT_ABS_TOL, h or 0.0)
+        h = _half_unit_of_last_digit(answer, answer_text)
+        tol = max(PERCENT_ABS_TOL, min(h or 0.0, PERCENT_H_CAP))
     elif kind == "money":
-        tol = max(MONEY_REL_TOL * abs(true_value), h or 0.0)
+        # money never uses h: "1,0 tỷ" would otherwise allow a 5% error (FORMULA_POLICY 5)
+        tol = MONEY_REL_TOL * abs(true_value)
     else:
         raise ValueError(f"unknown tolerance kind {kind!r}")
     match = abs(abs(a) - abs(true_value)) <= tol + 1e-12 * max(1.0, abs(true_value))

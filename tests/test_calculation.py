@@ -253,14 +253,35 @@ def test_percent_tolerance_point_one():
     assert answer_matches("percent", 19.369, 19)[0]
 
 
-def test_half_unit_of_last_digit_widens_tolerance():
+def test_half_unit_of_last_digit_widens_percent_tolerance():
     # "25" for 25.4%: h = 0.5 (last digit is the units place)
     assert answer_matches("percent", 25.4, 25)[0]
-    # "1,2 tỷ" for 1.24 tỷ: h = 0.05 tỷ (the 0.5% rule alone would reject this)
-    assert answer_matches("money", 1.24 * B, 1.2, answer_scale=B, answer_text="1,2")[0]
-    # "1 tỷ" has one significant digit: fixed 0.5% only
+    # "1,0%" for 1.04%: h = 0.05 (the trailing decimal zero is significant)
+    assert answer_matches("percent", 1.04, 1.0, answer_text="1,0")[0]
+
+
+def test_percent_h_is_capped_at_half_a_point():
+    # "120%" has h = 0.5 at most; "100%" has one significant digit, so only 0.1
+    assert answer_matches("percent", 120.4, 120)[0]
+    assert not answer_matches("percent", 120.6, 120)[0]
+    assert not answer_matches("percent", 100.3, 100)[0]
+
+
+def test_trailing_integer_zeros_are_not_significant():
+    # "20%" has one significant digit: fixed 0.1 only
+    assert not answer_matches("percent", 20.4, 20)[0]
+    assert answer_matches("percent", 20.4, 20.0, answer_text="20,0") == (False, 0.1, True)
+    assert answer_matches("percent", 20.04, 20.0, answer_text="20,0")[0]
+
+
+def test_money_uses_fixed_relative_tolerance_only():
+    # "1,2 tỷ" for 1.24 tỷ is off by 3.2%: rejected (FORMULA_POLICY 5, review 12/12)
+    assert not answer_matches("money", 1.24 * B, 1.2, answer_scale=B, answer_text="1,2")[0]
+    # "1,0 tỷ" no longer gets a 5% window
+    assert not answer_matches("money", 1.04 * B, 1.0, answer_scale=B, answer_text="1,0")[0]
     assert answer_matches("money", 1.004 * B, 1, answer_scale=B)[0]
-    assert not answer_matches("money", 1.04 * B, 1, answer_scale=B)[0]
+    match, tol, _ = answer_matches("money", 1200 * B, 1200, answer_scale=B)
+    assert match and tol == pytest.approx(0.005 * 1200 * B)
 
 
 def test_magnitude_match_for_decrease_questions():
