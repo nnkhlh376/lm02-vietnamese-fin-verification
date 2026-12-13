@@ -153,7 +153,59 @@ def test_required_item_never_used_abstains():
     assert spec["operation"] == "share_margin"
     r = check_evidence(spec, candidate(refs=[(GP, 2024)]), ctx)
     assert (r.status, r.reason_codes) == (UNKNOWN, ("MISSING_EVIDENCE",))
-    assert r.details["uncovered_items"] == [REV]
+    assert r.details["uncovered_required"] == [[REV, 2024]]
+
+
+# Review of 2455e27, point 2: a program with no ref uses no cell, whatever evidence_refs say.
+def test_constant_only_program_does_not_borrow_evidence_refs():
+    ctx = context()
+    cand = candidate(refs=[(REV, 2024), (REV, 2025)], program={"const": 25})
+    r = check_evidence(growth_spec(ctx), cand, ctx)
+    assert (r.status, r.reason_codes) == (UNKNOWN, ("MISSING_EVIDENCE",))
+    assert r.details["uncovered_required"] == [[REV, 2024], [REV, 2025]]
+
+
+def test_null_program_falls_back_to_evidence_refs():
+    ctx = context()
+    assert check_evidence(growth_spec(ctx), candidate(refs=[(REV, 2024), (REV, 2025)], program=None), ctx).status == PASS
+
+
+# Review of 2455e27, point 3: a growth question needs both years, not only the item.
+@pytest.mark.parametrize(
+    "program",
+    [
+        growth_program(REV, 2025, REV, 2025),
+        {"op": "mul", "args": [{"op": "div", "args": [{"op": "sub", "args": [ref(REV, 2025), {"const": 400}]}, {"const": 400}]}, {"const": 100}]},
+    ],
+    ids=["same_year_twice", "base_as_constant"],
+)
+def test_growth_with_base_year_missing_abstains(program):
+    ctx = context()
+    r = check_evidence(growth_spec(ctx), candidate(refs=[(REV, 2025)], program=program), ctx)
+    assert (r.status, r.reason_codes) == (UNKNOWN, ("MISSING_EVIDENCE",))
+    assert r.details["uncovered_required"] == [[REV, 2024]]
+
+
+def test_growth_refs_only_one_year_abstains():
+    ctx = context()
+    r = check_evidence(growth_spec(ctx), candidate(refs=[(REV, 2025)]), ctx)
+    assert (r.status, r.reason_codes) == (UNKNOWN, ("MISSING_EVIDENCE",))
+
+
+def test_existing_other_year_is_period_not_evidence():
+    # 2023 exists in the table: substitution for 2024, the Period check gives WRONG_PERIOD.
+    ctx = context()
+    cand = candidate(program=growth_program(REV, 2025, REV, 2023))
+    r = check_evidence(growth_spec(ctx), cand, ctx)
+    assert r.status == PASS and "uncovered_required" not in r.details
+
+
+def test_year_absent_from_table_is_evidence_not_found_not_period():
+    ctx = context(years=(2024, 2025))
+    cand = candidate(program=growth_program(REV, 2025, REV, 2023))
+    r = check_evidence(growth_spec(ctx), cand, ctx)
+    assert (r.status, r.reason_codes) == (FAIL, ("EVIDENCE_NOT_FOUND",))
+    assert r.details["not_found"] == [[REV, 2023]]
 
 
 # ------------------------------------------------------------------ REJECT codes

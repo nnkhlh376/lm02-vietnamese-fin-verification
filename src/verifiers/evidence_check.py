@@ -11,9 +11,10 @@ Inputs: the Question Spec (``parse_question`` output), one candidate record
 carry gold/label fields.
 
 Cited cells are the union of ``evidence_refs`` and the ``ref`` leaves of ``program``. The
-cells that count as the operands the candidate *used* are the program refs when the program
-has any, otherwise ``evidence_refs`` (an extra citation that the program does not use is
-checked for existence but is not called a wrong operand).
+cells that count as the operands the candidate *used* are the program refs whenever the
+candidate has a program (even one with no ref, e.g. only constants: then nothing is used),
+and ``evidence_refs`` only when ``program`` is null. An extra citation that the program does
+not use is checked for existence but is not called a wrong operand.
 
 Rules, in order:
 
@@ -21,15 +22,23 @@ Rules, in order:
    check reports SPEC_UNKNOWN / OUT_OF_SCOPE_OPERATION).
 2. A cell the spec requires is not in the visible table (``item_code`` null, or the
    (item, year) row is absent): MISSING_EVIDENCE -> UNKNOWN, whatever the candidate cites.
-   No other evidence code is added: with the evidence missing the verifier cannot judge the
-   candidate's citations (this makes the 5 U questions of #52 ABSTAIN, as #24 requires).
+   No other evidence code is added: with the evidence missing the verifier does not judge
+   the candidate's citations (this makes the 5 U questions of #52 ABSTAIN, as #24 requires).
+   This is a deliberate exception to "list every code found" (policy section 7), pending a
+   team decision recorded in #24; do not change it silently, it moves abstain_by_reason.
 3. The candidate cites no cell at all: MISSING_EVIDENCE -> UNKNOWN.
-4. A cited cell is not in the visible table: EVIDENCE_NOT_FOUND (REJECT).
+4. A cited cell is not in the visible table (unknown item, or a year the table does not
+   have): EVIDENCE_NOT_FOUND (REJECT).
 5. A used cell exists but its item is not one the spec requires: WRONG_OPERAND_ITEM (REJECT).
-6. A required item is not used at all and nothing in 4-5 explains it: MISSING_EVIDENCE.
+6. Coverage, cell by cell: a required (item, year) is not used, the item is not used with
+   some other existing year either (see below), and nothing in 4-5 explains it:
+   MISSING_EVIDENCE. Example: growth needs revenue 2024 and 2025, the candidate uses only
+   2025.
 
-A used cell with the right item but the wrong year is *not* reported here: the Period check
-reports it as WRONG_PERIOD, so one error yields one code.
+Division of work with the Period check: a used cell with a required item and an existing
+year that the spec does not ask for for that item (e.g. 2023 instead of 2024) is *not*
+reported here; the Period check reports it as WRONG_PERIOD, so one error yields one code.
+A year the table does not have is EVIDENCE_NOT_FOUND here (rule 4), not WRONG_PERIOD.
 """
 
 from __future__ import annotations
@@ -131,7 +140,7 @@ def check_evidence(spec: Mapping[str, Any], candidate: Mapping[str, Any], visibl
     declared = [_cell(r, "evidence_refs") for r in (candidate.get("evidence_refs") or [])]
     in_program = program_refs(candidate.get("program"))
     cited = _unique(declared + in_program)
-    used = _unique(in_program) if in_program else _unique(declared)
+    used = _unique(in_program) if candidate.get("program") is not None else _unique(declared)
     details: dict[str, Any] = {"required": _as_lists(required), "cited": _as_lists(cited)}
 
     # Rule 3: nothing cited.
@@ -153,11 +162,16 @@ def check_evidence(spec: Mapping[str, Any], candidate: Mapping[str, Any], visibl
         codes.append("WRONG_OPERAND_ITEM")
         details["wrong_item"] = _as_lists(wrong_item)
 
-    # Rule 6: a required item is never used, with no wrong cell to explain it.
-    used_items = {c[0] for c in used if c in table}
-    uncovered = sorted(required_items - used_items)
+    # Rule 6: coverage per required cell. A required item used with an existing year the
+    # spec does not ask for is a period substitution, left to the Period check.
+    used_in_table = {c for c in used if c in table}
+    required_years: dict[str, set[int]] = {}
+    for item, year in required:
+        required_years.setdefault(item, set()).add(year)
+    substituted = {item for item, year in used_in_table if item in required_years and year not in required_years[item]}
+    uncovered = [c for c in required if c not in used_in_table and c[0] not in substituted]
     if uncovered:
-        details["uncovered_items"] = uncovered
+        details["uncovered_required"] = _as_lists(uncovered)
         if not codes:
             codes.append("MISSING_EVIDENCE")
 
