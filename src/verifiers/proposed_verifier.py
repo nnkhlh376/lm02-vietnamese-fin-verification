@@ -1,0 +1,296 @@
+"""P1 proposed verifier: runs the checks and aggregates one verdict (issue #25).
+
+Contract: docs/FORMULA_POLICY.md v1.1 sections 5, 6, 7; PROJECT_CONTEXT.md 4.2, 4.3, 6, 9.
+
+Input: ``question_id``, ``question_vi``, one candidate record and the question's
+``visible_context``. No gold/label field may be present; the verifier has no parameter for
+one. The Question Spec is built here from the question and the visible metadata.
+
+Checks, run in this order (later checks may read earlier results through ``CheckContext``):
+
+    question_spec -> formula -> evidence -> period -> calculation -> unit
+
+``unit`` reads the executor value from ``calculation``: the Calculation check must put the
+value of the candidate's own program, in base units (VND, VND per share, or percentage
+points), in ``details["program_value"]`` when the executor succeeds. The orchestrator never
+computes a value itself and never invents one.
+
+Verdict (policy 7): any REJECT code -> REJECT; else any ABSTAIN code -> ABSTAIN; else
+ACCEPT only if *every* enabled check returned PASS. A check that returns NOT_APPLICABLE on a
+question whose spec is OK means nothing was verified for that part: the verdict is ABSTAIN
+(no reason code; ``details.not_verified`` names the checks), never ACCEPT. Every reason code
+and flag of every check is kept in the output.
+
+Completeness: a verifier must be built with a check for each of formula, evidence, period,
+calculation and unit (question_spec is built in). Missing checks raise
+``IncompleteVerifierError``: there is no silent skip. The only way to leave checks out is a
+named ablation of PROJECT_CONTEXT 6 (E3-A: evidence+period, E3-B: formula, E3-C: unit), and
+the ablation name is written in every output.
+
+Report group: an output that carries ``SCOPE_UNVERIFIED`` is ``SOURCE_A_ONLY`` (policy 5): it
+must not enter TEST, FAR, FRR or coverage, and is reported apart. Otherwise ``MAIN``.
+
+Status today (13/12): evidence, period and unit checks exist (#24). The formula check (#18)
+and the P1 calculation check over the executor of #6 do not exist yet, so ``default_checks``
+cannot build a full verifier: tests use stand-ins for those two.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from src.verifiers.check_result import (
+    ABSTAIN,
+    NOT_APPLICABLE,
+    PASS,
+    REASON_EFFECT,
+    REJECT,
+    UNKNOWN,
+    CheckResult,
+    ensure_no_gold,
+)
+from src.verifiers.evidence_check import check_evidence
+from src.verifiers.period_check import check_period
+from src.verifiers.question_spec import InputError, parse_question
+from src.verifiers.unit_check import check_unit
+
+__all__ = [
+    "ABLATIONS",
+    "ACCEPT",
+    "CHECK_ORDER",
+    "VERIFIER_VERSION",
+    "CheckContext",
+    "IncompleteVerifierError",
+    "P1Verifier",
+    "aggregate",
+    "default_checks",
+    "question_spec_result",
+    "summarize",
+]
+
+VERIFIER_VERSION = "P1_v0.1"
+ACCEPT = "ACCEPT"
+
+CHECK_ORDER = ("question_spec", "formula", "evidence", "period", "calculation", "unit")
+_PLUGGED = frozenset(CHECK_ORDER) - {"question_spec"}
+
+# PROJECT_CONTEXT 6, E3 (three groups, fixed in v7). "full" is the real P1.
+ABLATIONS: Mapping[str, frozenset[str]] = {
+    "full": frozenset(),
+    "E3-A": frozenset({"evidence", "period"}),
+    "E3-B": frozenset({"formula"}),
+    "E3-C": frozenset({"unit"}),
+}
+
+SOURCE_A_ONLY = "SOURCE_A_ONLY"
+MAIN = "MAIN"
+
+
+class IncompleteVerifierError(ValueError):
+    """A required check is missing and no ablation says so."""
+
+
+@dataclass(frozen=True)
+class CheckContext:
+    spec: Mapping[str, Any]
+    candidate: Mapping[str, Any]
+    visible_context: Mapping[str, Any]
+    results: Mapping[str, CheckResult] = field(default_factory=dict)
+
+
+CheckFn = Callable[[CheckContext], CheckResult]
+
+
+def question_spec_result(spec: Mapping[str, Any]) -> CheckResult:
+    status = spec.get("status")
+    if status == "OK":
+        return CheckResult("question_spec", PASS)
+    if status == "OUT_OF_SCOPE":
+        return CheckResult("question_spec", UNKNOWN, ["OUT_OF_SCOPE_OPERATION"])
+    return CheckResult("question_spec", UNKNOWN, ["SPEC_UNKNOWN"], details={"unknown_fields": list(spec.get("unknown_fields") or [])})
+
+
+# ----------------------------------------------------------------- adapters for #24 checks
+
+
+def _evidence(ctx: CheckContext) -> CheckResult:
+    return check_evidence(ctx.spec, ctx.candidate, ctx.visible_context)
+
+
+def _period(ctx: CheckContext) -> CheckResult:
+    return check_period(ctx.spec, ctx.candidate, ctx.visible_context)
+
+
+def _unit(ctx: CheckContext) -> CheckResult:
+    calc = ctx.results.get("calculation")
+    value = calc.details.get("program_value") if calc is not None else None
+    return check_unit(ctx.spec, ctx.candidate, ctx.visible_context, program_value=value)
+
+
+def default_checks(*, formula: CheckFn | None = None, calculation: CheckFn | None = None) -> dict[str, CheckFn]:
+    """The #24 checks plus the given formula/calculation checks. Passing None leaves the
+    check out, and ``P1Verifier`` will then refuse to build a full verifier."""
+    checks: dict[str, CheckFn] = {"evidence": _evidence, "period": _period, "unit": _unit}
+    if formula is not None:
+        checks["formula"] = formula
+    if calculation is not None:
+        checks["calculation"] = calculation
+    return checks
+
+
+# ----------------------------------------------------------------- verdict
+
+
+def aggregate(results: Mapping[str, CheckResult], enabled: Iterable[str]) -> dict[str, Any]:
+    """Policy 7. ``enabled``: checks that had to run for this verifier configuration."""
+    codes = list(dict.fromkeys(c for name in CHECK_ORDER if name in results for c in results[name].reason_codes))
+    flags = list(dict.fromkeys(f for name in CHECK_ORDER if name in results for f in results[name].flags))
+    effects = {REASON_EFFECT[c] for c in codes}
+    not_verified: list[str] = []
+    if REJECT in effects:
+        verdict = REJECT
+    elif ABSTAIN in effects:
+        verdict = ABSTAIN
+    else:
+        not_verified = [name for name in CHECK_ORDER if name in set(enabled) and (name not in results or results[name].status != PASS)]
+        verdict = ABSTAIN if not_verified else ACCEPT
+    return {"verdict": verdict, "reason_codes": codes, "flags": flags, "not_verified": not_verified}
+
+
+class P1Verifier:
+    def __init__(self, checks: Mapping[str, CheckFn], *, ablation: str = "full") -> None:
+        if ablation not in ABLATIONS:
+            raise ValueError(f"unknown ablation {ablation!r}; known: {sorted(ABLATIONS)}")
+        disabled = ABLATIONS[ablation]
+        unknown = set(checks) - _PLUGGED
+        if unknown:
+            raise ValueError(f"unknown checks {sorted(unknown)}")
+        clash = disabled & set(checks)
+        if clash:
+            raise ValueError(f"ablation {ablation} disables {sorted(clash)} but they were given")
+        missing = _PLUGGED - disabled - set(checks)
+        if missing:
+            raise IncompleteVerifierError(f"missing required checks {sorted(missing)} (ablation {ablation})")
+        self._checks = dict(checks)
+        self.ablation = ablation
+        self.enabled = tuple(name for name in CHECK_ORDER if name == "question_spec" or name in self._checks)
+
+    @property
+    def version(self) -> str:
+        return VERIFIER_VERSION if self.ablation == "full" else f"{VERIFIER_VERSION}-{self.ablation}"
+
+    def verify(self, question_id: str, question_vi: str, candidate: Mapping[str, Any], visible_context: Mapping[str, Any]) -> dict[str, Any]:
+        for obj, name in ((candidate, "candidate"), (visible_context, "visible_context")):
+            if not isinstance(obj, Mapping):
+                raise InputError(f"{name} must be an object")
+            ensure_no_gold(obj, name)
+        if candidate.get("question_id") != question_id:
+            raise InputError(f"candidate is for {candidate.get('question_id')!r}, not {question_id!r}")
+
+        spec = parse_question(question_id, question_vi, visible_context)
+        results: dict[str, CheckResult] = {"question_spec": question_spec_result(spec)}
+        if spec["status"] == "OK":
+            for name in self.enabled[1:]:
+                ctx = CheckContext(spec, candidate, visible_context, dict(results))
+                result = self._checks[name](ctx)
+                if not isinstance(result, CheckResult) or result.check != name:
+                    raise TypeError(f"check {name!r} must return a CheckResult named {name!r}, got {result!r}")
+                results[name] = result
+        else:
+            for name in self.enabled[1:]:
+                results[name] = CheckResult(name, NOT_APPLICABLE, details={"why": f"spec status {spec['status']}"})
+
+        agg = aggregate(results, self.enabled)
+        return {
+            "question_id": question_id,
+            "candidate_id": candidate.get("candidate_id"),
+            "verdict": agg["verdict"],
+            "reason_codes": agg["reason_codes"],
+            "flags": agg["flags"],
+            "report_group": SOURCE_A_ONLY if "SCOPE_UNVERIFIED" in agg["flags"] else MAIN,
+            "check_results": {name: results[name].status for name in self.enabled},
+            "checks": {name: results[name].to_dict() for name in self.enabled},
+            "spec_status": spec["status"],
+            "not_verified": agg["not_verified"],
+            "verifier_version": self.version,
+            "ablation": self.ablation,
+        }
+
+
+# ----------------------------------------------------------------- run-level numbers
+
+
+def summarize(outputs: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """Counts for the report (PROJECT_CONTEXT 6): verdicts, Spec UNKNOWN rate, ABSTAIN by
+    reason, per report group. Spec rates are per question, not per candidate."""
+    rows = list(outputs)
+    spec_by_question: dict[str, str] = {}
+    for r in rows:
+        spec_by_question.setdefault(r["question_id"], r["spec_status"])
+    n_q = len(spec_by_question)
+    spec_counts = Counter(spec_by_question.values())
+
+    def block(subset: list[Mapping[str, Any]]) -> dict[str, Any]:
+        abstain = Counter()
+        for r in subset:
+            if r["verdict"] == ABSTAIN:
+                abstain_codes = [c for c in r["reason_codes"] if REASON_EFFECT[c] == ABSTAIN] or ["UNSPECIFIED"]
+                abstain.update(abstain_codes)
+        return {
+            "n_candidates": len(subset),
+            "verdicts": dict(Counter(r["verdict"] for r in subset)),
+            "abstain_by_reason": dict(abstain),
+        }
+
+    return {
+        "n_questions": n_q,
+        "spec_status_counts": dict(spec_counts),
+        "spec_unknown_rate": (spec_counts.get("UNKNOWN", 0) / n_q) if n_q else None,
+        "spec_out_of_scope_rate": (spec_counts.get("OUT_OF_SCOPE", 0) / n_q) if n_q else None,
+        "all": block(rows),
+        "by_report_group": {g: block([r for r in rows if r["report_group"] == g]) for g in (MAIN, SOURCE_A_ONLY)},
+    }
+
+
+# ----------------------------------------------------------------- CLI
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Refuses to run until the formula and calculation checks exist (#18, #6)."""
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--inputs", type=Path, required=True, help="qa_inputs jsonl (question_id, question_vi, visible_context)")
+    ap.add_argument("--candidates", type=Path, required=True, help="candidate cache jsonl")
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--ablation", default="full", choices=sorted(ABLATIONS))
+    args = ap.parse_args(argv)
+    try:
+        verifier = P1Verifier(default_checks(), ablation=args.ablation)
+    except IncompleteVerifierError as exc:
+        print(f"P1 not runnable yet: {exc}", file=sys.stderr)
+        return 2
+    inputs = {}
+    for line in args.inputs.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            rec = json.loads(line)
+            inputs[rec["question_id"]] = rec
+    outputs = []
+    for line in args.candidates.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        cand = json.loads(line)
+        q = inputs[cand["question_id"]]
+        outputs.append(verifier.verify(q["question_id"], q["question_vi"], cand, q["visible_context"]))
+    args.out.write_text("".join(json.dumps(o, ensure_ascii=False) + "\n" for o in outputs), encoding="utf-8")
+    print(json.dumps(summarize(outputs), ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
