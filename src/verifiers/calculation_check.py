@@ -1,0 +1,138 @@
+"""Calculation check of P1, over the safe executor and B2 of #6 (issue #25).
+
+Contract: docs/FORMULA_POLICY.md v1.1 sections 4.1, 4.2, 5, 6, 8; proposed_verifier.py.
+
+The comparison of the stated answer with the program result is exactly B2's
+(``calculation.run_b2``), so P1 and B2 share one tolerance rule (policy 5). What P1 adds:
+
+1. ``program`` null: NO_PROGRAM -> UNKNOWN.
+2. A program ``ref`` to a cell that is not in the visible table: NOT_APPLICABLE. The Evidence
+   check reports it (MISSING_EVIDENCE or EVIDENCE_NOT_FOUND). B2 would say CALC_ERROR, but
+   for P1 that would turn every missing-evidence question into REJECT (policy 8, last row).
+3. A ``const`` other than 100 or a scale factor (1e3, 1e6, 1e9): PROGRAM_NOT_GROUNDED ->
+   UNKNOWN (policy 4.1: operands must be refs, a number copied into the program is not
+   grounded). The arithmetic is still checked, so a wrong result is also CALC_MISMATCH.
+4. Executor error (INVALID_EXPR, DIV_BY_ZERO, NON_FINITE, UNIT_MISMATCH): CALC_ERROR -> FAIL.
+5. No parsed answer: NOT_APPLICABLE, so the verdict cannot be ACCEPT. B2 uses NO_ANSWER, a
+   code proposed for FORMULA_POLICY v1.2 (#56) and not in v1.1; P1 will use it once v1.2 is
+   merged.
+6. B2 CALC_MISMATCH: if the answer is off by a pure scale factor (10^3k for money, 100 for
+   percent) or claims another unit type than the program gives, the arithmetic itself is
+   right and the Unit check reports WRONG_UNIT_SCALE / WRONG_UNIT_TYPE: PASS here, with a
+   note. Any other mismatch is CALC_MISMATCH -> FAIL. One error, one code (policy 8: wrong
+   scale gives WRONG_UNIT_SCALE only).
+
+When the executor succeeds, ``details["program_value"]`` is the program's result in base
+units: VND, VND per share, or percentage points for a ratio. The executor tracks units, so
+``(new - old) / old`` and ``(new - old) / old * 100`` both give 25 points for a 25% growth;
+the orchestrator requires this value on PASS.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from typing import Any
+
+from src.verifiers.calculation import SCALE_CONSTS, cells_from_context, execute, run_b2
+from src.verifiers.cells import program_refs
+from src.verifiers.check_result import (
+    FAIL,
+    NOT_APPLICABLE,
+    PASS,
+    UNKNOWN,
+    CheckContext,
+    CheckResult,
+)
+
+__all__ = ["CHECK_NAME", "calculation_check", "program_constants"]
+
+CHECK_NAME = "calculation"
+
+_ALLOWED_CONSTS = (100.0, *SCALE_CONSTS)
+_MONEY_FACTORS = tuple(10.0 ** (3 * k) for k in (-3, -2, -1, 1, 2, 3))
+_PERCENT_FACTORS = (100.0, 0.01)
+_SAME_REL = 0.005  # only tells "same number" from "off by >= 100x"; the exact rule is B2's
+
+
+def program_constants(program: Any) -> list[float]:
+    out: list[float] = []
+    stack = [program]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, Mapping):
+            if "const" in node:
+                out.append(float(node["const"]))
+            stack.extend(node.get("args", []))
+    return out
+
+
+def _close(a: float, b: float) -> bool:
+    return abs(abs(a) - abs(b)) <= _SAME_REL * max(abs(a), abs(b))
+
+
+def calculation_check(ctx: CheckContext) -> CheckResult:
+    candidate, visible_context = ctx.candidate, ctx.visible_context
+    program = candidate.get("program")
+    if program is None:
+        return CheckResult(CHECK_NAME, UNKNOWN, ["NO_PROGRAM"])
+
+    cells = cells_from_context(visible_context)
+    missing = [list(c) for c in program_refs(program) if c not in cells or cells[c].value is None]
+    if missing:
+        return CheckResult(CHECK_NAME, NOT_APPLICABLE, details={"why": "program refs cells absent from the table (Evidence check)", "refs": missing})
+
+    codes: list[str] = []
+    details: dict[str, Any] = {}
+    ungrounded = [k for k in program_constants(program) if not any(math.isclose(k, a) for a in _ALLOWED_CONSTS)]
+    if ungrounded:
+        codes.append("PROGRAM_NOT_GROUNDED")
+        details["ungrounded_constants"] = ungrounded
+
+    result = execute(program, cells)
+    details["executor"] = result.to_dict()
+    if not result.ok:
+        if codes and result.error_code == "UNIT_MISMATCH":
+            # A number copied into the program has no unit, so the executor cannot combine it
+            # with VND: the error is the missing grounding itself, not a second error.
+            return CheckResult(CHECK_NAME, UNKNOWN, codes, details=details)
+        return CheckResult(CHECK_NAME, FAIL, ["CALC_ERROR", *codes], details=details)
+
+    percent_like = result.unit in ("percent", "ratio")
+    program_value = result.value_base * 100 if percent_like else result.value_base
+    details["program_value"] = program_value
+    details["program_value_unit"] = "percent_points" if percent_like else result.unit
+
+    answer = candidate.get("parsed_answer")
+    if answer is None or not math.isfinite(answer):
+        details["why"] = "no parsed answer (NO_ANSWER, FORMULA_POLICY v1.2 pending)"
+        if codes:
+            return CheckResult(CHECK_NAME, UNKNOWN, codes, details=details)
+        return CheckResult(CHECK_NAME, NOT_APPLICABLE, details=details)
+
+    b2 = run_b2(candidate, visible_context)
+    details["b2"] = {k: b2["details"].get(k) for k in ("computed", "answer", "compared_in", "tolerance", "signs_agree", "unit_conflict")}
+    if b2["verdict"] == "REJECT" and "CALC_MISMATCH" in b2["reason_codes"]:
+        if "unit_conflict" in b2["details"]:
+            details["left_to_unit"] = "unit type"
+        elif _scale_off(candidate, program_value, percent_like):
+            details["left_to_unit"] = "scale factor"
+        else:
+            codes.append("CALC_MISMATCH")
+    elif b2["verdict"] != "ACCEPT":
+        raise RuntimeError(f"B2 gave {b2['verdict']} {b2['reason_codes']} after a successful execution")
+
+    if any(c == "CALC_MISMATCH" for c in codes):
+        return CheckResult(CHECK_NAME, FAIL, codes, details=details)
+    if codes:
+        return CheckResult(CHECK_NAME, UNKNOWN, codes, details=details)
+    return CheckResult(CHECK_NAME, PASS, details=details)
+
+
+def _scale_off(candidate: Mapping[str, Any], program_value: float, percent_like: bool) -> bool:
+    if program_value == 0:
+        return False
+    scale = {None: 1.0, "unit": 1.0, "thousand": 1e3, "million": 1e6, "billion": 1e9}.get(candidate.get("claimed_scale"), 1.0)
+    stated = candidate["parsed_answer"] * (1.0 if percent_like else scale)
+    factors = _PERCENT_FACTORS if percent_like else _MONEY_FACTORS
+    return any(_close(stated * f, program_value) for f in factors)

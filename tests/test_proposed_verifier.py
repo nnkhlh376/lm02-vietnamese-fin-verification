@@ -252,8 +252,10 @@ def test_case6_u_questions_abstain_missing_evidence(rec):
 
 
 def test_default_checks_alone_cannot_build_full_verifier():
-    with pytest.raises(IncompleteVerifierError, match="calculation.*formula"):
+    with pytest.raises(IncompleteVerifierError, match=r"\['formula'\]"):
         P1Verifier(default_checks())
+    with pytest.raises(IncompleteVerifierError, match="calculation.*formula"):
+        P1Verifier(default_checks(calculation=None))
 
 
 def test_missing_any_required_check_raises():

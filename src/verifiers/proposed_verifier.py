@@ -41,9 +41,9 @@ spec and the table, not from any check, so it is the same for full P1 and every 
 for questions whose spec is not OK. Such outputs must not enter TEST, FAR, FRR or coverage.
 When the Period check runs, its SCOPE_UNVERIFIED flag must agree (checked).
 
-Status today (13/12): evidence, period and unit checks exist (#24). The formula check (#18)
-and the P1 calculation check over the executor of #6 do not exist yet, so ``default_checks``
-cannot build a full verifier: tests use stand-ins for those two.
+Status today (13/12): evidence, period and unit (#24) and calculation (calculation_check.py,
+over the executor of #6) exist. The formula check (#18) does not, so ``default_checks``
+cannot build a full verifier yet.
 """
 
 from __future__ import annotations
@@ -54,10 +54,10 @@ import math
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from src.verifiers.calculation_check import calculation_check
 from src.verifiers.check_result import (
     ABSTAIN,
     NOT_APPLICABLE,
@@ -65,6 +65,7 @@ from src.verifiers.check_result import (
     REASON_EFFECT,
     REJECT,
     UNKNOWN,
+    CheckContext,
     CheckResult,
     ensure_no_gold,
 )
@@ -123,14 +124,6 @@ def report_group(spec: Mapping[str, Any]) -> str:
     return SOURCE_A_ONLY if spec.get("scope") not in ("separate", "consolidated") else MAIN
 
 
-@dataclass(frozen=True)
-class CheckContext:
-    spec: Mapping[str, Any]
-    candidate: Mapping[str, Any]
-    visible_context: Mapping[str, Any]
-    results: Mapping[str, CheckResult] = field(default_factory=dict)
-
-
 CheckFn = Callable[[CheckContext], CheckResult]
 
 
@@ -160,9 +153,10 @@ def _unit(ctx: CheckContext) -> CheckResult:
     return check_unit(ctx.spec, ctx.candidate, ctx.visible_context, program_value=value)
 
 
-def default_checks(*, formula: CheckFn | None = None, calculation: CheckFn | None = None) -> dict[str, CheckFn]:
-    """The #24 checks plus the given formula/calculation checks. Passing None leaves the
-    check out, and ``P1Verifier`` will then refuse to build a full verifier."""
+def default_checks(*, formula: CheckFn | None = None, calculation: CheckFn | None = calculation_check) -> dict[str, CheckFn]:
+    """The #24 checks, the P1 calculation check over the #6 executor, and the given formula
+    check. Passing None leaves a check out, and ``P1Verifier`` will then refuse to build a
+    full verifier."""
     checks: dict[str, CheckFn] = {"evidence": _evidence, "period": _period, "unit": _unit}
     if formula is not None:
         checks["formula"] = formula
@@ -339,7 +333,7 @@ def load_candidates(path: Path, inputs: Mapping[str, Any]) -> list[dict[str, Any
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Refuses to run until the formula and calculation checks exist (#18, #6)."""
+    """Refuses to run until the formula check exists (#18)."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--inputs", type=Path, required=True, help="qa_inputs jsonl (question_id, question_vi, visible_context)")
     ap.add_argument("--candidates", type=Path, required=True, help="candidate cache jsonl")

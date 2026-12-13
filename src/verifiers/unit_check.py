@@ -30,9 +30,9 @@ ones the question asks for? The check does not judge the formula or recompute th
    tolerance of policy 5 is applied by the Calculation check (calculation.answer_matches).
    Comparison is by magnitude, as in calculation.py (policy 2.1).
 
-A program that should multiply by 100 and does not (answer "0,25%" from a program that
-computes 0.25) is consistent with its own program; it is a formula error, for the Formula
-check, not a unit one.
+The executor of #6 tracks units, so a growth program with or without "* 100" gives the same
+ratio and calculation_check reports it as 25 percentage points; an answer "0,25%" is then
+off by 100 and is WRONG_UNIT_SCALE here, with or without "* 100" in the program.
 """
 
 from __future__ import annotations
