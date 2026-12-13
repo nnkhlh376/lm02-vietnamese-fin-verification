@@ -23,9 +23,12 @@ from src.verifiers.check_result import NOT_APPLICABLE, PASS, UNKNOWN, CheckResul
 from src.verifiers.proposed_verifier import (
     ABLATIONS,
     CHECK_ORDER,
+    CheckContractError,
     IncompleteVerifierError,
     P1Verifier,
     default_checks,
+    load_candidates,
+    load_inputs,
     main,
     summarize,
 )
@@ -134,9 +137,21 @@ def test_case5_wrong_scale_uses_executor_value():
     assert (out["verdict"], out["reason_codes"]) == ("REJECT", ["WRONG_UNIT_SCALE"])
 
 
-def test_no_executor_value_means_no_invented_scale_verdict():
-    out = run(verifier(program_value=None), cand(answer=0.25), scoped())
-    assert out["verdict"] == "ACCEPT"  # calculation stand-in PASSes; unit cannot prove a scale error alone
+# Review of 8fae852, P1-1: a Calculation PASS must carry the executor value, otherwise the
+# scale was never checked and ACCEPT would be unfounded.
+@pytest.mark.parametrize("value", [None, float("nan"), float("inf"), "25", True], ids=["missing", "nan", "inf", "string", "bool"])
+def test_calculation_pass_without_finite_value_is_a_contract_error(value):
+    def calc(ctx):
+        details = {} if value is None else {"program_value": value}
+        return CheckResult("calculation", PASS, details=details)
+
+    with pytest.raises(CheckContractError, match="program_value"):
+        run(verifier(calculation=calc), cand(answer=0.25), scoped())
+
+
+def test_calculation_not_pass_needs_no_value():
+    out = run(verifier(calculation=calc_stub(None, "FAIL", ["CALC_MISMATCH"])), cand(answer=30.0), scoped())
+    assert out["verdict"] == "REJECT"
     assert out["checks"]["unit"]["details"]["scale_by_value"].startswith("not checked")
 
 
@@ -352,3 +367,97 @@ def test_check_exception_propagates_not_abstain():
 
     with pytest.raises(RuntimeError, match="executor bug"):
         run(verifier(calculation=broken), cand(), scoped())
+
+
+# ----------------------------------------------------------------- review of 8fae852
+
+
+UNKNOWN_Q = "Doanh thu thuần của XYZ thay đổi thế nào?"
+
+
+# P1-2: the report group does not depend on which checks ran.
+@pytest.mark.parametrize(
+    "ablation, question",
+    [("full", GROWTH_Q), ("E3-A", GROWTH_Q), ("E3-B", GROWTH_Q), ("E3-C", GROWTH_Q), ("full", UNKNOWN_Q), ("E3-A", UNKNOWN_Q)],
+)
+def test_report_group_same_for_full_ablation_and_spec_unknown(ablation, question):
+    out_unknown_scope = run(verifier(ablation=ablation), cand(), context(), q=question)
+    out_known_scope = run(verifier(ablation=ablation), cand(), scoped(), q=question)
+    assert out_unknown_scope["report_group"] == "SOURCE_A_ONLY"
+    assert out_known_scope["report_group"] == "MAIN"
+
+
+def test_e3a_has_no_flag_but_keeps_source_a_only():
+    out = run(verifier(ablation="E3-A"), cand(), context())
+    assert out["flags"] == [] and out["report_group"] == "SOURCE_A_ONLY"
+
+
+def test_asked_scope_on_unknown_table_is_main_and_abstains():
+    q = "Doanh thu thuần hợp nhất năm 2025 của XYZ tăng bao nhiêu phần trăm so với năm 2024?"
+    out = run(verifier(), cand(), context(), q=q)
+    assert (out["verdict"], out["reason_codes"], out["report_group"]) == ("ABSTAIN", ["METADATA_UNKNOWN"], "MAIN")
+
+
+def test_period_flag_disagreeing_with_group_is_a_contract_error():
+    def lying_period(ctx):
+        return CheckResult("period", PASS)  # no SCOPE_UNVERIFIED on an UNKNOWN-scope table
+
+    checks = default_checks(formula=formula_stub(), calculation=calc_stub())
+    checks["period"] = lying_period
+    with pytest.raises(CheckContractError, match="report group"):
+        run(P1Verifier(checks), cand(), context())
+
+
+# P2-3: not_verified is reported whatever the verdict.
+def test_not_verified_listed_next_to_abstain_code():
+    c = cand(program=growth_program(REV, 2025, REV, 2019), refs=[(REV, 2025)])
+    out = run(verifier(), c, _ctx_without_2024())
+    assert out["verdict"] == "ABSTAIN" and out["reason_codes"] == ["MISSING_EVIDENCE"]
+    assert out["check_results"]["calculation"] == NOT_APPLICABLE
+    assert out["not_verified"] == ["calculation"]
+
+
+def test_not_verified_listed_next_to_reject_code():
+    out = run(verifier(formula=formula_stub(NOT_APPLICABLE)), cand(program=growth_program(REV, 2025, REV, 2023)), scoped())
+    assert out["verdict"] == "REJECT" and out["not_verified"] == ["formula"]
+
+
+def test_spec_not_ok_lists_every_downstream_check_as_not_verified():
+    out = run(verifier(), cand(), scoped(), q=UNKNOWN_Q)
+    assert out["not_verified"] == list(CHECK_ORDER[1:])
+
+
+def test_accept_has_empty_not_verified():
+    assert run(verifier(), cand(), scoped())["not_verified"] == []
+
+
+def _ctx_without_2024():
+    ctx = scoped()
+    ctx["rows"] = [r for r in ctx["rows"] if r["year"] != 2024]
+    ctx["years"] = [2023, 2025]
+    return ctx
+
+
+# P2-4: data integrity.
+def test_summary_rejects_conflicting_spec_status_for_one_question():
+    a = run(verifier(), cand(), scoped())
+    b = dict(a, spec_status="UNKNOWN")
+    with pytest.raises(ValueError, match="two spec statuses"):
+        summarize([a, b])
+
+
+def test_loaders_reject_duplicates_and_orphans(tmp_path):
+    rec = {"question_id": "Q1", "question_vi": GROWTH_Q, "visible_context": scoped()}
+    inputs = tmp_path / "in.jsonl"
+    inputs.write_text(json.dumps(rec) + "\n" + json.dumps(rec) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate question_id"):
+        load_inputs(inputs)
+    inputs.write_text(json.dumps(rec) + "\n", encoding="utf-8")
+    loaded = load_inputs(inputs)
+    cands = tmp_path / "c.jsonl"
+    cands.write_text(json.dumps(cand()) + "\n" + json.dumps(cand()) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate candidate_id"):
+        load_candidates(cands, loaded)
+    cands.write_text(json.dumps(cand(qid="Q9")) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="unknown question"):
+        load_candidates(cands, loaded)

@@ -13,7 +13,9 @@ Checks, run in this order (later checks may read earlier results through ``Check
 ``unit`` reads the executor value from ``calculation``: the Calculation check must put the
 value of the candidate's own program, in base units (VND, VND per share, or percentage
 points), in ``details["program_value"]`` when the executor succeeds. The orchestrator never
-computes a value itself and never invents one.
+computes a value itself and never invents one. A Calculation result of PASS without a finite
+``program_value`` is a broken Calculation adapter: ``CheckContractError`` is raised, the run
+stops (no ACCEPT whose value was never checked).
 
 Errors: an exception raised by a check (a bug, a malformed candidate, an executor fault)
 is never turned into a verdict or a reason code; it propagates, so a broken run stops
@@ -22,8 +24,10 @@ instead of shifting FAR/FRR silently.
 Verdict (policy 7): any REJECT code -> REJECT; else any ABSTAIN code -> ABSTAIN; else
 ACCEPT only if *every* enabled check returned PASS. A check that returns NOT_APPLICABLE on a
 question whose spec is OK means nothing was verified for that part: the verdict is ABSTAIN
-(no reason code; ``details.not_verified`` names the checks), never ACCEPT. Every reason code
-and flag of every check is kept in the output.
+(no reason code), never ACCEPT. Every reason code and flag of every check is kept in the
+output. ``not_verified`` lists every enabled check that did not run to a result
+(NOT_APPLICABLE), whatever the verdict, so "checked and found an error" stays apart from
+"could not check" in error analysis.
 
 Completeness: a verifier must be built with a check for each of formula, evidence, period,
 calculation and unit (question_spec is built in). Missing checks raise
@@ -31,8 +35,11 @@ calculation and unit (question_spec is built in). Missing checks raise
 named ablation of PROJECT_CONTEXT 6 (E3-A: evidence+period, E3-B: formula, E3-C: unit), and
 the ablation name is written in every output.
 
-Report group: an output that carries ``SCOPE_UNVERIFIED`` is ``SOURCE_A_ONLY`` (policy 5): it
-must not enter TEST, FAR, FRR or coverage, and is reported apart. Otherwise ``MAIN``.
+Report group (policy 5): ``SOURCE_A_ONLY`` when the question asks for no scope and the table
+scope is not known (the spec scope is then UNKNOWN), else ``MAIN``. It is computed from the
+spec and the table, not from any check, so it is the same for full P1 and every ablation and
+for questions whose spec is not OK. Such outputs must not enter TEST, FAR, FRR or coverage.
+When the Period check runs, its SCOPE_UNVERIFIED flag must agree (checked).
 
 Status today (13/12): evidence, period and unit checks exist (#24). The formula check (#18)
 and the P1 calculation check over the executor of #6 do not exist yet, so ``default_checks``
@@ -43,6 +50,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
@@ -71,11 +79,15 @@ __all__ = [
     "CHECK_ORDER",
     "VERIFIER_VERSION",
     "CheckContext",
+    "CheckContractError",
     "IncompleteVerifierError",
     "P1Verifier",
     "aggregate",
     "default_checks",
+    "load_candidates",
+    "load_inputs",
     "question_spec_result",
+    "report_group",
     "summarize",
 ]
 
@@ -99,6 +111,16 @@ MAIN = "MAIN"
 
 class IncompleteVerifierError(ValueError):
     """A required check is missing and no ablation says so."""
+
+
+class CheckContractError(RuntimeError):
+    """A check returned a result that breaks its contract with the orchestrator."""
+
+
+def report_group(spec: Mapping[str, Any]) -> str:
+    """Policy 5, independent of which checks run. The parser sets spec scope to the asked
+    scope, else to the table scope when known, else UNKNOWN."""
+    return SOURCE_A_ONLY if spec.get("scope") not in ("separate", "consolidated") else MAIN
 
 
 @dataclass(frozen=True)
@@ -157,13 +179,17 @@ def aggregate(results: Mapping[str, CheckResult], enabled: Iterable[str]) -> dic
     codes = list(dict.fromkeys(c for name in CHECK_ORDER if name in results for c in results[name].reason_codes))
     flags = list(dict.fromkeys(f for name in CHECK_ORDER if name in results for f in results[name].flags))
     effects = {REASON_EFFECT[c] for c in codes}
-    not_verified: list[str] = []
+    enabled = set(enabled)
+    # FAIL and UNKNOWN always carry a code (CheckResult), so "not PASS and no code" is a
+    # check that did not reach a result: NOT_APPLICABLE or absent.
+    not_verified = [
+        name for name in CHECK_ORDER if name in enabled and (name not in results or (results[name].status != PASS and not results[name].reason_codes))
+    ]
     if REJECT in effects:
         verdict = REJECT
     elif ABSTAIN in effects:
         verdict = ABSTAIN
     else:
-        not_verified = [name for name in CHECK_ORDER if name in set(enabled) and (name not in results or results[name].status != PASS)]
         verdict = ABSTAIN if not_verified else ACCEPT
     return {"verdict": verdict, "reason_codes": codes, "flags": flags, "not_verified": not_verified}
 
@@ -206,19 +232,27 @@ class P1Verifier:
                 result = self._checks[name](ctx)
                 if not isinstance(result, CheckResult) or result.check != name:
                     raise TypeError(f"check {name!r} must return a CheckResult named {name!r}, got {result!r}")
+                if name == "calculation" and result.status == PASS:
+                    value = result.details.get("program_value")
+                    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                        raise CheckContractError(f"calculation PASSed without a finite program_value (got {value!r})")
                 results[name] = result
         else:
             for name in self.enabled[1:]:
                 results[name] = CheckResult(name, NOT_APPLICABLE, details={"why": f"spec status {spec['status']}"})
 
         agg = aggregate(results, self.enabled)
+        group = report_group(spec)
+        period_ran = "period" in results and results["period"].status != NOT_APPLICABLE
+        if period_ran and ("SCOPE_UNVERIFIED" in agg["flags"]) != (group == SOURCE_A_ONLY):
+            raise CheckContractError(f"period flags {agg['flags']} disagree with report group {group}")
         return {
             "question_id": question_id,
             "candidate_id": candidate.get("candidate_id"),
             "verdict": agg["verdict"],
             "reason_codes": agg["reason_codes"],
             "flags": agg["flags"],
-            "report_group": SOURCE_A_ONLY if "SCOPE_UNVERIFIED" in agg["flags"] else MAIN,
+            "report_group": group,
             "check_results": {name: results[name].status for name in self.enabled},
             "checks": {name: results[name].to_dict() for name in self.enabled},
             "spec_status": spec["status"],
@@ -276,6 +310,34 @@ def summarize(outputs: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
 # ----------------------------------------------------------------- CLI
 
 
+def _jsonl(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def load_inputs(path: Path) -> dict[str, dict[str, Any]]:
+    """qa_inputs by question_id; a duplicate id is a data error, never a silent overwrite."""
+    inputs: dict[str, dict[str, Any]] = {}
+    for rec in _jsonl(path):
+        if rec["question_id"] in inputs:
+            raise ValueError(f"duplicate question_id {rec['question_id']!r} in {path}")
+        inputs[rec["question_id"]] = rec
+    return inputs
+
+
+def load_candidates(path: Path, inputs: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Candidates in file order; duplicate candidate_id or unknown question_id raise."""
+    seen: set[str] = set()
+    out = []
+    for cand in _jsonl(path):
+        if cand["candidate_id"] in seen:
+            raise ValueError(f"duplicate candidate_id {cand['candidate_id']!r} in {path}")
+        if cand["question_id"] not in inputs:
+            raise ValueError(f"candidate {cand['candidate_id']!r} is for unknown question {cand['question_id']!r}")
+        seen.add(cand["candidate_id"])
+        out.append(cand)
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     """Refuses to run until the formula and calculation checks exist (#18, #6)."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -289,16 +351,9 @@ def main(argv: list[str] | None = None) -> int:
     except IncompleteVerifierError as exc:
         print(f"P1 not runnable yet: {exc}", file=sys.stderr)
         return 2
-    inputs = {}
-    for line in args.inputs.read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            rec = json.loads(line)
-            inputs[rec["question_id"]] = rec
+    inputs = load_inputs(args.inputs)
     outputs = []
-    for line in args.candidates.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        cand = json.loads(line)
+    for cand in load_candidates(args.candidates, inputs):
         q = inputs[cand["question_id"]]
         outputs.append(verifier.verify(q["question_id"], q["question_vi"], cand, q["visible_context"]))
     args.out.write_text("".join(json.dumps(o, ensure_ascii=False) + "\n" for o in outputs), encoding="utf-8")
