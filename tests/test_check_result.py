@@ -27,7 +27,7 @@ POLICY = Path(__file__).parents[1] / "docs" / "FORMULA_POLICY.md"
 def test_reason_table_matches_policy_section_6():
     text = POLICY.read_text(encoding="utf-8")
     section = text.split("## 6. Reason codes", 1)[1].split("\n## ", 1)[0]
-    rows = re.findall(r"^\| `([A-Z_]+)` \| [^|]+ \| (REJECT|ABSTAIN)", section, flags=re.M)
+    rows = re.findall(r"^\| `([A-Z_]+)` \| [^|]+ \| (REJECT|ABSTAIN)", section, flags=re.MULTILINE)
     assert rows, "could not read section 6"
     assert dict(rows) == dict(REASON_EFFECT)
 

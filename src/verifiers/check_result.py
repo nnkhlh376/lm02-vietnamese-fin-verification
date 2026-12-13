@@ -24,6 +24,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from src.data.label_fields import LABEL_FIELDS, LABEL_PREFIXES
 from src.verifiers.question_spec import GoldLeakError
 
 __all__ = [
@@ -74,8 +75,6 @@ REASON_EFFECT: Mapping[str, str] = {
 # FORMULA_POLICY v1.1 section 5. Report-only, never change the verdict.
 FLAGS = frozenset({"SCOPE_UNVERIFIED"})
 
-# Label fields a verifier must never see (issue rules: gold_*, gold_verdict, error_types).
-_GOLD_EXACT = frozenset({"error_types"})
 
 
 @dataclass(frozen=True)
@@ -126,7 +125,7 @@ def ensure_no_gold(obj: Any, name: str) -> None:
         cur = stack.pop()
         if isinstance(cur, Mapping):
             for k, v in cur.items():
-                if isinstance(k, str) and (k.lower().startswith("gold") or k.lower() in _GOLD_EXACT):
+                if isinstance(k, str) and (k.lower().startswith(LABEL_PREFIXES) or k.lower() in LABEL_FIELDS):
                     raise GoldLeakError(f"{name} carries a gold/label field {k!r}")
                 stack.append(v)
         elif isinstance(cur, (list, tuple)):

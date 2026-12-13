@@ -44,7 +44,13 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from src.verifiers.cells import check_inputs, required_cells, result_from_codes, table_cells, used_cells
+from src.verifiers.cells import (
+    check_inputs,
+    required_cells,
+    result_from_codes,
+    table_cells,
+    used_cells,
+)
 from src.verifiers.check_result import NOT_APPLICABLE, CheckResult
 from src.verifiers.question_spec import InputError
 

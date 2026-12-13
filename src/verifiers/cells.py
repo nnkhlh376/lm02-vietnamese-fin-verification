@@ -16,7 +16,15 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from src.verifiers.check_result import FAIL, PASS, REASON_EFFECT, REJECT, UNKNOWN, CheckResult, ensure_no_gold
+from src.verifiers.check_result import (
+    FAIL,
+    PASS,
+    REASON_EFFECT,
+    REJECT,
+    UNKNOWN,
+    CheckResult,
+    ensure_no_gold,
+)
 from src.verifiers.question_spec import InputError
 
 __all__ = [

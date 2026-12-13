@@ -8,7 +8,16 @@ import pytest
 from src.verifiers.check_result import FAIL, NOT_APPLICABLE, PASS, UNKNOWN
 from src.verifiers.question_spec import GoldLeakError, InputError, parse_question
 from src.verifiers.unit_check import check_unit, load_unit_audit
-from tests.p1_helpers import GP, REV, TA, candidate, context, growth_program, growth_spec, u_records
+from tests.p1_helpers import (
+    GP,
+    REV,
+    TA,
+    candidate,
+    context,
+    growth_program,
+    growth_spec,
+    u_records,
+)
 
 AUDIT = {
     code: {"item_code": code, "scale": "VND", "verification_status": "FROM_DICTIONARY_NOT_PDF_VERIFIED"} for code in (REV, GP, TA)

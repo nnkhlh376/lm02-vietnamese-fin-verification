@@ -10,9 +10,18 @@ import pytest
 from src.verifiers.check_result import FAIL, NOT_APPLICABLE, PASS, UNKNOWN
 from src.verifiers.evidence_check import check_evidence, program_refs
 from src.verifiers.question_spec import GoldLeakError, InputError, parse_question
-
-from tests.p1_helpers import GP, MARGIN_Q, REV, TA, candidate, context, growth_program, growth_spec, ref, u_records
-
+from tests.p1_helpers import (
+    GP,
+    MARGIN_Q,
+    REV,
+    TA,
+    candidate,
+    context,
+    growth_program,
+    growth_spec,
+    ref,
+    u_records,
+)
 
 # ------------------------------------------------------------------ PASS
 

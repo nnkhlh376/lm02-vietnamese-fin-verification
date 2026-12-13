@@ -10,7 +10,15 @@ from src.verifiers.check_result import FAIL, NOT_APPLICABLE, PASS, UNKNOWN
 from src.verifiers.evidence_check import check_evidence
 from src.verifiers.period_check import check_period
 from src.verifiers.question_spec import GoldLeakError, InputError, parse_question
-from tests.p1_helpers import GP, REV, candidate, context, growth_program, growth_spec, u_records
+from tests.p1_helpers import (
+    GP,
+    REV,
+    candidate,
+    context,
+    growth_program,
+    growth_spec,
+    u_records,
+)
 
 OK_PROGRAM = growth_program(REV, 2025, REV, 2024)
 

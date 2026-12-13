@@ -37,7 +37,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from src.verifiers.cells import as_lists, check_inputs, required_cells, result_from_codes, table_cells, used_cells
+from src.verifiers.cells import (
+    as_lists,
+    check_inputs,
+    required_cells,
+    result_from_codes,
+    table_cells,
+    used_cells,
+)
 from src.verifiers.check_result import NOT_APPLICABLE, CheckResult
 
 __all__ = ["CHECK_NAME", "check_period"]
