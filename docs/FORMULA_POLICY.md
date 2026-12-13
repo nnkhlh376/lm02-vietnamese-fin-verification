@@ -1,6 +1,6 @@
 # FORMULA_POLICY: contract khoa học cho P1 (issue #1)
 
-Trạng thái: **v1.0, đã chốt 08/12/2026** · Owner: Linh · Căn cứ: kế hoạch v7 mục 1, 4, 5 và PROJECT_CONTEXT mục 4.3, 9.
+Trạng thái: **v1.1, 09/12/2026, sửa theo review 12/12** (v1.0 chốt 08/12; thay đổi xem mục 10) · Owner: Linh · Căn cứ: kế hoạch v7 mục 1, 4, 5 và PROJECT_CONTEXT mục 4.3, 9.
 
 Tài liệu này là contract chung để mọi người code cùng một cách hiểu:
 
@@ -10,7 +10,7 @@ Tài liệu này là contract chung để mọi người code cùng một cách 
 
 Thay đổi contract sau khi chốt phải tăng version (`v0.x` → `v1.0`) và báo nhóm. Không sửa contract sau khi đã nhìn kết quả TEST.
 
-Các quyết định chốt ngày 08/12 được ghi lại ở mục 9.
+Các quyết định chốt ngày 08/12 được ghi lại ở mục 9; thay đổi của v1.1 ở mục 10.
 
 ---
 
@@ -42,8 +42,9 @@ Ký hiệu: `v(m, t)` là giá trị ô của chỉ tiêu `m`, kỳ `t`, trong *
 1. **Kỳ gốc và kỳ so sánh.**
    - "X năm B so với năm A" → `base = A`, `compare = B`.
    - "từ năm A đến năm B" → `base = A`, `compare = B`.
-   - Hai năm mà câu hỏi không nói rõ chiều → `base` là năm sớm hơn.
+   - Hai năm mà câu hỏi không nói rõ chiều → **`UNKNOWN`** (`SPEC_UNKNOWN` → ABSTAIN), theo quy tắc "không chắc thì không đoán" ở mục 3. Câu hỏi gold **luôn** phải nói rõ chiều. *(v1.1, chờ Nhân xác nhận)*
 2. **Dấu của `difference`.** Kết quả có dấu, `compare − base`. Câu hỏi "giảm bao nhiêu" có thể được trả lời bằng độ lớn dương; khi đó so `|answer|` với `|compare − base|` và kiểm hướng (giảm thì `compare < base`). Sai hướng là `WRONG_FORMULA_ORDER`.
+   - Áp dụng tương tự cho `growth` ("giảm bao nhiêu %"): đáp án dương được chấp nhận nếu tăng trưởng thực tế < 0 và `|answer|` khớp `|growth|`; sai hướng là `WRONG_FORMULA_ORDER`. *(v1.1)*
 3. **`growth`:**
    - `v(base) = 0`: không xác định, ra `UNDEFINED_BASE_ZERO` → ABSTAIN. Nhân không sinh câu hỏi dạng này.
    - `v(base) < 0`: **ngoài phạm vi** (ý nghĩa % mơ hồ). Nhân không sinh câu hỏi; P1 ra `OUT_OF_SCOPE_OPERATION` → ABSTAIN.
@@ -70,6 +71,7 @@ Ký hiệu: `v(m, t)` là giá trị ô của chỉ tiêu `m`, kỳ `t`, trong *
 - CAGR, tăng trưởng nhiều kỳ, TTM, số liệu quý.
 - So sánh giữa hai công ty, giữa riêng và hợp nhất.
 - Chỉ tiêu do nhà cung cấp tự tính mà không truy được về ô BCTC gốc (theo audit D4 của Nhân).
+- **Trong pilot (theo quyết định nguồn D2):** mọi câu hỏi về EPS, EBIT, EBITDA, kể cả `lookup`, cho tới khi D4 (#9) xác nhận các dòng này. Question Spec ra `OUT_OF_SCOPE`. `VND_per_share` vẫn giữ trong enum để dùng sau D4. *(v1.1, review 12/12)*
 
 ---
 
@@ -90,6 +92,11 @@ Schema đầy đủ: [`schemas/question_spec_schema.json`](../schemas/question_s
 | `direction` | `increase`, `decrease` hoặc `none` (chỉ dùng cho `difference`/`growth`). |
 | `unknown_fields` | Danh sách trường không xác định được. |
 | `parser` | `method` (`rules` hoặc `llm`), `version`; nếu `llm` thì bắt buộc `model_id`, `prompt_hash`, `temperature`. |
+
+**Ràng buộc khi `status = OK`** *(v1.1, review 12/12)*:
+
+- `output_unit` khác `UNKNOWN`; `growth` và `share_margin` là `percent`, `difference` là `VND`. Schema kiểm.
+- `difference`/`growth`: `base` và `compare` cùng chỉ tiêu, khác năm. `share_margin`: `part` và `whole` cùng năm. JSON Schema không so được hai phần tử trong mảng, nên parser bảo đảm và có test riêng (`tests/test_question_spec.py`).
 
 **Quy tắc:** không chắc thì ghi `UNKNOWN`, không đoán. Spec `UNKNOWN` ở trường thiết yếu, nếu không có lỗi nào khác được chứng minh, dẫn tới ABSTAIN với `SPEC_UNKNOWN`.
 
@@ -115,8 +122,8 @@ Candidate khai báo chương trình dạng cây JSON. Long chốt tên trường
 ```json
 {"op": "mul", "args": [
   {"op": "div", "args": [
-    {"op": "sub", "args": [{"ref": {"item_code": "NET_REVENUE", "year": 2023}}, {"ref": {"item_code": "NET_REVENUE", "year": 2022}}]},
-    {"ref": {"item_code": "NET_REVENUE", "year": 2022}}
+    {"op": "sub", "args": [{"ref": {"item_code": "NET_REVENUE", "year": 2025}}, {"ref": {"item_code": "NET_REVENUE", "year": 2024}}]},
+    {"ref": {"item_code": "NET_REVENUE", "year": 2024}}
   ]},
   {"const": 100}
 ]}
@@ -124,7 +131,9 @@ Candidate khai báo chương trình dạng cây JSON. Long chốt tên trường
 
 - **Lá:** `{"ref": {...}}` (ô bảng; executor thay bằng giá trị từ bảng nhìn thấy, kèm đơn vị của ô) hoặc `{"const": số}` (hằng, không đơn vị).
 - **Whitelist `op`:** `add`, `sub`, `mul`, `div`, `neg`. Không có op nào khác, không `eval`, không chạy chuỗi code. Nếu candidate chỉ có biểu thức dạng chuỗi, parser chuyển sang cây bằng `ast` với whitelist (`BinOp` gồm `+ - * /`, `UnaryOp -`, số, tên ô đã khai báo); mọi node khác bị từ chối.
-- Độ sâu cây tối đa 10, tối đa 20 lá.
+- Độ sâu cây tối đa 10, tối đa 20 lá; kiểm **trước** khi chạy.
+- **Toán hạng phải là `ref`** *(v1.1)*. `const` chỉ được là `100` hoặc hệ số scale (`1e3`, `1e6`, `1e9`). Chương trình thiếu `ref` cho một toán hạng mà spec yêu cầu (vd chép số cứng vào `const`) thì P1 không ACCEPT: `PROGRAM_NOT_GROUNDED` → ABSTAIN. B2 vẫn chạy bình thường (đúng bản chất calculation-only).
+- JSON đầu vào chứa `NaN`/`Infinity` bị từ chối khi parse (`INVALID_EXPR`); executor vẫn kiểm `NON_FINITE` cho giá trị trung gian.
 
 ### 4.2. Output và lỗi
 
@@ -164,9 +173,17 @@ Candidate khai báo chương trình dạng cây JSON. Long chốt tên trường
 
 Đơn vị của ô phải lấy từ `unit_audit` của Nhân. Ô có đơn vị `UNKNOWN` thì không ACCEPT được: `METADATA_UNKNOWN` → ABSTAIN, trừ khi có lỗi khác đã được chứng minh.
 
-**Dung sai so khớp số** (đã chốt cùng Trang, 08/12):
-- `percent`: `|answer − đúng| ≤ 0,1` điểm phần trăm.
-- Tiền và EPS: sau khi đổi về đơn vị chuẩn, `|answer − đúng| ≤ 0,5% × |đúng|`. Mức này đủ rộng cho làm tròn theo đơn vị hiển thị (vd đáp án ghi "1,2 tỷ").
+**Scope không rõ** *(v1.1)*: nếu câu hỏi **không** yêu cầu scope cụ thể và scope của bảng là `UNKNOWN` (nguồn A), P1 không ABSTAIN vì lý do này mà gắn cờ `SCOPE_UNVERIFIED` (báo cáo riêng, không ảnh hưởng verdict). Nếu câu hỏi yêu cầu riêng/hợp nhất mà bảng `UNKNOWN` → `METADATA_UNKNOWN` → ABSTAIN.
+
+Câu hỏi mang cờ `SCOPE_UNVERIFIED` thuộc mức `SOURCE_A_ONLY` (quyết định D2): **không vào TEST**, không tính vào FAR, FRR hay coverage của TEST. Kết quả trên các câu này chỉ báo riêng, dưới nhãn "scope chưa xác minh". *(v1.1, review 12/12)*
+
+**Dung sai so khớp số** (chốt cùng Trang 08/12; sửa ở v1.1, *chờ Trang xác nhận*):
+- `percent`: `|answer − đúng| ≤ max(0,1; min(h; 0,5))` điểm phần trăm.
+- Tiền và EPS: sau khi đổi về đơn vị chuẩn, `|answer − đúng| ≤ 0,5% × |đúng|`. **Không dùng `h`.**
+- `h` = nửa đơn vị của chữ số cuối mà candidate ghi ra (vd "25,3%" → h = 0,05; "19%" → h = 0,5). Chỉ dùng `h` khi đáp án có **≥ 2 chữ số có nghĩa**; đáp án 1 chữ số có nghĩa (vd "5%") chỉ dùng mức cố định 0,1.
+- **Đếm chữ số có nghĩa:** bỏ các số 0 ở đầu. Số 0 ở cuối **phần nguyên** không tính ("1200" có 2 chữ số có nghĩa, "20%" có 1); số 0 ở cuối **phần thập phân** có tính ("1,0" có 2, "20,0%" có 3).
+- Lý do (review 12/12): `h` theo cách candidate ghi số nên ghi thô thì được nới rộng. Với tiền, "1,0 tỷ" sẽ được lệch 5%, quá rộng cho RQ2 (FAR), nên tiền chỉ dùng ±0,5%. Bảng cho số đồng chính xác, nên đáp án tiền làm tròn thô hơn 0,5% (vd "1,2 tỷ" khi đúng là 1,24 tỷ, lệch 3,2%) bị coi là sai giá trị. Với `percent`, trần 0,5 điểm vẫn cho phép làm tròn tới số nguyên phần trăm ("19%" cho 19,37%), là cách trả lời rất phổ biến; lỗi công thức (vd sai mẫu số) thường lệch xa hơn nhiều và do Formula Check bắt, không dựa vào dung sai.
+- v1.0 ghi rằng 0,5% đủ cho làm tròn "1,2 tỷ"; điều đó sai (1,2 so với 1,24 lệch 3,2%). v1.1 quyết định không nới cho trường hợp này.
 - Theo quyết định nguồn D2, EPS chưa vào pilot cho tới khi xong D4; trong pilot, mức 0,5% thực tế chỉ áp cho tiền.
 
 Gold, B2 và P1 phải dùng **đúng một** bộ dung sai này.
@@ -179,7 +196,7 @@ Căn cứ: FinGround dùng ±0,5% để xử lý làm tròn khi tính lại côn
 
 | Code | Nhóm check | Hệ quả |
 |------|------------|--------|
-| `EVIDENCE_NOT_FOUND` | Evidence | REJECT nếu candidate dẫn ô không tồn tại; ABSTAIN nếu không khai báo ô nào. |
+| `EVIDENCE_NOT_FOUND` | Evidence | REJECT: ô spec yêu cầu **có** trong bảng nhìn thấy nhưng candidate dẫn ô không tồn tại. |
 | `WRONG_OPERAND_ITEM` | Evidence | REJECT |
 | `WRONG_PERIOD` | Period | REJECT |
 | `WRONG_SCOPE` | Period/Scope | REJECT |
@@ -190,7 +207,8 @@ Căn cứ: FinGround dùng ±0,5% để xử lý làm tròn khi tính lại côn
 | `CALC_ERROR` | Calculation | REJECT |
 | `WRONG_UNIT_SCALE` | Unit | REJECT |
 | `WRONG_UNIT_TYPE` | Unit | REJECT |
-| `MISSING_EVIDENCE` | Evidence | ABSTAIN |
+| `MISSING_EVIDENCE` | Evidence | ABSTAIN: ô spec yêu cầu **không có** trong bảng nhìn thấy (kể cả khi candidate có dẫn), hoặc candidate không khai báo ô nào. |
+| `PROGRAM_NOT_GROUNDED` | Calculation | ABSTAIN: toán hạng spec yêu cầu không được lấy qua `ref` (mục 4.1). *(v1.1)* |
 | `METADATA_UNKNOWN` | Period/Unit | ABSTAIN |
 | `SPEC_UNKNOWN` | Question Spec | ABSTAIN |
 | `OUT_OF_SCOPE_OPERATION` | Question Spec/Formula | ABSTAIN |
@@ -211,20 +229,20 @@ Thứ tự: **REJECT > ABSTAIN > ACCEPT**. Mỗi check trả `PASS`, `FAIL`, `UN
 
 ## 8. Ví dụ minh họa (số giả định)
 
-Bảng: Doanh thu thuần năm 2022 = 400, năm 2023 = 500 (tỷ VND, scope hợp nhất đã xác minh).
-Câu hỏi: *"Doanh thu thuần năm 2023 tăng bao nhiêu phần trăm so với năm 2022?"*
-Spec: `operation = growth`, `base` = (Doanh thu thuần, 2022), `compare` = (Doanh thu thuần, 2023), `output_unit = percent`.
+Bảng: Doanh thu thuần năm 2024 = 400, năm 2025 = 500 (tỷ VND, scope hợp nhất đã xác minh).
+Câu hỏi: *"Doanh thu thuần năm 2025 tăng bao nhiêu phần trăm so với năm 2024?"*
+Spec: `operation = growth`, `base` = (Doanh thu thuần, 2024), `compare` = (Doanh thu thuần, 2025), `output_unit = percent`.
 
 | Candidate | Chương trình | Đáp án | B2 | P1 | Reason codes |
 |-----------|--------------|--------|----|----|--------------|
-| Đúng | `(v2023 − v2022) / v2022 × 100` | 25% | ACCEPT | **ACCEPT** | — |
-| Sai mẫu số | `(v2023 − v2022) / v2023 × 100` | 20% | ACCEPT | **REJECT** | `WRONG_FORMULA_DENOMINATOR` |
-| Sai năm | dùng giá trị năm 2021 thay cho 2022 | 31,6% | ACCEPT | **REJECT** | `WRONG_PERIOD` |
+| Đúng | `(v2025 − v2024) / v2024 × 100` | 25% | ACCEPT | **ACCEPT** | — |
+| Sai mẫu số | `(v2025 − v2024) / v2025 × 100` | 20% | ACCEPT | **REJECT** | `WRONG_FORMULA_DENOMINATOR` |
+| Sai năm | dùng giá trị năm 2023 thay cho 2024 | 31,6% | ACCEPT | **REJECT** | `WRONG_PERIOD` |
 | Tính sai | `(500 − 400) / 400 × 100` | 30% | REJECT | **REJECT** | `CALC_MISMATCH` |
 | Sai scale | đúng công thức | 0,25 (%) | REJECT | **REJECT** | `WRONG_UNIT_SCALE` |
-| Thiếu bằng chứng | bảng nhìn thấy không có năm 2022 | 25% | REJECT (`CALC_ERROR` vì `REF_NOT_FOUND`) | **ABSTAIN** | `MISSING_EVIDENCE` |
+| Thiếu bằng chứng | bảng nhìn thấy không có năm 2024 | 25% | REJECT (`CALC_ERROR` vì `REF_NOT_FOUND`) | **ABSTAIN** | `MISSING_EVIDENCE` |
 
-Ở dòng sai năm, bảng có thêm năm 2021 = 380. Ở dòng sai scale, B2 ra REJECT vì giá trị tính được (25) lệch đáp án ghi ra (0,25).
+Ở dòng sai năm, bảng có thêm năm 2023 = 380. Fixture `tests/fixtures/candidates_mock.jsonl` (#50) dùng cùng số liệu nhưng ghi năm 2021–2023; đó là số giả định, không ảnh hưởng. Ở dòng sai scale, B2 ra REJECT vì giá trị tính được (25) lệch đáp án ghi ra (0,25).
 
 Ở dòng thiếu bằng chứng, B2 và P1 cho kết quả khác nhau; đây là hành vi đúng của từng phương pháp, không phải lỗi.
 
@@ -235,11 +253,39 @@ Spec: `operation = growth`, `base` = (Doanh thu thuần, 2022), `compare` = (Doa
 **Đã chốt (08/12/2026, v1.0):**
 
 - [x] Dung sai mục 5: giữ ±0,1 điểm phần trăm cho `percent`; ±0,5% tương đối cho tiền (và EPS khi được đưa vào sau D4).
-- [x] Quy ước kỳ gốc mục 2.1: hai năm mà câu hỏi không nói rõ chiều → `base` là năm sớm hơn.
+- [x] ~~Quy ước kỳ gốc mục 2.1: không nói rõ chiều → `base` là năm sớm hơn.~~ Thay ở v1.1 (mục 10).
 - [x] Registry mục 2.2: không thêm biên LN trước thuế / biên LN hoạt động ở v1.0.
 - [x] Nguồn dữ liệu: A + C (duyệt trên #45); `item_code` của registry điền theo `unit_audit.csv`.
 
 **Còn mở (không chặn G0):**
 
 - [ ] D4 (#9) xác nhận ánh xạ nhãn nguồn A ↔ dòng VAS trên PDF cho các `item_code` ở mục 2.2.
-- [ ] Long đối chiếu mục 4.1 với `candidate_schema.json` (#4, #14).
+- [ ] Long đối chiếu mục 4.1 với `candidate_schema.json` (#4, #14), gồm quy tắc `ref`/`const` của v1.1.
+- [ ] Nhân xác nhận điểm B, Trang xác nhận điểm G ở mục 10.
+
+---
+
+## 10. Thay đổi v1.1 (09/12/2026)
+
+Căn cứ: review ngoài về contract v1.0. Chưa có kết quả TEST nào, nên không vi phạm quy tắc khóa.
+
+| Điểm | Mục | Thay đổi |
+|------|-----|----------|
+| A | 3, schema | `status = OK` bắt buộc `operation ≠ UNKNOWN`, số toán hạng và vai trò khớp phép toán (lookup: `value`; difference/growth: `base` + `compare`; share_margin: `part` + `whole`), năm là số nguyên. Năm chỉ được là số nguyên hoặc `"UNKNOWN"`. Test: `tests/test_question_spec_schema.py`. |
+| B | 2.1 | Không rõ chiều → `UNKNOWN` thay vì đoán năm sớm hơn. **Chờ Nhân xác nhận** (gold ở #52 đã nói rõ chiều). |
+| C | 4.1, 6 | Toán hạng phải là `ref`; `const` chỉ 100 hoặc scale. Code mới `PROGRAM_NOT_GROUNDED` (ABSTAIN). NaN/Inf bị từ chối khi parse. |
+| D | 6, 8 | Tách `MISSING_EVIDENCE` (ô không có trong bảng, hoặc không dẫn ô) với `EVIDENCE_NOT_FOUND` (ô có nhưng dẫn sai). Mục 6 và ví dụ mục 8 giờ nhất quán. |
+| E | 2.1 | Quy tắc độ lớn dương cho "giảm" mở rộng sang `growth`. |
+| G | 5 | Dung sai thêm `h` theo độ chính xác hiển thị; bỏ câu sai về "1,2 tỷ". **Chờ Trang xác nhận** (dùng chung với gold/evaluator). |
+| Scope | 5 | Bảng scope `UNKNOWN` mà câu hỏi không yêu cầu scope → cờ `SCOPE_UNVERIFIED`, không ABSTAIN. |
+
+**Sửa theo review của Nhân trên #53 (12/12/2026),** trước khi merge v1.1:
+
+| Điểm | Mục | Thay đổi |
+|------|-----|----------|
+| R1 | 5 | Câu mang cờ `SCOPE_UNVERIFIED` thuộc `SOURCE_A_ONLY`: không vào TEST, không tính vào FAR/FRR/coverage của TEST. |
+| R2 | 5 | Thu hẹp điểm G: tiền chỉ dùng ±0,5% (bỏ `h`); `percent` dùng `h` với trần 0,5 điểm. Thêm quy tắc đếm chữ số có nghĩa khi có số 0 ở cuối. |
+| R3 | 4.1, 8, schema | Ví dụ đổi sang năm 2024/2025, nằm trong khung D2. |
+| R4 | 3, schema | `status = OK` bắt buộc `output_unit` khác `UNKNOWN` và khớp phép toán. Ràng buộc giữa các toán hạng (cùng chỉ tiêu/khác năm; cùng năm) do parser bảo đảm. Thêm test vai trò sai cho `difference`, `share_margin`. |
+| R5 | 2.3 | Pilot: câu hỏi EPS, EBIT, EBITDA → `OUT_OF_SCOPE` cho tới khi xong D4. |
+

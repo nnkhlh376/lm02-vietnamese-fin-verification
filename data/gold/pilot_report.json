@@ -1,0 +1,39 @@
+{
+  "qa_generation_version": "gold_pilot/0.1",
+  "dataset_revision": "v1.0.0",
+  "seed": 10,
+  "window": [
+    2023,
+    2024,
+    2025
+  ],
+  "n_firms": 10,
+  "n_tables": 20,
+  "n_qa": 20,
+  "n_u": 5,
+  "operations": {
+    "growth": 4,
+    "share_margin": 8,
+    "difference": 4,
+    "lookup": 4
+  },
+  "tickers": [
+    "ADC",
+    "CAP",
+    "FRT",
+    "HAH",
+    "PGN",
+    "PVC",
+    "SMC",
+    "TDP",
+    "THT",
+    "VRE"
+  ],
+  "tickers_skipped_checks": [
+    "VPG"
+  ],
+  "n_excluded_items": 28,
+  "scope": "UNKNOWN",
+  "verification_level": "SOURCE_A_ONLY",
+  "split": "pilot"
+}
