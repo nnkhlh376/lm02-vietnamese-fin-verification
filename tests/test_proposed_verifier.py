@@ -323,3 +323,32 @@ def test_cli_refuses_until_formula_and_calculation_exist(tmp_path, capsys):
     cands.write_text(json.dumps(cand()) + "\n", encoding="utf-8")
     code = main(["--inputs", str(inputs), "--candidates", str(cands), "--out", str(tmp_path / "o.jsonl")])
     assert code == 2 and "not runnable" in capsys.readouterr().err
+
+
+# ----------------------------------------------------------------- review of bc8537c
+
+
+def test_spec_rate_counts_each_question_once():
+    v = verifier()
+    unknown_q = "Doanh thu thuần của XYZ thay đổi thế nào?"
+    outs = [run(v, cand(qid="QU"), scoped(), q=unknown_q) for _ in range(3)] + [run(v, cand(), scoped())]
+    s = summarize(outs)
+    assert s["n_questions"] == 2 and s["spec_unknown_rate"] == pytest.approx(0.5)
+    assert s["all"]["n_candidates"] == 4 and s["all"]["abstain_by_reason"] == {"SPEC_UNKNOWN": 3}
+
+
+def test_summary_refuses_to_pool_full_and_ablation():
+    full = run(verifier(), cand(), scoped())
+    e3b = run(verifier(ablation="E3-B"), cand(), scoped())
+    assert summarize([full])["verifier_version"] == "P1_v0.1"
+    assert summarize([e3b])["verifier_version"] == "P1_v0.1-E3-B"
+    with pytest.raises(ValueError, match="mix verifier versions"):
+        summarize([full, e3b])
+
+
+def test_check_exception_propagates_not_abstain():
+    def broken(ctx):
+        raise RuntimeError("executor bug")
+
+    with pytest.raises(RuntimeError, match="executor bug"):
+        run(verifier(calculation=broken), cand(), scoped())

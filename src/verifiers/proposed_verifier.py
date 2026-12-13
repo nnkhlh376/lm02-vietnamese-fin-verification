@@ -15,6 +15,10 @@ value of the candidate's own program, in base units (VND, VND per share, or perc
 points), in ``details["program_value"]`` when the executor succeeds. The orchestrator never
 computes a value itself and never invents one.
 
+Errors: an exception raised by a check (a bug, a malformed candidate, an executor fault)
+is never turned into a verdict or a reason code; it propagates, so a broken run stops
+instead of shifting FAR/FRR silently.
+
 Verdict (policy 7): any REJECT code -> REJECT; else any ABSTAIN code -> ABSTAIN; else
 ACCEPT only if *every* enabled check returned PASS. A check that returns NOT_APPLICABLE on a
 question whose spec is OK means nothing was verified for that part: the verdict is ABSTAIN
@@ -229,11 +233,20 @@ class P1Verifier:
 
 def summarize(outputs: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     """Counts for the report (PROJECT_CONTEXT 6): verdicts, Spec UNKNOWN rate, ABSTAIN by
-    reason, per report group. Spec rates are per question, not per candidate."""
+    reason, per report group.
+
+    Units: spec rates are per unique question (the spec depends only on the question);
+    verdicts and abstain_by_reason are per candidate. One summary covers one verifier
+    version: mixing full P1 with an E3 ablation raises ValueError, so their FAR/coverage
+    can never be pooled by accident."""
     rows = list(outputs)
+    versions = {r["verifier_version"] for r in rows}
+    if len(versions) > 1:
+        raise ValueError(f"outputs mix verifier versions {sorted(versions)}; summarize each separately")
     spec_by_question: dict[str, str] = {}
     for r in rows:
-        spec_by_question.setdefault(r["question_id"], r["spec_status"])
+        if spec_by_question.setdefault(r["question_id"], r["spec_status"]) != r["spec_status"]:
+            raise ValueError(f"question {r['question_id']} has two spec statuses")
     n_q = len(spec_by_question)
     spec_counts = Counter(spec_by_question.values())
 
@@ -250,6 +263,7 @@ def summarize(outputs: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         }
 
     return {
+        "verifier_version": next(iter(versions), None),
         "n_questions": n_q,
         "spec_status_counts": dict(spec_counts),
         "spec_unknown_rate": (spec_counts.get("UNKNOWN", 0) / n_q) if n_q else None,
