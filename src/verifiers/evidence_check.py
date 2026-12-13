@@ -43,82 +43,28 @@ A year the table does not have is EVIDENCE_NOT_FOUND here (rule 4), not WRONG_PE
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from typing import Any
 
-from src.verifiers.check_result import FAIL, NOT_APPLICABLE, PASS, REASON_EFFECT, REJECT, UNKNOWN, CheckResult, ensure_no_gold
-from src.verifiers.question_spec import InputError
+from src.verifiers.cells import (
+    as_lists,
+    check_inputs,
+    cited_cells,
+    program_refs,
+    required_cells,
+    result_from_codes,
+    table_cells,
+    used_cells,
+)
+from src.verifiers.check_result import NOT_APPLICABLE, CheckResult
 
 __all__ = ["CHECK_NAME", "check_evidence", "program_refs"]
 
 CHECK_NAME = "evidence"
 
-Cell = tuple[str, int]
-
-
-def _cell(ref: Any, where: str) -> Cell:
-    if not isinstance(ref, Mapping) or set(ref) != {"item_code", "year"}:
-        raise InputError(f"{where}: a cell ref must have exactly item_code and year, got {ref!r}")
-    item, year = ref["item_code"], ref["year"]
-    if not isinstance(item, str) or not item or isinstance(year, bool) or not isinstance(year, int):
-        raise InputError(f"{where}: bad cell ref {ref!r}")
-    return item, year
-
-
-def program_refs(program: Any) -> list[Cell]:
-    """All ``ref`` leaves of a program tree, left to right, duplicates kept."""
-    if program is None:
-        return []
-    out: list[Cell] = []
-    stack: list[Any] = [program]
-    while stack:
-        node = stack.pop()
-        if not isinstance(node, Mapping):
-            raise InputError(f"program: node must be an object, got {node!r}")
-        if "ref" in node:
-            out.append(_cell(node["ref"], "program"))
-        elif "args" in node:
-            args = node["args"]
-            if not isinstance(args, list):
-                raise InputError("program: args must be a list")
-            stack.extend(reversed(args))
-        elif "const" not in node:
-            raise InputError(f"program: unknown node {node!r}")
-    return out
-
-
-def _table_cells(context: Mapping[str, Any]) -> set[Cell]:
-    rows = context.get("rows")
-    if not isinstance(rows, list):
-        raise InputError("visible_context.rows must be a list")
-    return {_cell({"item_code": r.get("item_code"), "year": r.get("year")}, "visible_context.rows") for r in rows}
-
-
-def _unique(cells: Iterable[Cell]) -> list[Cell]:
-    return list(dict.fromkeys(cells))
-
-
-def _as_lists(cells: Iterable[Cell]) -> list[list[Any]]:
-    return [[item, year] for item, year in cells]
-
-
-def _result(codes: list[str], details: dict[str, Any]) -> CheckResult:
-    if not codes:
-        status = PASS
-    elif any(REASON_EFFECT[c] == REJECT for c in codes):
-        status = FAIL
-    else:
-        status = UNKNOWN
-    return CheckResult(CHECK_NAME, status, codes, details=details)
-
 
 def check_evidence(spec: Mapping[str, Any], candidate: Mapping[str, Any], visible_context: Mapping[str, Any]) -> CheckResult:
-    for obj, name in ((spec, "spec"), (candidate, "candidate"), (visible_context, "visible_context")):
-        if not isinstance(obj, Mapping):
-            raise InputError(f"{name} must be an object")
-        ensure_no_gold(obj, name)
-    if spec.get("question_id") != candidate.get("question_id"):
-        raise InputError(f"spec is for {spec.get('question_id')!r} but candidate is for {candidate.get('question_id')!r}")
+    check_inputs(spec, candidate, visible_context)
 
     requirements = spec.get("operand_requirements") or []
     if spec.get("status") != "OK" or not requirements:
@@ -126,26 +72,25 @@ def check_evidence(spec: Mapping[str, Any], candidate: Mapping[str, Any], visibl
     if any(r["period"]["year"] == "UNKNOWN" for r in requirements):
         return CheckResult(CHECK_NAME, NOT_APPLICABLE, details={"why": "spec has a requirement without a year"})
 
-    table = _table_cells(visible_context)
+    table = table_cells(visible_context)
 
     # Rule 2: the evidence the question needs is not in the visible table.
-    required: list[tuple[str | None, int]] = _unique((r["item"]["item_code"], r["period"]["year"]) for r in requirements)
+    required = required_cells(spec)
     missing = [c for c in required if c[0] is None or c not in table]
     if missing:
-        return _result(
+        return result_from_codes(
+            CHECK_NAME,
             ["MISSING_EVIDENCE"],
-            {"required": _as_lists(required), "missing_required": _as_lists(missing)},
+            details={"required": as_lists(required), "missing_required": as_lists(missing)},
         )
 
-    declared = [_cell(r, "evidence_refs") for r in (candidate.get("evidence_refs") or [])]
-    in_program = program_refs(candidate.get("program"))
-    cited = _unique(declared + in_program)
-    used = _unique(in_program) if candidate.get("program") is not None else _unique(declared)
-    details: dict[str, Any] = {"required": _as_lists(required), "cited": _as_lists(cited)}
+    cited = cited_cells(candidate)
+    used = used_cells(candidate)
+    details: dict[str, Any] = {"required": as_lists(required), "cited": as_lists(cited)}
 
     # Rule 3: nothing cited.
     if not cited:
-        return _result(["MISSING_EVIDENCE"], details)
+        return result_from_codes(CHECK_NAME, ["MISSING_EVIDENCE"], details=details)
 
     codes: list[str] = []
     required_items = {item for item, _ in required}
@@ -154,13 +99,13 @@ def check_evidence(spec: Mapping[str, Any], candidate: Mapping[str, Any], visibl
     not_found = [c for c in cited if c not in table]
     if not_found:
         codes.append("EVIDENCE_NOT_FOUND")
-        details["not_found"] = _as_lists(not_found)
+        details["not_found"] = as_lists(not_found)
 
     # Rule 5: an existing used cell is of an item the question does not ask for.
     wrong_item = [c for c in used if c in table and c[0] not in required_items]
     if wrong_item:
         codes.append("WRONG_OPERAND_ITEM")
-        details["wrong_item"] = _as_lists(wrong_item)
+        details["wrong_item"] = as_lists(wrong_item)
 
     # Rule 6: coverage per required cell. A required item used with an existing year the
     # spec does not ask for is a period substitution, left to the Period check.
@@ -171,8 +116,8 @@ def check_evidence(spec: Mapping[str, Any], candidate: Mapping[str, Any], visibl
     substituted = {item for item, year in used_in_table if item in required_years and year not in required_years[item]}
     uncovered = [c for c in required if c not in used_in_table and c[0] not in substituted]
     if uncovered:
-        details["uncovered_required"] = _as_lists(uncovered)
+        details["uncovered_required"] = as_lists(uncovered)
         if not codes:
             codes.append("MISSING_EVIDENCE")
 
-    return _result(codes, details)
+    return result_from_codes(CHECK_NAME, codes, details=details)

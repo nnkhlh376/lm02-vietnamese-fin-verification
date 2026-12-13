@@ -5,75 +5,13 @@ Contract: docs/FORMULA_POLICY.md v1.1 sections 4.1, 6, 7. Table values are hypot
 spec contract, except where a hand-made spec is needed for an edge case.
 """
 
-import json
-from pathlib import Path
-
 import pytest
 
 from src.verifiers.check_result import FAIL, NOT_APPLICABLE, PASS, UNKNOWN
 from src.verifiers.evidence_check import check_evidence, program_refs
 from src.verifiers.question_spec import GoldLeakError, InputError, parse_question
 
-U_INPUTS = Path(__file__).parents[1] / "data" / "inputs" / "u_inputs.jsonl"
-
-REV = "is_doanh_so_thuan"
-GP = "is_lai_gop"
-TA = "bs_tong_tai_san"
-
-
-def context(years=(2023, 2024, 2025)):
-    items = [(REV, "Doanh số thuần"), (GP, "Lãi gộp"), (TA, "TỔNG TÀI SẢN")]
-    return {
-        "table_id": "X_test",
-        "ticker": "XYZ",
-        "statement": "income_statement",
-        "scope": "UNKNOWN",
-        "period_type": "annual",
-        "years": list(years),
-        "rows": [
-            {"item_code": c, "item_name": n, "year": y, "value": 100.0 + y, "unit": "VND"} for c, n in items for y in years
-        ],
-    }
-
-
-def ref(item, year):
-    return {"ref": {"item_code": item, "year": year}}
-
-
-def growth_program(item_new, year_new, item_old, year_old):
-    return {
-        "op": "mul",
-        "args": [
-            {"op": "div", "args": [{"op": "sub", "args": [ref(item_new, year_new), ref(item_old, year_old)]}, ref(item_old, year_old)]},
-            {"const": 100},
-        ],
-    }
-
-
-def candidate(qid="Q1", refs=None, program=None):
-    return {
-        "candidate_id": "C1",
-        "question_id": qid,
-        "model_id": "mock-model",
-        "prompt_version": "t",
-        "raw_output": "",
-        "parsed_answer": 25,
-        "claimed_unit": "percent",
-        "claimed_scale": None,
-        "evidence_refs": [{"item_code": i, "year": y} for i, y in (refs or [])],
-        "program": program,
-        "config": {"provider": "mock", "temperature": 0.0, "max_tokens": 8, "top_p": None, "seed": 0},
-    }
-
-
-GROWTH_Q = "Doanh thu thuần năm 2025 của XYZ tăng bao nhiêu phần trăm so với năm 2024?"
-MARGIN_Q = "Biên lợi nhuận gộp năm 2024 của XYZ là bao nhiêu phần trăm?"
-
-
-def growth_spec(ctx):
-    spec = parse_question("Q1", GROWTH_Q, ctx)
-    assert spec["status"] == "OK" and spec["operation"] == "growth"
-    return spec
+from tests.p1_helpers import GP, MARGIN_Q, REV, TA, candidate, context, growth_program, growth_spec, ref, u_records
 
 
 # ------------------------------------------------------------------ PASS
@@ -306,15 +244,11 @@ def test_check_does_not_read_values():
 # ------------------------------------------------------------------ the 5 U questions (#52)
 
 
-def _u_records():
-    return [json.loads(line) for line in U_INPUTS.read_text(encoding="utf-8").splitlines() if line.strip()]
-
-
 def test_u_file_has_five_questions():
-    assert len(_u_records()) == 5
+    assert len(u_records()) == 5
 
 
-@pytest.mark.parametrize("rec", _u_records(), ids=lambda r: r["question_id"])
+@pytest.mark.parametrize("rec", u_records(), ids=lambda r: r["question_id"])
 def test_u_questions_abstain_with_missing_evidence(rec):
     ctx = rec["visible_context"]
     spec = parse_question(rec["question_id"], rec["question_vi"], ctx)
