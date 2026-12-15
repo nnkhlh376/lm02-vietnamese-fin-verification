@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "verifier_output_schema.json",
+  "title": "Verifier output (provisional verifier_output/1.0)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "verifier_id",
+    "verifier_version",
+    "candidate_id",
+    "question_id",
+    "candidate_cache_key",
+    "verdict",
+    "reason_codes",
+    "check_results",
+    "scores",
+    "llm",
+    "trace",
+    "created_at"
+  ],
+  "properties": {
+    "schema_version": {"const":"verifier_output/1.0"},
+    "verifier_id": {"enum":["B0","B1","B2","P1","P1-E3A","P1-E3B","P1-E3C"]},
+    "verifier_version": {"type":"string","minLength":1},
+    "candidate_id": {"type":"string","minLength":1},
+    "question_id": {"type":"string","minLength":1},
+    "candidate_cache_key": {"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},
+    "verdict": {"enum":["ACCEPT","REJECT","ABSTAIN"]},
+    "reason_codes": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "EVIDENCE_NOT_FOUND",
+          "WRONG_OPERAND_ITEM",
+          "WRONG_PERIOD",
+          "WRONG_SCOPE",
+          "WRONG_FORMULA_OPERATION",
+          "WRONG_FORMULA_DENOMINATOR",
+          "WRONG_FORMULA_ORDER",
+          "CALC_MISMATCH",
+          "CALC_ERROR",
+          "WRONG_UNIT_SCALE",
+          "WRONG_UNIT_TYPE",
+          "MISSING_EVIDENCE",
+          "METADATA_UNKNOWN",
+          "SPEC_UNKNOWN",
+          "OUT_OF_SCOPE_OPERATION",
+          "UNDEFINED_BASE_ZERO",
+          "NO_PROGRAM",
+          "NO_ANSWER",
+          "PROGRAM_NOT_GROUNDED"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "flags": {
+      "type": "array",
+      "items": {"enum":["SCOPE_UNVERIFIED"]},
+      "uniqueItems": true,
+      "description": "Supplementary observations that do not change the verdict. SCOPE_UNVERIFIED follows Formula Policy v1.1 section 5."
+    },
+    "check_results": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["question_spec","evidence","period","scope","formula","calculation","unit"],
+      "properties": {
+        "question_spec": {"enum":["PASS","FAIL","UNKNOWN","NOT_APPLICABLE"]},
+        "evidence": {"enum":["PASS","FAIL","UNKNOWN","NOT_APPLICABLE"]},
+        "period": {"enum":["PASS","FAIL","UNKNOWN","NOT_APPLICABLE"]},
+        "scope": {"enum":["PASS","FAIL","UNKNOWN","NOT_APPLICABLE"]},
+        "formula": {"enum":["PASS","FAIL","UNKNOWN","NOT_APPLICABLE"]},
+        "calculation": {"enum":["PASS","FAIL","UNKNOWN","NOT_APPLICABLE"]},
+        "unit": {"enum":["PASS","FAIL","UNKNOWN","NOT_APPLICABLE"]}
+      }
+    },
+    "scores": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["score_type","value","method_version","calibrated"],
+        "properties": {
+          "score_type": {"type":"string","minLength":1},
+          "value": {"type":"number"},
+          "method_version": {"type":"string","minLength":1},
+          "calibrated": {"type":"boolean"}
+        }
+      }
+    },
+    "llm": {"anyOf":[{"$ref":"#/$defs/llm"},{"type":"null"}]},
+    "trace": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["step","detail"],
+        "properties": {"step":{"type":"string","minLength":1},"detail":{"type":"string"}}
+      }
+    },
+    "created_at": {"type":"string","format":"date-time"}
+  },
+  "description": "Provisional shared verifier record. Score methods and failed verifier output handling remain pending Issue #23 and policy approval.",
+  "allOf": [
+    {
+      "if": {"properties":{"verifier_id":{"const":"B1"}}},
+      "then": {"properties":{"llm":{"$ref":"#/$defs/llm"}}}
+    },
+    {
+      "if": {"properties":{"verifier_id":{"enum":["B0","B1","B2"]}}},
+      "then": {"properties":{"check_results":{"properties":{
+        "question_spec":{"const":"NOT_APPLICABLE"},
+        "evidence":{"const":"NOT_APPLICABLE"},
+        "period":{"const":"NOT_APPLICABLE"},
+        "scope":{"const":"NOT_APPLICABLE"},
+        "formula":{"const":"NOT_APPLICABLE"},
+        "unit":{"const":"NOT_APPLICABLE"}
+      }}}}
+    },
+    {
+      "if": {"properties":{"verifier_id":{"enum":["B0","B1"]}}},
+      "then": {"properties":{"check_results":{"properties":{"calculation":{"const":"NOT_APPLICABLE"}}}}}
+    }
+  ],
+  "$defs": {
+    "llm": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model_id",
+        "model_digest",
+        "prompt_version",
+        "prompt_hash",
+        "config",
+        "raw_output",
+        "thinking_text",
+        "parse_status",
+        "runtime"
+      ],
+      "properties": {
+        "model_id": {"type":"string","minLength":1},
+        "model_digest": {"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},
+        "prompt_version": {"type":"string","minLength":1},
+        "prompt_hash": {"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},
+        "config": {"$ref":"#/$defs/llm_config"},
+        "raw_output": {"type":"string"},
+        "thinking_text": {"type":["string","null"]},
+        "parse_status": {"enum":["OK","PARSE_ERROR","SCHEMA_INVALID","TRUNCATED","EMPTY"]},
+        "runtime": {"$ref":"#/$defs/runtime"}
+      }
+    },
+    "llm_config": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider","temperature","max_tokens","top_p","seed"],
+      "properties": {
+        "provider": {"type":"string","minLength":1},
+        "temperature": {"type":"number","minimum":0,"maximum":2},
+        "max_tokens": {"type":"integer","minimum":1,"maximum":2147483647},
+        "top_p": {"type":["number","null"],"exclusiveMinimum":0,"maximum":1},
+        "seed": {"type":["integer","null"],"minimum":0,"maximum":9223372036854775807},
+        "think": {"type":["boolean","string"]},
+        "num_ctx": {"type":"integer","minimum":2,"maximum":2147483647},
+        "format_mode": {"enum":["prompt_json","schema"]},
+        "format_schema_hash": {"anyOf":[{"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},{"type":"null"}]},
+        "quantization": {"type":["string","null"]},
+        "top_k": {"type":["integer","null"],"minimum":0},
+        "min_p": {"type":["number","null"],"minimum":0,"maximum":1},
+        "model_top_p": {"type":["number","null"],"minimum":0,"maximum":1},
+        "keep_alive": {"type":"string","minLength":1},
+        "retry_limit": {"type":"integer","minimum":0,"maximum":2},
+        "retry_delay_seconds": {"type":["number","null"],"minimum":0},
+        "timeout_seconds": {"type":["number","null"],"minimum":0}
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "prompt_eval_count",
+        "prompt_eval_cached_count",
+        "eval_count",
+        "total_duration",
+        "load_duration",
+        "prompt_eval_duration",
+        "eval_duration",
+        "size_vram",
+        "size",
+        "done_reason",
+        "latency_ms"
+      ],
+      "properties": {
+        "prompt_eval_count": {"type":["integer","null"],"minimum":0},
+        "prompt_eval_cached_count": {"type":["integer","null"],"minimum":0},
+        "eval_count": {"type":["integer","null"],"minimum":0},
+        "total_duration": {"type":["integer","null"],"minimum":0},
+        "load_duration": {"type":["integer","null"],"minimum":0},
+        "prompt_eval_duration": {"type":["integer","null"],"minimum":0},
+        "eval_duration": {"type":["integer","null"],"minimum":0},
+        "size_vram": {"type":["integer","null"],"minimum":0},
+        "size": {"type":["integer","null"],"minimum":0},
+        "context_length": {"type":["integer","null"],"minimum":1},
+        "done_reason": {"type":["string","null"]},
+        "latency_ms": {"type":["number","null"],"minimum":0}
+      }
+    }
+  }
+}
