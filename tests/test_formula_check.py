@@ -1,0 +1,420 @@
+"""Tests for src/verifiers/formula_registry.py and src/verifiers/formula_check.py (issue #18).
+
+Contract: FORMULA_POLICY v1.1 sections 2, 2.1, 4.1, 6, 8. Values are hypothetical.
+"""
+
+import json
+
+import pytest
+
+import src.verifiers.formula_registry as registry
+from src.verifiers.calculation_check import calculation_check
+from src.verifiers.check_result import FAIL, NOT_APPLICABLE, PASS, UNKNOWN, CheckContext
+from src.verifiers.formula_check import formula_check
+from src.verifiers.formula_registry import (
+    REGISTRY,
+    evaluate,
+    is_ratio_minus_one,
+    matches,
+    operations_computed,
+)
+from src.verifiers.proposed_verifier import (
+    IncompleteVerifierError,
+    P1Verifier,
+    default_checks,
+    main,
+)
+from src.verifiers.question_spec import GoldLeakError, parse_question
+from tests.p1_helpers import GP, REV, TA, candidate, context, ref
+
+GROWTH_UP = "Doanh thu thuần năm 2025 của XYZ tăng bao nhiêu phần trăm so với năm 2024?"
+GROWTH_DOWN = "Doanh thu thuần năm 2025 của XYZ giảm bao nhiêu phần trăm so với năm 2024?"
+GROWTH_NEUTRAL = "Tốc độ tăng trưởng doanh thu thuần năm 2025 của XYZ so với năm 2024 là bao nhiêu phần trăm?"
+GROWTH_LATER_BASE = "So với năm 2025, doanh thu thuần năm 2024 của XYZ giảm bao nhiêu phần trăm?"
+DIFF_UP = "Doanh thu thuần năm 2025 của XYZ tăng bao nhiêu tỷ đồng so với năm 2024?"
+DIFF_DOWN = "Doanh thu thuần năm 2025 của XYZ giảm bao nhiêu tỷ đồng so với năm 2024?"
+DIFF_NEUTRAL = "Doanh thu thuần năm 2025 của XYZ chênh lệch bao nhiêu tỷ đồng so với năm 2024?"
+MARGIN = "Biên lợi nhuận gộp năm 2024 của XYZ là bao nhiêu phần trăm?"
+LOOKUP = "Doanh thu thuần của XYZ năm 2025 là bao nhiêu tỷ đồng?"
+
+
+def op(name, *args):
+    return {"op": name, "args": list(args)}
+
+
+def const(x):
+    return {"const": x}
+
+
+C, P = ref(REV, 2025), ref(REV, 2024)  # compare, base of the 2024 -> 2025 questions
+
+
+def growth(c, b, d):
+    return op("mul", op("div", op("sub", c, b), d), const(100))
+
+
+def fcheck(question, program, ctx=None):
+    ctx = ctx or context()
+    spec = parse_question("Q1", question, ctx)
+    assert spec["status"] == "OK", spec
+    return formula_check(CheckContext(spec, candidate(program=program), ctx))
+
+
+def codes(result):
+    return (result.status, list(result.reason_codes))
+
+
+# ----------------------------------------------------------------- registry: same meaning, any text
+
+
+@pytest.mark.parametrize(
+    "program",
+    [
+        growth(C, P, P),
+        op("mul", const(100), op("div", op("sub", C, P), P)),
+        op("div", op("sub", C, P), P),  # no x100: percent vs fraction is the Unit check's
+        op("sub", op("mul", op("div", C, P), const(100)), const(100)),  # c / b * 100 - 100
+        op("mul", op("sub", op("div", C, P), const(1)), const(100)),  # (c / b - 1) * 100
+        op("div", op("sub", op("mul", C, const(100)), op("mul", P, const(100))), P),
+        op("mul", op("div", op("div", op("sub", C, P), const(1e9)), op("div", P, const(1e9))), const(100)),
+    ],
+    ids=["textbook", "100_first", "no_times_100", "ratio_times_100_minus_100", "ratio_minus_one", "scaled_operands", "in_billions"],
+)
+def test_equivalent_growth_forms_match_with_the_right_roles(program):
+    found = matches(evaluate(program), REGISTRY["growth"])
+    assert any(m.assignment == {"compare": (REV, 2025), "base": (REV, 2024)} and m.k == 1 for m in found)
+
+
+def test_a_power_of_ten_slip_is_k_not_a_different_formula():
+    # x100 and 1e3/1e6/1e9 are unit conversions for the executor, so x100 twice is still k = 1;
+    # a power of ten that is not a registered scale (0.01) is plain arithmetic and shows in k
+    assert {m.k for m in matches(evaluate(op("mul", growth(C, P, P), const(100))), REGISTRY["growth"])} == {1.0}
+    (m,) = [m for m in matches(evaluate(op("mul", growth(C, P, P), const(0.01))), REGISTRY["growth"]) if m.k > 0]
+    assert m.k == pytest.approx(0.01)
+
+
+@pytest.mark.parametrize(
+    "program, computes",
+    [
+        (op("sub", C, P), ["difference"]),
+        (op("mul", op("div", C, P), const(100)), ["share_margin"]),
+        (op("div", op("add", C, P), const(2)), []),  # an average is not a registry formula
+        (C, ["lookup"]),
+    ],
+    ids=["difference", "ratio", "average", "lookup"],
+)
+def test_what_a_program_computes(program, computes):
+    assert operations_computed(evaluate(program)) == computes
+
+
+def test_evaluation_is_deterministic():
+    assert evaluate(growth(C, P, P)) == evaluate(growth(C, P, P))
+
+
+@pytest.mark.parametrize(
+    "program, expected",
+    [
+        (op("mul", op("sub", op("div", C, P), const(1)), const(100)), True),
+        (op("sub", op("div", C, P), const(1)), True),
+        (op("mul", const(100), op("sub", op("div", C, P), const(1))), True),
+        (op("sub", C, const(1)), False),
+        (op("div", C, const(1)), False),
+        (op("mul", op("sub", op("div", C, P), const(1)), const(2)), False),
+        (op("sub", op("div", ref(GP, 2025), P), const(1)), False),  # two items
+        (op("sub", op("div", C, C), const(1)), False),  # one year
+        (op("sub", op("div", C, P), const(2)), False),
+    ],
+    ids=["times_100", "bare", "100_first", "v_minus_1", "v_over_1", "times_2", "two_items", "same_year", "minus_2"],
+)
+def test_ratio_minus_one_shape(program, expected):
+    assert is_ratio_minus_one(program) is expected
+
+
+# ----------------------------------------------------------------- growth
+
+
+def test_growth_correct_passes():
+    r = fcheck(GROWTH_UP, growth(C, P, P))
+    assert codes(r) == (PASS, [])
+    assert r.details["roles"] == {"compare": [REV, 2025], "base": [REV, 2024]}
+
+
+def test_growth_wrong_denominator():
+    r = fcheck(GROWTH_UP, growth(C, P, C))
+    assert codes(r) == (FAIL, ["WRONG_FORMULA_DENOMINATOR"])
+    assert r.details["intended"]["compare"] == [REV, 2025]
+
+
+def test_growth_reversed_order_for_an_increase_question():
+    assert codes(fcheck(GROWTH_UP, growth(P, C, P))) == (FAIL, ["WRONG_FORMULA_ORDER"])
+
+
+def test_growth_reversed_order_is_the_size_of_a_decrease():
+    r = fcheck(GROWTH_DOWN, growth(P, C, P))
+    assert codes(r) == (PASS, []) and "decrease" in r.details["note"]
+    assert codes(fcheck(GROWTH_DOWN, growth(C, P, P))) == (PASS, [])
+
+
+def test_growth_reversed_order_without_direction_passes_with_a_note():
+    r = fcheck(GROWTH_NEUTRAL, growth(P, C, P))
+    assert codes(r) == (PASS, []) and r.details["order"] == "base - compare"
+
+
+def test_base_year_after_compare_year():
+    # "So với năm 2025, ... năm 2024": base 2025, compare 2024
+    assert codes(fcheck(GROWTH_LATER_BASE, growth(P, C, C))) == (PASS, [])
+    assert codes(fcheck(GROWTH_LATER_BASE, growth(P, C, P))) == (FAIL, ["WRONG_FORMULA_DENOMINATOR"])
+
+
+@pytest.mark.parametrize(
+    "program, computes",
+    [
+        (op("sub", C, P), ["difference"]),
+        (op("mul", op("div", C, P), const(100)), ["share_margin"]),
+        (C, ["lookup"]),
+    ],
+    ids=["difference", "ratio_without_minus_one", "lookup"],
+)
+def test_growth_question_other_operation(program, computes):
+    r = fcheck(GROWTH_UP, program)
+    assert codes(r) == (FAIL, ["WRONG_FORMULA_OPERATION"]) and r.details["program_computes"] == computes
+
+
+@pytest.mark.parametrize(
+    "program",
+    [
+        growth(C, ref(REV, 2023), ref(REV, 2023)),  # wrong base year: Period's WRONG_PERIOD
+        growth(P, ref(REV, 2023), ref(REV, 2023)),  # both years shifted
+        growth(ref(GP, 2025), P, P),  # wrong item: Evidence's WRONG_OPERAND_ITEM
+        growth(C, ref(REV, 2019), ref(REV, 2019)),  # year not in the table: Evidence
+    ],
+    ids=["wrong_base_year", "shifted_years", "wrong_item", "absent_year"],
+)
+def test_operand_errors_are_left_to_evidence_and_period(program):
+    assert codes(fcheck(GROWTH_UP, program)) == (PASS, [])
+
+
+def test_wrong_denominator_with_a_wrong_year_is_still_caught():
+    assert codes(fcheck(GROWTH_UP, growth(C, ref(REV, 2023), C))) == (FAIL, ["WRONG_FORMULA_DENOMINATOR"])
+
+
+def test_same_year_cells_with_no_exact_match_are_unresolved():
+    r = fcheck(GROWTH_UP, growth(ref(GP, 2023), ref(TA, 2023), ref(TA, 2023)))
+    assert r.status == NOT_APPLICABLE and "roles" in r.details["why"]
+
+
+# ----------------------------------------------------------------- guard (policy 2.1)
+
+
+def _with_value(item, year, value):
+    ctx = context()
+    for row in ctx["rows"]:
+        if (row["item_code"], row["year"]) == (item, year):
+            row["value"] = value
+    return ctx
+
+
+def test_growth_base_zero_abstains():
+    r = fcheck(GROWTH_UP, growth(C, P, P), _with_value(REV, 2024, 0.0))
+    assert codes(r) == (UNKNOWN, ["UNDEFINED_BASE_ZERO"])
+
+
+def test_growth_negative_base_is_out_of_scope():
+    assert codes(fcheck(GROWTH_UP, growth(C, P, P), _with_value(REV, 2024, -5.0))) == (UNKNOWN, ["OUT_OF_SCOPE_OPERATION"])
+
+
+def test_guard_is_kept_next_to_a_formula_error():
+    r = fcheck(GROWTH_UP, growth(C, P, C), _with_value(REV, 2024, 0.0))
+    assert codes(r) == (FAIL, ["UNDEFINED_BASE_ZERO", "WRONG_FORMULA_DENOMINATOR"])
+
+
+def test_share_whole_zero_abstains():
+    r = fcheck(MARGIN, op("mul", op("div", ref(GP, 2024), ref(REV, 2024)), const(100)), _with_value(REV, 2024, 0))
+    assert codes(r) == (UNKNOWN, ["UNDEFINED_BASE_ZERO"])
+
+
+def test_guard_applies_without_a_program():
+    assert codes(fcheck(GROWTH_UP, None, _with_value(REV, 2024, 0.0))) == (UNKNOWN, ["UNDEFINED_BASE_ZERO"])
+
+
+# ----------------------------------------------------------------- difference, share, lookup
+
+
+def test_difference():
+    assert codes(fcheck(DIFF_UP, op("sub", C, P))) == (PASS, [])
+    assert codes(fcheck(DIFF_UP, op("div", op("sub", C, P), const(1e9)))) == (PASS, [])
+    assert codes(fcheck(DIFF_UP, op("sub", P, C))) == (FAIL, ["WRONG_FORMULA_ORDER"])
+    assert codes(fcheck(DIFF_DOWN, op("sub", P, C))) == (PASS, [])
+    assert codes(fcheck(DIFF_NEUTRAL, op("sub", P, C))) == (PASS, [])
+    assert codes(fcheck(DIFF_UP, growth(C, P, P))) == (FAIL, ["WRONG_FORMULA_OPERATION"])
+
+
+def test_share_margin():
+    part, whole = ref(GP, 2024), ref(REV, 2024)
+    assert codes(fcheck(MARGIN, op("mul", op("div", part, whole), const(100)))) == (PASS, [])
+    assert codes(fcheck(MARGIN, op("mul", op("div", whole, part), const(100)))) == (FAIL, ["WRONG_FORMULA_DENOMINATOR"])
+    assert codes(fcheck(MARGIN, op("div", op("sub", whole, part), whole))) == (FAIL, ["WRONG_FORMULA_OPERATION"])
+    # whole of the wrong item (total assets): Evidence's WRONG_OPERAND_ITEM, the shape is right
+    assert codes(fcheck(MARGIN, op("div", part, ref(TA, 2024)))) == (PASS, [])
+
+
+def test_lookup():
+    assert codes(fcheck(LOOKUP, C)) == (PASS, [])
+    assert codes(fcheck(LOOKUP, op("div", C, const(1e9)))) == (PASS, [])
+    assert codes(fcheck(LOOKUP, op("sub", C, P))) == (FAIL, ["WRONG_FORMULA_OPERATION"])
+
+
+# ----------------------------------------------------------------- not assessable, isolation
+
+
+@pytest.mark.parametrize(
+    "program, why",
+    [
+        (None, "NO_PROGRAM"),
+        (growth(const(500), const(400), const(400)), "no cell"),
+        (op("add", C, const(7)), "UNIT_MISMATCH"),
+    ],
+    ids=["no_program", "constants_only", "not_evaluable"],
+)
+def test_not_assessable_programs(program, why):
+    r = fcheck(GROWTH_UP, program)
+    assert r.status == NOT_APPLICABLE and why in r.details["why"]
+
+
+def test_spec_not_ok_is_not_applicable():
+    ctx = context()
+    spec = parse_question("Q1", "Doanh thu thuần của XYZ thay đổi thế nào?", ctx)
+    assert spec["status"] != "OK"
+    assert formula_check(CheckContext(spec, candidate(program=growth(C, P, P)), ctx)).status == NOT_APPLICABLE
+
+
+def test_gold_in_candidate_is_refused():
+    ctx = context()
+    c = candidate(program=growth(C, P, P))
+    c["gold_answer"] = 25
+    with pytest.raises(GoldLeakError):
+        formula_check(CheckContext(parse_question("Q1", GROWTH_UP, ctx), c, ctx))
+
+
+def test_formula_check_ignores_the_answer():
+    ctx = context()
+    spec = parse_question("Q1", GROWTH_UP, ctx)
+    results = set()
+    for answer in (25.0, -3.0, None):
+        c = candidate(program=growth(C, P, C))
+        c["parsed_answer"] = answer
+        r = formula_check(CheckContext(spec, c, ctx))
+        results.add((r.status, r.reason_codes))
+    assert results == {(FAIL, ("WRONG_FORMULA_DENOMINATOR",))}
+
+
+# ----------------------------------------------------------------- constant 1 (#56 proposal)
+
+
+RATIO_MINUS_ONE = op("mul", op("sub", op("div", C, P), const(1)), const(100))
+
+
+def _calc(question, program, ctx=None):
+    ctx = ctx or context()
+    c = candidate(program=program)
+    spec = parse_question("Q1", question, ctx)
+    true = (2125 - 2124) / 2124 * 100
+    c["parsed_answer"] = round(true, 2)
+    return calculation_check(CheckContext(spec, c, ctx))
+
+
+def test_constant_one_is_not_grounded_while_the_switch_is_off():
+    assert registry.GROWTH_RATIO_MINUS_ONE_ALLOWED is False
+    assert _calc(GROWTH_UP, RATIO_MINUS_ONE).reason_codes == ("PROGRAM_NOT_GROUNDED",)
+    assert codes(fcheck(GROWTH_UP, RATIO_MINUS_ONE)) == (PASS, [])  # the formula itself is right
+
+
+def test_constant_one_in_the_registered_form_when_allowed(monkeypatch):
+    monkeypatch.setattr(registry, "GROWTH_RATIO_MINUS_ONE_ALLOWED", True)
+    r = _calc(GROWTH_UP, RATIO_MINUS_ONE)
+    assert codes(r) == (PASS, []) and r.details["program_value"] == pytest.approx((2125 - 2124) / 2124 * 100)
+    # anywhere else a 1 stays ungrounded
+    assert "PROGRAM_NOT_GROUNDED" in _calc(GROWTH_UP, op("sub", C, const(1))).reason_codes
+    assert "PROGRAM_NOT_GROUNDED" in _calc(MARGIN, op("sub", op("div", ref(GP, 2024), ref(REV, 2024)), const(1))).reason_codes
+
+
+# ----------------------------------------------------------------- P1 end to end with the real formula check
+
+B = 1e9
+VALUES = {2023: 380 * B, 2024: 400 * B, 2025: 500 * B}
+
+
+def policy8_table(years=(2023, 2024, 2025)):
+    return {
+        "table_id": "X_policy8",
+        "ticker": "XYZ",
+        "statement": "income_statement",
+        "scope": "consolidated",
+        "period_type": "annual",
+        "years": list(years),
+        "rows": [{"item_code": REV, "item_name": "Doanh số thuần", "year": y, "value": VALUES[y], "unit": "VND"} for y in years],
+    }
+
+
+def p1_cand(program, answer, unit="percent", scale=None):
+    c = candidate(program=program)
+    c.update(parsed_answer=answer, claimed_unit=unit, claimed_scale=scale)
+    return c
+
+
+@pytest.mark.parametrize(
+    "program, answer, years, verdict, reason_codes",
+    [
+        (growth(C, P, P), 25.0, (2023, 2024, 2025), "ACCEPT", []),
+        (growth(C, P, C), 20.0, (2023, 2024, 2025), "REJECT", ["WRONG_FORMULA_DENOMINATOR"]),
+        (growth(C, ref(REV, 2023), ref(REV, 2023)), 31.6, (2023, 2024, 2025), "REJECT", ["WRONG_PERIOD"]),
+        (growth(C, P, P), 30.0, (2023, 2024, 2025), "REJECT", ["CALC_MISMATCH"]),
+        (growth(C, P, P), 0.25, (2023, 2024, 2025), "REJECT", ["WRONG_UNIT_SCALE"]),
+        (growth(C, P, P), 25.0, (2023, 2025), "ABSTAIN", ["MISSING_EVIDENCE"]),
+    ],
+    ids=["correct", "wrong_denominator", "wrong_year", "wrong_arithmetic", "wrong_scale", "missing_evidence"],
+)
+def test_policy_section_8_with_the_real_formula_check(program, answer, years, verdict, reason_codes):
+    """FORMULA_POLICY 8, column P1, with every check real (no stand-in)."""
+    out = P1Verifier(default_checks()).verify("Q1", GROWTH_UP, p1_cand(program, answer), policy8_table(years))
+    assert (out["verdict"], out["reason_codes"]) == (verdict, reason_codes), out["checks"]
+
+
+def test_b2_blind_spots_are_caught_by_p1():
+    v = P1Verifier(default_checks())
+    # reversed order for an increase: B2 compares magnitudes and accepts -25 as 25
+    out = v.verify("Q1", GROWTH_UP, p1_cand(growth(P, C, P), 25.0), policy8_table())
+    assert (out["verdict"], out["reason_codes"]) == ("REJECT", ["WRONG_FORMULA_ORDER"])
+    # the same program answers a decrease question correctly
+    ctx = policy8_table()
+    for row in ctx["rows"]:
+        row["value"] = {2023: 380 * B, 2024: 500 * B, 2025: 400 * B}[row["year"]]
+    out = v.verify("Q1", GROWTH_DOWN, p1_cand(growth(P, C, P), 20.0), ctx)
+    assert out["verdict"] == "ACCEPT", out["checks"]
+
+
+def test_default_checks_build_the_full_verifier():
+    v = P1Verifier(default_checks())
+    assert v.enabled == ("question_spec", "formula", "evidence", "period", "calculation", "unit")
+    with pytest.raises(IncompleteVerifierError, match=r"\['formula'\]"):
+        P1Verifier(default_checks(formula=None))
+
+
+def test_e3_b_leaves_the_formula_check_out():
+    checks = default_checks()
+    del checks["formula"]
+    out = P1Verifier(checks, ablation="E3-B").verify("Q1", GROWTH_UP, p1_cand(growth(C, P, C), 20.0), policy8_table())
+    assert out["verdict"] == "ACCEPT" and out["verifier_version"] == "P1_v0.1-E3-B"
+
+
+def test_cli_runs_full_p1(tmp_path):
+    inputs = tmp_path / "in.jsonl"
+    inputs.write_text(json.dumps({"question_id": "Q1", "question_vi": GROWTH_UP, "visible_context": policy8_table()}) + "\n", encoding="utf-8")
+    cands = tmp_path / "c.jsonl"
+    good, bad = p1_cand(growth(C, P, P), 25.0), p1_cand(growth(C, P, C), 20.0)
+    bad["candidate_id"] = "C2"
+    cands.write_text(json.dumps(good) + "\n" + json.dumps(bad) + "\n", encoding="utf-8")
+    out = tmp_path / "o.jsonl"
+    assert main(["--inputs", str(inputs), "--candidates", str(cands), "--out", str(out)]) == 0
+    rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+    assert [(r["verdict"], r["reason_codes"]) for r in rows] == [("ACCEPT", []), ("REJECT", ["WRONG_FORMULA_DENOMINATOR"])]

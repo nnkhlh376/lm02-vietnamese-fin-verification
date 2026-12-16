@@ -12,6 +12,8 @@ The comparison of the stated answer with the program result is exactly B2's
 3. A ``const`` other than 100 or a scale factor (1e3, 1e6, 1e9): PROGRAM_NOT_GROUNDED ->
    UNKNOWN (policy 4.1: operands must be refs, a number copied into the program is not
    grounded). The arithmetic is still checked, so a wrong result is also CALC_MISMATCH.
+   The one exception proposed on #56, ``v(m, t1) / v(m, t2) - 1`` for growth, lives in the
+   Formula Registry (``growth_constant_one_allowed``) and is off until the team agrees.
 4. Executor error (INVALID_EXPR, DIV_BY_ZERO, NON_FINITE, UNIT_MISMATCH): CALC_ERROR -> FAIL.
 5. No parsed answer: NOT_APPLICABLE, so the verdict cannot be ACCEPT. B2 uses NO_ANSWER, a
    code proposed for FORMULA_POLICY v1.2 (#56) and not in v1.1; P1 will use it once v1.2 is
@@ -44,6 +46,7 @@ from src.verifiers.check_result import (
     CheckContext,
     CheckResult,
 )
+from src.verifiers.formula_registry import growth_constant_one_allowed
 
 __all__ = ["CHECK_NAME", "calculation_check", "program_constants"]
 
@@ -85,6 +88,8 @@ def calculation_check(ctx: CheckContext) -> CheckResult:
     codes: list[str] = []
     details: dict[str, Any] = {}
     ungrounded = [k for k in program_constants(program) if not any(math.isclose(k, a) for a in _ALLOWED_CONSTS)]
+    if ungrounded and growth_constant_one_allowed(ctx.spec, program):
+        ungrounded.remove(1.0)  # the registered growth form, exactly one constant 1
     if ungrounded:
         codes.append("PROGRAM_NOT_GROUNDED")
         details["ungrounded_constants"] = ungrounded

@@ -1,0 +1,194 @@
+"""Formula check of P1 (issue #18).
+
+Contract: docs/FORMULA_POLICY.md v1.1 sections 2, 2.1, 6, 7, 8; registry in
+``formula_registry.py``.
+
+Question: does the candidate's program compute the formula the question asks for, with each
+operand in its role (growth: the denominator is the base period)? The check compares meaning,
+not text (see ``formula_registry``), and never looks at the stated answer.
+
+Division of work, one error -> one code (policy 8):
+
+- which item and which year a cell is: Evidence (WRONG_OPERAND_ITEM, MISSING_EVIDENCE,
+  EVIDENCE_NOT_FOUND) and Period (WRONG_PERIOD). Formula only asks which *role* each program
+  cell plays, so ``(v2025 - v2023) / v2023`` for a 2024 -> 2025 growth is a correct formula
+  with a wrong year: Formula PASS, Period WRONG_PERIOD;
+- whether the numbers add up: Calculation; scale and unit type: Unit.
+
+Roles of the program's cells (what the spec intends each one to be):
+
+- growth / difference: the two cells have different years -> the one on the compare side of
+  the other (by the order of the spec's base and compare years) is ``compare``. Same year:
+  an exact match with a required cell decides, the other cell takes the other role;
+- share_margin: by item (``part`` item, ``whole`` item), else exact match and elimination;
+- otherwise the roles are unresolved and the check is NOT_APPLICABLE (Evidence/Period report
+  the operands).
+
+Rules:
+
+1. Spec not OK, an operation outside the registry, or a requirement without a year:
+   NOT_APPLICABLE.
+2. Guard (policy 2.1 items 3-4), read from the visible table: growth base value 0 or
+   share_margin whole value 0 -> UNDEFINED_BASE_ZERO; negative -> OUT_OF_SCOPE_OPERATION.
+   Both ABSTAIN, and kept next to any error found below.
+3. No program, a program with no cell, or a program the executor cannot evaluate:
+   NOT_APPLICABLE (Calculation reports NO_PROGRAM, PROGRAM_NOT_GROUNDED or CALC_ERROR).
+4. The program computes no assignment of the formula: WRONG_FORMULA_OPERATION.
+5. It does, but the denominator role holds the wrong operand (growth ``(c - b) / c``,
+   share ``whole / part``): WRONG_FORMULA_DENOMINATOR.
+6. It does with the right roles but as ``base - compare`` (sign flipped): for an "increase"
+   question WRONG_FORMULA_ORDER (B2 compares magnitudes and cannot see this, policy 4.3);
+   for "decrease" it is the positive size of the decrease (policy 2.1 item 2) and PASSes;
+   for a question with no direction it PASSes with a note (decision open, see PR).
+7. Otherwise PASS.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from src.verifiers.cells import check_inputs, result_from_codes
+from src.verifiers.check_result import NOT_APPLICABLE, CheckContext, CheckResult
+from src.verifiers.formula_registry import (
+    REGISTRY,
+    Match,
+    NotAssessable,
+    evaluate,
+    matches,
+    operations_computed,
+)
+
+__all__ = ["CHECK_NAME", "formula_check", "intended_roles"]
+
+CHECK_NAME = "formula"
+Cell = tuple[str, int]
+
+
+def _requirements(spec: Mapping[str, Any]) -> dict[str, tuple[str | None, Any]]:
+    return {r["role"]: (r["item"]["item_code"], r["period"]["year"]) for r in spec["operand_requirements"]}
+
+
+def _by_elimination(cells: Sequence[Cell], known: dict[Cell, str | None], roles: tuple[str, str]) -> dict[Cell, str] | None:
+    x, y = cells
+    rx, ry = known[x], known[y]
+    if rx and ry:
+        return {x: rx, y: ry} if rx != ry else None
+    if rx or ry:
+        other = roles[1] if (rx or ry) == roles[0] else roles[0]
+        return {x: rx or other, y: ry or other}
+    return None
+
+
+def intended_roles(operation: str, spec: Mapping[str, Any], cells: Sequence[Cell]) -> dict[Cell, str] | None:
+    """Which role the spec intends for each program cell of a match, or None if unresolved."""
+    req = _requirements(spec)
+    if operation == "lookup":
+        return {cells[0]: "value"}
+    x, y = cells
+    if operation in ("growth", "difference"):
+        base_year, compare_year = req["base"][1], req["compare"][1]
+        if x[1] != y[1] and base_year != compare_year:
+            later_is_compare = compare_year > base_year
+            x_is_compare = (x[1] > y[1]) == later_is_compare
+            return {x: "compare", y: "base"} if x_is_compare else {x: "base", y: "compare"}
+        exact = {c: next((role for role, cell in req.items() if cell == c), None) for c in cells}
+        return _by_elimination(cells, exact, ("compare", "base"))
+    if operation == "share_margin":
+        part_item, whole_item = req["part"][0], req["whole"][0]
+        by_item = {c: "part" if c[0] == part_item else "whole" if c[0] == whole_item else None for c in cells}
+        if x[0] == y[0]:
+            return None
+        return _by_elimination(cells, by_item, ("part", "whole"))
+    return None
+
+
+def _guard(operation: str, spec: Mapping[str, Any], visible_context: Mapping[str, Any]) -> tuple[list[str], dict[str, Any]]:
+    role = REGISTRY[operation].denominator
+    if role is None:
+        return [], {}
+    item, year = _requirements(spec)[role]
+    value = next(
+        (r.get("value") for r in visible_context.get("rows") or [] if r.get("item_code") == item and r.get("year") == year),
+        None,
+    )
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return [], {}
+    if value == 0:
+        return ["UNDEFINED_BASE_ZERO"], {"guard": f"{role} value is 0"}
+    if value < 0:
+        return ["OUT_OF_SCOPE_OPERATION"], {"guard": f"{role} value is negative"}
+    return [], {}
+
+
+def _not_assessed(codes: list[str], details: dict[str, Any], why: str) -> CheckResult:
+    details["why"] = why
+    if codes:
+        return result_from_codes(CHECK_NAME, codes, details=details)
+    return CheckResult(CHECK_NAME, NOT_APPLICABLE, details=details)
+
+
+def _roles_agree(match: Match, intended: Mapping[Cell, str]) -> bool:
+    return all(intended.get(cell) == role for role, cell in match.assignment.items())
+
+
+def formula_check(ctx: CheckContext) -> CheckResult:
+    spec, candidate, visible_context = ctx.spec, ctx.candidate, ctx.visible_context
+    check_inputs(spec, candidate, visible_context)
+
+    operation = spec.get("operation")
+    requirements = spec.get("operand_requirements") or []
+    if spec.get("status") != "OK" or operation not in REGISTRY or not requirements:
+        return CheckResult(CHECK_NAME, NOT_APPLICABLE, details={"why": "spec status is not OK"})
+    if any(r["period"]["year"] == "UNKNOWN" for r in requirements):
+        return CheckResult(CHECK_NAME, NOT_APPLICABLE, details={"why": "spec has a requirement without a year"})
+
+    formula = REGISTRY[operation]
+    codes, details = _guard(operation, spec, visible_context)
+    details = {"operation": operation, "formula": formula.text, **details}
+
+    program = candidate.get("program")
+    if program is None:
+        return _not_assessed(codes, details, "no program (Calculation: NO_PROGRAM)")
+    try:
+        ev = evaluate(program)
+    except NotAssessable as exc:
+        return _not_assessed(codes, details, f"program cannot be evaluated ({exc.code}); Calculation reports it")
+    if not ev.cells:
+        return _not_assessed(codes, details, "program uses no cell (Calculation: PROGRAM_NOT_GROUNDED)")
+
+    found = matches(ev, formula)
+    if not found:
+        details["program_computes"] = operations_computed(ev)
+        return result_from_codes(CHECK_NAME, [*codes, "WRONG_FORMULA_OPERATION"], details=details)
+
+    judged = [(m, intended_roles(operation, spec, list(m.assignment.values()))) for m in found]
+    agreeing = [m for m, intended in judged if intended is not None and _roles_agree(m, intended)]
+    if agreeing:
+        match = agreeing[0]
+        details["roles"] = {role: list(cell) for role, cell in match.assignment.items()}
+        details["k"] = match.k
+        if operation in ("growth", "difference") and match.k < 0:
+            direction = spec.get("direction")
+            details["order"] = "base - compare"
+            if direction == "increase":
+                codes.append("WRONG_FORMULA_ORDER")
+            elif direction == "decrease":
+                details["note"] = "size of a decrease written as base - compare (policy 2.1)"
+            else:
+                details["note"] = "base - compare for a question with no direction"
+        return result_from_codes(CHECK_NAME, codes, details=details)
+
+    resolved = [(m, intended) for m, intended in judged if intended is not None]
+    if not resolved:
+        return _not_assessed(codes, details, "the program's operand roles cannot be told apart; Evidence/Period report the operands")
+
+    match, intended = resolved[0]
+    details["roles"] = {role: list(cell) for role, cell in match.assignment.items()}
+    details["intended"] = {intended[cell]: list(cell) for cell in match.assignment.values()}
+    denominator = formula.denominator
+    if denominator is not None and intended[match.assignment[denominator]] != denominator:
+        codes.append("WRONG_FORMULA_DENOMINATOR")
+    else:  # cannot happen for the four registry formulas; never PASS a disagreement silently
+        codes.append("WRONG_FORMULA_OPERATION")
+    return result_from_codes(CHECK_NAME, codes, details=details)

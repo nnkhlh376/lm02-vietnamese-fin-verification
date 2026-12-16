@@ -2,9 +2,10 @@
 
 Contract: FORMULA_POLICY v1.1 sections 5-7, PROJECT_CONTEXT 4.3, 6, 9.
 
-Evidence, Period and Unit are the real #24 checks. Formula (#18) and Calculation (#6) do not
-exist as P1 checks yet: the tests plug in stand-ins (``formula_stub``, ``calc_stub``) that
-return what those checks are specified to return. Values are hypothetical.
+Evidence, Period and Unit are the real #24 checks. Formula (#18) and Calculation (#6) are
+replaced here by stand-ins (``formula_stub``, ``calc_stub``) that return what those checks are
+specified to return, so each orchestrator rule is tested alone. The real checks end to end
+are in tests/test_formula_check.py and tests/test_calculation_check.py. Values are hypothetical.
 
 PROJECT_CONTEXT 9 cases covered here: 1 (all correct), 2 (wrong period/operand),
 3 (wrong denominator, via formula stand-in), 4 (wrong arithmetic, via calculation
@@ -251,11 +252,12 @@ def test_case6_u_questions_abstain_missing_evidence(rec):
 # ----------------------------------------------------------------- completeness, ablation
 
 
-def test_default_checks_alone_cannot_build_full_verifier():
+def test_default_checks_build_full_verifier_and_none_leaves_a_check_out():
+    assert P1Verifier(default_checks()).enabled == CHECK_ORDER
     with pytest.raises(IncompleteVerifierError, match=r"\['formula'\]"):
-        P1Verifier(default_checks())
+        P1Verifier(default_checks(formula=None))
     with pytest.raises(IncompleteVerifierError, match="calculation.*formula"):
-        P1Verifier(default_checks(calculation=None))
+        P1Verifier(default_checks(formula=None, calculation=None))
 
 
 def test_missing_any_required_check_raises():
@@ -333,13 +335,15 @@ def test_summary_rates_and_abstain_by_reason():
     assert s["by_report_group"]["SOURCE_A_ONLY"]["n_candidates"] == 1
 
 
-def test_cli_refuses_until_formula_and_calculation_exist(tmp_path, capsys):
+def test_cli_runs_full_p1(tmp_path):
     inputs = tmp_path / "in.jsonl"
     inputs.write_text(json.dumps({"question_id": "Q1", "question_vi": GROWTH_Q, "visible_context": scoped()}) + "\n", encoding="utf-8")
     cands = tmp_path / "c.jsonl"
     cands.write_text(json.dumps(cand()) + "\n", encoding="utf-8")
-    code = main(["--inputs", str(inputs), "--candidates", str(cands), "--out", str(tmp_path / "o.jsonl")])
-    assert code == 2 and "not runnable" in capsys.readouterr().err
+    out = tmp_path / "o.jsonl"
+    assert main(["--inputs", str(inputs), "--candidates", str(cands), "--out", str(out)]) == 0
+    (row,) = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+    assert row["verifier_version"] == "P1_v0.1" and set(row["check_results"]) == set(CHECK_ORDER)
 
 
 # ----------------------------------------------------------------- review of bc8537c

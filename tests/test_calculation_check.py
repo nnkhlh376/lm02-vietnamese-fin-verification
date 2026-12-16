@@ -2,7 +2,8 @@
 
 Contract: FORMULA_POLICY v1.1 sections 4.1, 4.2, 5, 8. Values follow the hypothetical example
 of policy 8: net revenue 2023 = 380, 2024 = 400, 2025 = 500 (billion VND, here in VND).
-The formula check (#18) does not exist yet: end-to-end tests plug in a PASS/FAIL stand-in.
+End-to-end tests here plug in a PASS/FAIL formula stand-in to isolate the calculation side;
+the same table with the real formula check (#18) is in tests/test_formula_check.py.
 """
 
 import pytest
@@ -160,9 +161,9 @@ def verify(v, c, ctx=None, q=GROWTH_Q):
     return v.verify("Q1", q, c, ctx or table())
 
 
-def test_default_checks_now_lack_only_formula():
+def test_default_checks_without_formula_are_incomplete():
     with pytest.raises(IncompleteVerifierError, match=r"\['formula'\]"):
-        P1Verifier(default_checks())
+        P1Verifier(default_checks(formula=None))
 
 
 @pytest.mark.parametrize(
@@ -177,7 +178,7 @@ def test_default_checks_now_lack_only_formula():
     ],
 )
 def test_policy_section_8_table(name, program, answer, formula_codes, ctx_years, verdict, codes):
-    """FORMULA_POLICY 8, column P1. The formula verdict is a stand-in until #18."""
+    """FORMULA_POLICY 8, column P1, formula verdict from a stand-in (real one: test_formula_check)."""
     f = formula(FAIL, formula_codes) if formula_codes else formula()
     out = verify(p1(f), cand(program, answer), table(ctx_years))
     assert (out["verdict"], out["reason_codes"]) == (verdict, codes), out["checks"]

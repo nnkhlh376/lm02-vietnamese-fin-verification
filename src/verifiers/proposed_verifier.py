@@ -41,9 +41,8 @@ spec and the table, not from any check, so it is the same for full P1 and every 
 for questions whose spec is not OK. Such outputs must not enter TEST, FAR, FRR or coverage.
 When the Period check runs, its SCOPE_UNVERIFIED flag must agree (checked).
 
-Status today (13/12): evidence, period and unit (#24) and calculation (calculation_check.py,
-over the executor of #6) exist. The formula check (#18) does not, so ``default_checks``
-cannot build a full verifier yet.
+Checks: formula (#18, formula_check.py), evidence, period and unit (#24), calculation
+(calculation_check.py, over the executor of #6). ``default_checks()`` builds the full P1.
 """
 
 from __future__ import annotations
@@ -70,6 +69,7 @@ from src.verifiers.check_result import (
     ensure_no_gold,
 )
 from src.verifiers.evidence_check import check_evidence
+from src.verifiers.formula_check import formula_check
 from src.verifiers.period_check import check_period
 from src.verifiers.question_spec import InputError, parse_question
 from src.verifiers.unit_check import check_unit
@@ -153,10 +153,10 @@ def _unit(ctx: CheckContext) -> CheckResult:
     return check_unit(ctx.spec, ctx.candidate, ctx.visible_context, program_value=value)
 
 
-def default_checks(*, formula: CheckFn | None = None, calculation: CheckFn | None = calculation_check) -> dict[str, CheckFn]:
-    """The #24 checks, the P1 calculation check over the #6 executor, and the given formula
-    check. Passing None leaves a check out, and ``P1Verifier`` will then refuse to build a
-    full verifier."""
+def default_checks(*, formula: CheckFn | None = formula_check, calculation: CheckFn | None = calculation_check) -> dict[str, CheckFn]:
+    """All P1 checks: formula (#18), the #24 checks and calculation over the #6 executor.
+    Passing None leaves a check out, and ``P1Verifier`` will then refuse to build a full
+    verifier (only a named ablation may leave checks out)."""
     checks: dict[str, CheckFn] = {"evidence": _evidence, "period": _period, "unit": _unit}
     if formula is not None:
         checks["formula"] = formula
@@ -333,7 +333,7 @@ def load_candidates(path: Path, inputs: Mapping[str, Any]) -> list[dict[str, Any
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Refuses to run until the formula check exists (#18)."""
+    """Run P1 over a candidate cache; exit 2 if the verifier cannot be built."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--inputs", type=Path, required=True, help="qa_inputs jsonl (question_id, question_vi, visible_context)")
     ap.add_argument("--candidates", type=Path, required=True, help="candidate cache jsonl")
