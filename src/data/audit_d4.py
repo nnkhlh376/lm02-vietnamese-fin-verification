@@ -54,6 +54,7 @@ EQUIV_SHARE = 0.99
 ABS_TOL = 1_000.0  # VND; nguồn A làm tròn tới đồng, để dư cho tổng nhiều dòng
 REL_TOL = 1e-6
 IDENTITY_PASS = 0.95
+PILOT_WINDOW = (2023, 2025)  # khung năm pilot đã duyệt ở D2
 
 PDF_CHECK_COLUMNS = [
     "ticker",
@@ -242,7 +243,42 @@ VAS_REFERENCE: dict[str, tuple[str, str, str, str]] = {
     ),
     "bs_phai_tra_nguoi_lao_dong": ("314", "Phải trả người lao động", "+", ""),
     "bs_chi_phi_phai_tra": ("315", "Chi phí phải trả ngắn hạn", "+", ""),
-    "bs_vay_ngan_han": ("320", "Vay và nợ thuê tài chính ngắn hạn", "+", ""),
+    "bs_vay_ngan_han": (
+        "320",
+        "Vay và nợ thuê tài chính ngắn hạn",
+        "+",
+        "A có thêm 2 mã cho dòng 320",
+    ),
+    "bs_vay_va_no_thue_tai_chinh_ngan_han": (
+        "320",
+        "Vay và nợ thuê tài chính ngắn hạn",
+        "+",
+        "A có thêm 2 mã cho dòng 320",
+    ),
+    "bs_vay_no_ngan_han": (
+        "320",
+        "Vay và nợ thuê tài chính ngắn hạn",
+        "+",
+        "A có thêm 2 mã cho dòng 320",
+    ),
+    "bs_von_dau_tu_cua_chu_so_huu": (
+        "411",
+        "Vốn góp của chủ sở hữu",
+        "+",
+        "Tên cũ trước TT200; trùng giá trị với mã Cổ phiếu phổ thông",
+    ),
+    "bs_no_phai_tra_va_von_chu_so_huu": (
+        "440",
+        "TỔNG CỘNG NGUỒN VỐN",
+        "+",
+        "Mã thứ hai cho dòng 440",
+    ),
+    "bs_hang_ton_kho_rong_fd969671": (
+        "141",
+        "Hàng tồn kho",
+        "+",
+        "Tên A ghi 'Ròng' nhưng giá trị bằng mã giá gốc bs_hang_ton_kho (dòng 141)",
+    ),
     "bs_quy_khen_thuong_phuc_loi_8e4748cb": (
         "322",
         "Quỹ khen thưởng, phúc lợi",
@@ -474,6 +510,43 @@ PROVIDER_DERIVED: dict[str, tuple[str, str, list[tuple[str, dict[str, float]]]]]
             (
                 "LNTT + chi phí tài chính",
                 {"is_lai_lo_rong_truoc_thue": 1, "is_chi_phi_tai_chinh": -1},
+            ),
+            (
+                "LNTT - chi phí lãi vay",
+                {"is_lai_lo_rong_truoc_thue": 1, "is_trong_do_chi_phi_lai_vay": 1},
+            ),
+            (
+                "LN gộp - CP bán hàng - CP QLDN",
+                {
+                    "is_lai_gop": 1,
+                    "is_chi_phi_ban_hang": 1,
+                    "is_chi_phi_quan_ly_doanh_nghiep": 1,
+                },
+            ),
+            (
+                "LN thuần HĐKD - (TN tài chính - CP tài chính)",
+                {
+                    "is_lai_lo_tu_hoat_dong_kinh_doanh": 1,
+                    "is_thu_nhap_tai_chinh": -1,
+                    "is_chi_phi_tai_chinh": -1,
+                },
+            ),
+            (
+                "LNTT - (TN tài chính - CP tài chính)",
+                {
+                    "is_lai_lo_rong_truoc_thue": 1,
+                    "is_thu_nhap_tai_chinh": -1,
+                    "is_chi_phi_tai_chinh": -1,
+                },
+            ),
+            (
+                "LN gộp - CP bán hàng - CP QLDN + LN khác",
+                {
+                    "is_lai_gop": 1,
+                    "is_chi_phi_ban_hang": 1,
+                    "is_chi_phi_quan_ly_doanh_nghiep": 1,
+                    "is_thu_nhap_khac_rong_e446ace8": 1,
+                },
             ),
         ],
     ),
@@ -804,6 +877,8 @@ def build_identity_checks(w: pd.DataFrame) -> pd.DataFrame:
                     "n_tested": 0,
                     "n_pass": 0,
                     "pass_rate": "",
+                    "n_tested_pilot_window": 0,
+                    "pass_rate_pilot_window": "",
                     "status": "NOT_TESTABLE",
                     "fail_years": "",
                     "fail_examples": "",
@@ -827,6 +902,8 @@ def build_identity_checks(w: pd.DataFrame) -> pd.DataFrame:
         diff = (sub[lhs] - rhs_val)[~ok]
         ex = diff.abs().sort_values(ascending=False).head(N_EXAMPLES).index
         rate = p / n if n else None
+        yrs = sub.index.get_level_values("year")
+        pw = ok[(yrs >= PILOT_WINDOW[0]) & (yrs <= PILOT_WINDOW[1])]
         rows.append(
             {
                 "check_id": cid,
@@ -834,6 +911,8 @@ def build_identity_checks(w: pd.DataFrame) -> pd.DataFrame:
                 "n_tested": n,
                 "n_pass": p,
                 "pass_rate": round(rate, 4) if rate is not None else "",
+                "n_tested_pilot_window": len(pw),
+                "pass_rate_pilot_window": round(float(pw.mean()), 4) if len(pw) else "",
                 "status": "NOT_TESTABLE"
                 if n == 0
                 else "HOLDS"

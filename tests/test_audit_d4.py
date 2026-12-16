@@ -227,3 +227,11 @@ def test_no_gold_or_verifier_imports():
     src = Path("src/data/audit_d4.py").read_text(encoding="utf-8")
     assert "verifiers" not in src and "generation" not in src
     assert "data/gold" not in src
+
+
+def test_identity_reports_pilot_window_rate(out):
+    _, p = out
+    c = _csv(p, "d4_identity_checks.csv").set_index("check_id")
+    # fixture có 2023-2024 trong khung pilot: 3 mã x 2 năm
+    assert int(c.loc["IS_GROSS_SIGNED", "n_tested_pilot_window"]) == 6
+    assert float(c.loc["IS_GROSS_SIGNED", "pass_rate_pilot_window"]) == 1.0
