@@ -75,9 +75,11 @@ def codes(result):
         op("div", op("sub", C, P), P),  # no x100: percent vs fraction is the Unit check's
         op("sub", op("mul", op("div", C, P), const(100)), const(100)),  # c / b * 100 - 100
         op("mul", op("sub", op("div", C, P), const(1)), const(100)),  # (c / b - 1) * 100
+        op("div", op("sub", op("mul", C, const(100)), op("mul", P, const(100))), P),
+        op("div", op("mul", op("sub", C, P), const(100)), P),  # (c - b) * 100 / b
         op("mul", op("div", op("div", op("sub", C, P), const(1e9)), op("div", P, const(1e9))), const(100)),
     ],
-    ids=["textbook", "100_first", "no_times_100", "ratio_times_100_minus_100", "ratio_minus_one", "in_billions"],
+    ids=["textbook", "100_first", "no_times_100", "ratio_times_100_minus_100", "ratio_minus_one", "scaled_operands", "times_100_in_numerator", "in_billions"],
 )
 def test_equivalent_growth_forms_match_with_the_right_roles(program):
     found = matches(evaluate(program), REGISTRY["growth"])
@@ -88,10 +90,9 @@ def test_equivalent_growth_forms_match_with_the_right_roles(program):
     "program, k",
     [
         (op("mul", growth(C, P, P), const(100)), 100),  # x100 twice: the second is arithmetic
-        (op("div", op("sub", op("mul", C, const(100)), op("mul", P, const(100))), P), 100),  # x100 on money
         (op("mul", growth(C, P, P), const(0.01)), 0.01),
     ],
-    ids=["times_100_twice", "times_100_on_money", "times_0.01"],
+    ids=["times_100_twice", "times_0.01"],
 )
 def test_a_power_of_ten_slip_is_k_not_a_different_formula(program, k):
     # same formula, wrong scale: the Unit check reports it, not Formula
@@ -457,7 +458,7 @@ MARGIN_PROGRAM = op("mul", op("div", ref(GP, 2024), P), const(100))
     [
         (GROWTH_UP, growth(C, P, P), 25.0, "percent", None, None, ("ACCEPT", [])),
         (GROWTH_UP, op("mul", growth(C, P, P), const(100)), 25.0, "percent", None, None, ("REJECT", ["WRONG_UNIT_SCALE"])),
-        (LOOKUP_Q, op("mul", C, const(100)), 500.0, "VND", "billion", None, ("REJECT", ["CALC_MISMATCH"])),
+        (LOOKUP_Q, op("mul", C, const(100)), 500.0, "VND", "billion", None, ("REJECT", ["WRONG_UNIT_SCALE"])),
         (GROWTH_UP, growth(C, P, P), -25.0, "percent", None, None, ("REJECT", ["CALC_MISMATCH"])),
         (LOOKUP_Q, op("neg", C), -500.0, "VND", "billion", None, ("REJECT", ["WRONG_FORMULA_OPERATION"])),
         (LOOKUP_Q, C, -500.0, "VND", "billion", None, ("REJECT", ["CALC_MISMATCH"])),
@@ -504,3 +505,95 @@ def test_review_checklist_ratio_minus_one_accepts_once_allowed(monkeypatch):
 def test_review_checklist_missing_evidence_and_wrong_period_rejects():
     ctx = p1_table(years=(2023, 2025))  # 2024 missing; the candidate uses 2023, which exists
     assert p1(GROWTH_UP, growth(C, ref(REV, 2023), ref(REV, 2023)), 31.6, ctx=ctx)[0] == "REJECT"
+
+
+# ----------------------------------------------------------------- signs and directions in real data
+
+
+def values_table(rev, gp):
+    """Policy 8 shape with chosen values: rev and gp map year -> tỷ VND."""
+    ctx = policy8_table()
+    ctx["rows"] = [
+        {"item_code": code, "item_name": name, "year": y, "value": v * B, "unit": "VND"}
+        for code, name, series in ((REV, "Doanh số thuần", rev), (GP, "Lãi gộp", gp))
+        for y, v in series.items()
+    ]
+    return ctx
+
+
+GP_LOSS_TO_PROFIT = {2023: 10, 2024: -100, 2025: 50}
+REV_FLAT = {2023: 380, 2024: 400, 2025: 400}
+REV_DOWN = {2023: 380, 2024: 500, 2025: 400}
+GP_LOOKUP_Q = "Lãi gộp của XYZ năm 2024 là bao nhiêu tỷ đồng?"
+GP_DIFF_Q = "Lãi gộp năm 2025 của XYZ tăng bao nhiêu tỷ đồng so với năm 2024?"
+GP_GROWTH_Q = "Lãi gộp năm 2025 của XYZ tăng bao nhiêu phần trăm so với năm 2024?"
+G, GPB = ref(GP, 2025), ref(GP, 2024)
+
+
+@pytest.mark.parametrize(
+    "question, program, answer, unit, scale, rev, gp, expected",
+    [
+        # negative profit
+        (GP_LOOKUP_Q, GPB, -100.0, "VND", "billion", REV_DOWN, GP_LOSS_TO_PROFIT, ("ACCEPT", [])),
+        (GP_LOOKUP_Q, GPB, 100.0, "VND", "billion", REV_DOWN, GP_LOSS_TO_PROFIT, ("REJECT", ["CALC_MISMATCH"])),
+        (GP_DIFF_Q, op("sub", G, GPB), 150.0, "VND", "billion", REV_DOWN, GP_LOSS_TO_PROFIT, ("ACCEPT", [])),
+        (GP_DIFF_Q, op("sub", G, GPB), -150.0, "VND", "billion", REV_DOWN, GP_LOSS_TO_PROFIT, ("REJECT", ["CALC_MISMATCH"])),
+        # growth from a negative base is out of scope (policy 2.1 item 3)
+        (GP_GROWTH_Q, growth(G, GPB, GPB), -150.0, "percent", None, REV_DOWN, GP_LOSS_TO_PROFIT, ("ABSTAIN", ["OUT_OF_SCOPE_OPERATION"])),
+        # a negative ratio is valid when signed correctly: gross margin 2024 = -100 / 500 = -20%
+        (MARGIN_Q, MARGIN_PROGRAM, -20.0, "percent", None, REV_DOWN, GP_LOSS_TO_PROFIT, ("ACCEPT", [])),
+        (MARGIN_Q, MARGIN_PROGRAM, 20.0, "percent", None, REV_DOWN, GP_LOSS_TO_PROFIT, ("REJECT", ["CALC_MISMATCH"])),
+        # decreasing data, "increase" wording: the signed answer is right, a positive one is not
+        (GROWTH_UP, growth(C, P, P), -20.0, "percent", None, REV_DOWN, GP_LOSS_TO_PROFIT, ("ACCEPT", [])),
+        (GROWTH_UP, growth(C, P, P), 20.0, "percent", None, REV_DOWN, GP_LOSS_TO_PROFIT, ("REJECT", ["CALC_MISMATCH"])),
+        (DIFF_DOWN, op("sub", P, C), 100.0, "VND", "billion", REV_DOWN, GP_LOSS_TO_PROFIT, ("ACCEPT", [])),
+        # unchanged data: 0 has no sign, whatever the wording
+        (GROWTH_UP, growth(C, P, P), 0.0, "percent", None, REV_FLAT, GP_LOSS_TO_PROFIT, ("ACCEPT", [])),
+        (GROWTH_DOWN, growth(C, P, P), 0.0, "percent", None, REV_FLAT, GP_LOSS_TO_PROFIT, ("ACCEPT", [])),
+        (DIFF_UP, op("sub", C, P), 0.0, "VND", "billion", REV_FLAT, GP_LOSS_TO_PROFIT, ("ACCEPT", [])),
+        (GROWTH_UP, growth(C, P, P), 5.0, "percent", None, REV_FLAT, GP_LOSS_TO_PROFIT, ("REJECT", ["CALC_MISMATCH"])),
+    ],
+    ids=[
+        "loss_lookup",
+        "loss_lookup_sign_dropped",
+        "loss_to_profit_difference",
+        "loss_to_profit_difference_negated",
+        "growth_from_negative_base",
+        "negative_margin",
+        "negative_margin_sign_dropped",
+        "decrease_signed_answer",
+        "decrease_answered_as_increase",
+        "decrease_wording_base_minus_compare",
+        "flat_growth_increase_wording",
+        "flat_growth_decrease_wording",
+        "flat_difference",
+        "flat_growth_nonzero_answer",
+    ],
+)
+def test_signs_in_real_data(question, program, answer, unit, scale, rev, gp, expected):
+    assert p1(question, program, answer, unit, scale, values_table(rev, gp)) == expected
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Biên lợi nhuận gộp năm 2024 của XYZ là bao nhiêu phần trăm?",
+        "Biên lãi gộp năm 2024 của XYZ là bao nhiêu phần trăm?",
+        "Tỷ suất lợi nhuận gộp năm 2024 của XYZ là bao nhiêu phần trăm?",
+        "Lãi gộp năm 2024 của XYZ chiếm bao nhiêu phần trăm doanh thu thuần?",
+    ],
+)
+def test_gross_margin_phrasings_give_one_spec_and_one_verdict(question):
+    ctx = values_table(REV_DOWN, {2023: 10, 2024: 125, 2025: 50})
+    spec = parse_question("Q1", question, ctx)
+    roles = {(r["role"], r["item"]["item_code"], r["period"]["year"]) for r in spec["operand_requirements"]}
+    assert (spec["status"], spec["operation"], roles) == ("OK", "share_margin", {("part", GP, 2024), ("whole", REV, 2024)})
+    assert p1(question, MARGIN_PROGRAM, 25.0, ctx=ctx) == ("ACCEPT", [])
+
+
+def test_share_phrasing_outside_the_registry_stays_out_of_scope():
+    # "chiếm" with a pair the registry does not list (gross profit in total assets)
+    ctx = p1_table()
+    ctx["rows"].append({"item_code": TA, "item_name": "TỔNG TÀI SẢN", "year": 2024, "value": 900 * B, "unit": "VND"})
+    spec = parse_question("Q1", "Lãi gộp năm 2024 của XYZ chiếm bao nhiêu phần trăm tổng tài sản?", ctx)
+    assert spec["status"] == "OUT_OF_SCOPE"

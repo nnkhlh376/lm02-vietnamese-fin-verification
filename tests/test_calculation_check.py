@@ -118,10 +118,18 @@ def test_scale_constants_are_grounded():
 
 def test_executor_error_rejects():
     ctx = table()
-    ctx["rows"][1]["value"] = 0.0  # 2024 = 0
-    r = calc(cand(GROWTH, 25.0), ctx)
+    ctx["rows"][2]["value"] = 0.0  # 2025 = 0; the program divides by it (not the base)
+    r = calc(cand(WRONG_DENOM, 25.0), ctx)
     assert (r.status, r.reason_codes) == (FAIL, ("CALC_ERROR",))
     assert r.details["executor"]["error_code"] == "DIV_BY_ZERO"
+
+
+def test_zero_base_is_left_to_formula():
+    # policy 2.1 item 3: base 0 -> UNDEFINED_BASE_ZERO (Formula), ABSTAIN, not CALC_ERROR
+    ctx = table()
+    ctx["rows"][1]["value"] = 0.0  # 2024 = 0
+    r = calc(cand(GROWTH, 25.0), ctx)
+    assert r.status == NOT_APPLICABLE and r.details["executor"]["error_code"] == "DIV_BY_ZERO"
 
 
 def test_wrong_arithmetic_rejects():

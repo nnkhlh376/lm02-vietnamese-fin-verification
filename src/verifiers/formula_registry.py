@@ -57,6 +57,7 @@ __all__ = [
     "is_ratio_minus_one",
     "matches",
     "operations_computed",
+    "required_denominator_value",
 ]
 
 
@@ -156,6 +157,20 @@ def matches(ev: Evaluated, formula: Formula) -> list[Match]:
 def operations_computed(ev: Evaluated) -> list[str]:
     """The registry operations the program computes under some assignment (error analysis)."""
     return [name for name, formula in REGISTRY.items() if matches(ev, formula)]
+
+
+def required_denominator_value(spec: Mapping[str, Any], visible_context: Mapping[str, Any]) -> float | None:
+    """Table value of the cell the spec puts in the denominator (growth base, share whole),
+    or None when the operation has no denominator or the cell has no numeric value."""
+    formula = REGISTRY.get(spec.get("operation"))
+    if formula is None or formula.denominator is None:
+        return None
+    req = next((r for r in spec.get("operand_requirements") or [] if r["role"] == formula.denominator), None)
+    if req is None:
+        return None
+    key = (req["item"]["item_code"], req["period"]["year"])
+    value = next((r.get("value") for r in visible_context.get("rows") or [] if (r.get("item_code"), r.get("year")) == key), None)
+    return None if isinstance(value, bool) or not isinstance(value, (int, float)) else value
 
 
 # ----------------------------------------------------------------- growth as ratio - 1

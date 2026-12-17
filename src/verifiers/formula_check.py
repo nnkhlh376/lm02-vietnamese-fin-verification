@@ -43,9 +43,14 @@ Rules:
      and cannot see this (policy 4.3);
    - lookup / share_margin, ``-v`` or ``-part / whole``: no such formula,
      WRONG_FORMULA_OPERATION.
-7. Otherwise PASS. ``details["k"]`` is the factor between the program and the formula; the
-   Calculation check reads its sign to orient the candidate's result before it checks the
-   sign of the answer.
+7. ``|k| != 1``: the program is the formula times a power of ten. With a scale constant
+   (100, 1e3, 1e6, 1e9) in the program it is a misapplied scale factor, WRONG_UNIT_SCALE
+   (the code the Unit check gives when the answer itself is off by a scale; the verdict
+   lists it once); otherwise another formula, WRONG_FORMULA_OPERATION. Without this an
+   answer that copies a wrong program (growth x100 twice answered 2500%) would pass.
+8. Otherwise PASS. ``details["k"]`` is the factor between the program and the formula; the
+   Calculation check reads it to orient the candidate's result before it checks the sign of
+   the answer, and to leave a scale slip of the program to this check.
 """
 
 from __future__ import annotations
@@ -53,6 +58,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from src.verifiers.calculation import SCALE_CONSTS
 from src.verifiers.cells import check_inputs, result_from_codes
 from src.verifiers.check_result import NOT_APPLICABLE, CheckContext, CheckResult
 from src.verifiers.formula_registry import (
@@ -62,6 +68,7 @@ from src.verifiers.formula_registry import (
     evaluate,
     matches,
     operations_computed,
+    required_denominator_value,
 )
 
 __all__ = ["CHECK_NAME", "formula_check", "intended_roles"]
@@ -110,14 +117,8 @@ def intended_roles(operation: str, spec: Mapping[str, Any], cells: Sequence[Cell
 
 def _guard(operation: str, spec: Mapping[str, Any], visible_context: Mapping[str, Any]) -> tuple[list[str], dict[str, Any]]:
     role = REGISTRY[operation].denominator
-    if role is None:
-        return [], {}
-    item, year = _requirements(spec)[role]
-    value = next(
-        (r.get("value") for r in visible_context.get("rows") or [] if r.get("item_code") == item and r.get("year") == year),
-        None,
-    )
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    value = required_denominator_value(spec, visible_context)
+    if value is None:
         return [], {}
     if value == 0:
         return ["UNDEFINED_BASE_ZERO"], {"guard": f"{role} value is 0"}
@@ -131,6 +132,18 @@ def _not_assessed(codes: list[str], details: dict[str, Any], why: str) -> CheckR
     if codes:
         return result_from_codes(CHECK_NAME, codes, details=details)
     return CheckResult(CHECK_NAME, NOT_APPLICABLE, details=details)
+
+
+def _has_scale_constant(program: Any) -> bool:
+    stack = [program]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, Mapping):
+            c = node.get("const")
+            if type(c) in (int, float) and any(abs(c - k) <= 1e-9 * k for k in SCALE_CONSTS):
+                return True
+            stack.extend(node.get("args", []))
+    return False
 
 
 def _roles_agree(match: Match, intended: Mapping[Cell, str]) -> bool:
@@ -182,6 +195,12 @@ def formula_check(ctx: CheckContext) -> CheckResult:
         elif match.k < 0:
             details["note"] = f"{operation} with its sign flipped"
             codes.append("WRONG_FORMULA_OPERATION")
+        if abs(match.k) != 1:
+            # The executor reads x100 and money scale factors as conversions and the result at
+            # a sensible scale, so a correct program has |k| = 1. A leftover power of ten is a
+            # scale factor misapplied in the program (x100 twice, money x100) or, without any
+            # scale constant (the same cell added 10 times), another formula.
+            codes.append("WRONG_UNIT_SCALE" if _has_scale_constant(candidate["program"]) else "WRONG_FORMULA_OPERATION")
         return result_from_codes(CHECK_NAME, codes, details=details)
 
     resolved = [(m, intended) for m, intended in judged if intended is not None]

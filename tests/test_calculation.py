@@ -148,12 +148,25 @@ def test_depth_and_leaf_limits_checked_before_evaluation():
         ok = op("neg", ok)
     assert execute(ok, {}).ok
 
-    # MAX_LEAVES + 1 leaves; the last one would be a missing cell, but validation fails first.
-    wide = op("add", const(0), ref("MISSING", 1999))
-    for _ in range(MAX_LEAVES - 1):
-        wide = op("add", wide, const(1)) if _ % 2 else op("add", const(1), wide)
-    r = execute(wide, {})
-    assert r.error_code == "INVALID_EXPR"
+
+
+def _balanced_sum(n, leaf):
+    """A balanced add tree with n leaves: depth ceil(log2 n) + 1, far below MAX_DEPTH."""
+    if n == 1:
+        return leaf
+    return op("add", _balanced_sum(n // 2, leaf), _balanced_sum(n - n // 2, leaf))
+
+
+def test_leaf_limit_is_checked_independently_of_depth():
+    # The old test grew a chain of MAX_LEAVES + 1 leaves, which is also deeper than
+    # MAX_DEPTH: it failed on depth and never exercised the leaf limit.
+    assert MAX_LEAVES.bit_length() + 1 <= MAX_DEPTH
+    ok = execute(_balanced_sum(MAX_LEAVES, const(1)), {})
+    assert ok.ok and ok.value == MAX_LEAVES
+    # MAX_LEAVES + 1 leaves; one is a missing cell, but validation fails first.
+    too_wide = op("add", _balanced_sum(MAX_LEAVES, const(1)), ref("MISSING", 1999))
+    r = execute(too_wide, {})
+    assert r.error_code == "INVALID_EXPR" and "leaves" in r.message
 
 
 def test_very_deep_json_does_not_crash():

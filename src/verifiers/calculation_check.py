@@ -14,14 +14,18 @@ The comparison of the stated answer with the program result is exactly B2's
    grounded). The arithmetic is still checked, so a wrong result is also CALC_MISMATCH.
    The one exception proposed on #56, ``v(m, t1) / v(m, t2) - 1`` for growth, lives in the
    Formula Registry (``growth_constant_one_allowed``) and is off until the team agrees.
-4. Executor error (INVALID_EXPR, DIV_BY_ZERO, NON_FINITE, UNIT_MISMATCH): CALC_ERROR -> FAIL.
+4. Executor error (INVALID_EXPR, DIV_BY_ZERO, NON_FINITE, UNIT_MISMATCH): CALC_ERROR -> FAIL,
+   except a division by the spec's own base/whole when that cell is 0 in the table: the
+   growth/share is undefined (policy 2.1), the Formula check says UNDEFINED_BASE_ZERO, and
+   this check is NOT_APPLICABLE.
 5. No parsed answer: NOT_APPLICABLE, so the verdict cannot be ACCEPT. B2 uses NO_ANSWER, a
    code proposed for FORMULA_POLICY v1.2 (#56) and not in v1.1; P1 will use it once v1.2 is
    merged.
 6. B2 CALC_MISMATCH: if the answer is off by a pure scale factor (10^3k for money, 100 for
    percent) or claims another unit type than the program gives, the arithmetic itself is
    right and the Unit check reports WRONG_UNIT_SCALE / WRONG_UNIT_TYPE: PASS here, with a
-   note. Any other mismatch is CALC_MISMATCH -> FAIL. One error, one code (policy 8: wrong
+   note. Likewise when the program is k times the formula (Formula check, |k| != 1) and
+   the answer is the formula's value: the Formula check reports the program's factor. Any other mismatch is CALC_MISMATCH -> FAIL. One error, one code (policy 8: wrong
    scale gives WRONG_UNIT_SCALE only).
 7. Sign of the answer (P1 only; B2 compares magnitudes on purpose, policy 4.3). The
    candidate's growth / difference result is first oriented like the registry formula:
@@ -59,7 +63,10 @@ from src.verifiers.check_result import (
     CheckContext,
     CheckResult,
 )
-from src.verifiers.formula_registry import growth_constant_one_allowed
+from src.verifiers.formula_registry import (
+    growth_constant_one_allowed,
+    required_denominator_value,
+)
 
 __all__ = ["CHECK_NAME", "calculation_check", "program_constants"]
 
@@ -109,6 +116,11 @@ def calculation_check(ctx: CheckContext) -> CheckResult:
 
     result = execute(program, cells)
     details["executor"] = result.to_dict()
+    if not result.ok and result.error_code == "DIV_BY_ZERO" and required_denominator_value(ctx.spec, visible_context) == 0:
+        # The question's own base/whole is 0: growth or share is undefined (policy 2.1), the
+        # Formula check reports UNDEFINED_BASE_ZERO (ABSTAIN). Not a calculation error.
+        details["why"] = "the required denominator is 0 in the table (Formula: UNDEFINED_BASE_ZERO)"
+        return CheckResult(CHECK_NAME, NOT_APPLICABLE, details=details)
     if not result.ok:
         if codes and result.error_code == "UNIT_MISMATCH":
             # A number copied into the program has no unit, so the executor cannot combine it
@@ -135,6 +147,8 @@ def calculation_check(ctx: CheckContext) -> CheckResult:
             details["left_to_unit"] = "unit type"
         elif _scale_off(candidate, program_value, percent_like):
             details["left_to_unit"] = "scale factor"
+        elif _matches_formula_value(ctx, candidate, program_value, percent_like):
+            details["left_to_formula"] = "program off by a power of ten, the answer is the formula's value"
         else:
             codes.append("CALC_MISMATCH")
     elif b2["verdict"] != "ACCEPT":
@@ -173,6 +187,18 @@ def _answer_sign_code(ctx: CheckContext, program_value: float, answer: float, de
         details["sign"] = "the answer and the result have opposite signs"
         return "CALC_MISMATCH"
     return None
+
+
+def _matches_formula_value(ctx: CheckContext, candidate: Mapping[str, Any], program_value: float, percent_like: bool) -> bool:
+    """The program is k times the formula (Formula check, |k| != 1) and the answer is the
+    formula's value: one error, the program's factor, which the Formula check reports."""
+    formula = ctx.results.get("formula")
+    k = formula.details.get("k") if formula is not None else None
+    if not isinstance(k, (int, float)) or abs(k) == 1:
+        return False
+    scale = {None: 1.0, "unit": 1.0, "thousand": 1e3, "million": 1e6, "billion": 1e9}.get(candidate.get("claimed_scale"), 1.0)
+    stated = candidate["parsed_answer"] * (1.0 if percent_like else scale)
+    return _close(stated * abs(k), program_value)
 
 
 def _scale_off(candidate: Mapping[str, Any], program_value: float, percent_like: bool) -> bool:
