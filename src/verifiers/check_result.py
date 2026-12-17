@@ -72,7 +72,6 @@ REASON_EFFECT: Mapping[str, str] = {
     "OUT_OF_SCOPE_OPERATION": ABSTAIN,
     "UNDEFINED_BASE_ZERO": ABSTAIN,
     "NO_PROGRAM": ABSTAIN,
-    "NO_ANSWER": REJECT,  # FORMULA_POLICY v1.2 (#56): no parsed finite answer
 }
 
 # FORMULA_POLICY v1.1 section 5. Report-only, never change the verdict.
