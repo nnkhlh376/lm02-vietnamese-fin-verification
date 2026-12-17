@@ -87,15 +87,20 @@ def test_required_item_absent_from_table_abstains():
     spec = growth_spec(ctx)
     for req in spec["operand_requirements"]:
         req["item"]["item_code"] = None
-    r = check_evidence(spec, candidate(refs=[(REV, 2024), (REV, 2025)]), ctx)
+    r = check_evidence(spec, candidate(refs=[("NOT_A_ROW", 2024), ("NOT_A_ROW", 2025)]), ctx)
     assert (r.status, r.reason_codes) == (UNKNOWN, ("MISSING_EVIDENCE",))
+    # option (b), #56: another item that does exist in the table is an independent error
+    r = check_evidence(spec, candidate(refs=[(REV, 2024), (REV, 2025)]), ctx)
+    assert r.reason_codes == ("MISSING_EVIDENCE", "WRONG_OPERAND_ITEM")
 
 
-def test_missing_evidence_hides_other_codes():
+def test_missing_evidence_keeps_independent_errors():
+    # option (b), #56: the wrong item exists in the table, so it is still an error (REJECT);
+    # the cell the table lacks is missing data, not EVIDENCE_NOT_FOUND (policy 6)
     ctx = context(years=(2023, 2025))
     cand = candidate(refs=[(GP, 2025), ("NOT_A_ROW", 2025)], program=growth_program(GP, 2025, "NOT_A_ROW", 2024))
     r = check_evidence(growth_spec(ctx), cand, ctx)
-    assert r.reason_codes == ("MISSING_EVIDENCE",)
+    assert r.reason_codes == ("MISSING_EVIDENCE", "WRONG_OPERAND_ITEM")
 
 
 def test_no_cell_cited_abstains():

@@ -612,7 +612,6 @@ def test_review_checklist_ratio_minus_one_accepts_once_allowed(monkeypatch):
     assert p1(GROWTH_UP, program, 25.0) == ("ABSTAIN", ["PROGRAM_NOT_GROUNDED"])
 
 
-@pytest.mark.xfail(strict=True, reason="needs option (b) on #56: Evidence/Period still hide WRONG_PERIOD when evidence is missing")
 def test_review_checklist_missing_evidence_and_wrong_period_rejects():
     ctx = p1_table(years=(2023, 2025))  # 2024 missing; the candidate uses 2023, which exists
     assert p1(GROWTH_UP, growth(C, ref(REV, 2023), ref(REV, 2023)), 31.6, ctx=ctx)[0] == "REJECT"

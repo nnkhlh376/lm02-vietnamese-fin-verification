@@ -22,11 +22,11 @@ Rules, in order:
    check reports SPEC_UNKNOWN / OUT_OF_SCOPE_OPERATION).
 2. A cell the spec requires is not in the visible table (``item_code`` null, the
    (item, year) row is absent, or the row is there with ``value`` null: no figure, no
-   evidence): MISSING_EVIDENCE -> UNKNOWN, whatever the candidate cites.
-   No other evidence code is added: with the evidence missing the verifier does not judge
-   the candidate's citations (this makes the 5 U questions of #52 ABSTAIN, as #24 requires).
-   This is a deliberate exception to "list every code found" (policy section 7), pending a
-   team decision recorded in #24; do not change it silently, it moves abstain_by_reason.
+   evidence): MISSING_EVIDENCE (ABSTAIN). Option (b) of #56: errors the
+   candidate makes independently are still reported (rule 5), so a U question ABSTAINs
+   only when the candidate makes no such error (PROJECT_CONTEXT 6 and 9 case 7). Citing a
+   cell the table lacks is not EVIDENCE_NOT_FOUND here: by policy 6 that code needs the
+   required cells to be present; with them missing it is missing source data.
 3. The candidate cites no cell at all: MISSING_EVIDENCE -> UNKNOWN.
 4. A cited cell is not in the visible table (unknown item, or a year the table does not
    have): EVIDENCE_NOT_FOUND (REJECT).
@@ -80,27 +80,33 @@ def check_evidence(spec: Mapping[str, Any], candidate: Mapping[str, Any], visibl
     # Rule 2: the evidence the question needs is not in the visible table, or has no value.
     required = required_cells(spec)
     missing = [c for c in required if c[0] is None or c not in valued]
-    if missing:
-        details = {"required": as_lists(required), "missing_required": as_lists(missing)}
-        null_valued = [c for c in missing if c in table]
-        if null_valued:
-            details["null_value_required"] = as_lists(null_valued)
-        return result_from_codes(CHECK_NAME, ["MISSING_EVIDENCE"], details=details)
-
+    null_valued = [c for c in missing if c in table]
     cited = cited_cells(candidate)
     used = used_cells(candidate)
     details: dict[str, Any] = {"required": as_lists(required), "cited": as_lists(cited)}
+    if null_valued:
+        details["null_value_required"] = as_lists(null_valued)
 
     # Rule 3: nothing cited.
     if not cited:
+        if missing:
+            details["missing_required"] = as_lists(missing)
         return result_from_codes(CHECK_NAME, ["MISSING_EVIDENCE"], details=details)
 
     codes: list[str] = []
     required_items = {item for item, _ in required}
 
-    # Rule 4: a cited cell does not exist.
+    # Rule 2: the evidence the question needs is not in the visible table; keep looking for
+    # independent errors (option (b), #56).
+    if missing:
+        codes.append("MISSING_EVIDENCE")
+        details["missing_required"] = as_lists(missing)
+
+    # Rule 4: a cited cell does not exist (only meaningful when the required cells exist).
     not_found = [c for c in cited if c not in table]
-    if not_found:
+    if not_found and missing:
+        details["not_in_table"] = as_lists(not_found)
+    elif not_found:
         codes.append("EVIDENCE_NOT_FOUND")
         details["not_found"] = as_lists(not_found)
 
@@ -117,7 +123,7 @@ def check_evidence(spec: Mapping[str, Any], candidate: Mapping[str, Any], visibl
     for item, year in required:
         required_years.setdefault(item, set()).add(year)
     substituted = {item for item, year in used_in_table if item in required_years and year not in required_years[item]}
-    uncovered = [c for c in required if c not in used_in_table and c[0] not in substituted]
+    uncovered = [c for c in required if c not in used_in_table and c[0] not in substituted and c not in missing]
     if uncovered:
         details["uncovered_required"] = as_lists(uncovered)
         if not codes:
