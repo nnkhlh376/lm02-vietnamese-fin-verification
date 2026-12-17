@@ -79,7 +79,7 @@ It matches a formula if, for some assignment of its cells to the formula's roles
 Equivalent forms such as $(c-b)/b \times 100$, $100 \times (c-b)/b$ and $c/b \times 100 - 100$ are therefore one formula.
 The role assignment and $k$ then separate three errors.
 If the roles differ from the specification, the error is \code{WRONG\_FORMULA\_DENOMINATOR}, e.g.\ growth divided by the compare year.
-If $k < 0$, it is \code{WRONG\_FORMULA\_ORDER} (base minus compare), unless the question asks for a decrease.
+For growth and difference, $k < 0$ means base minus compare, i.e.\ \code{WRONG\_FORMULA\_ORDER}, unless the question asks for a decrease; for lookup and share/margin a negated program is \code{WRONG\_FORMULA\_OPERATION}.
 If $|k| \neq 1$, it is a scale slip (\code{WRONG\_UNIT\_SCALE}), or \code{WRONG\_FORMULA\_OPERATION} when no scale constant explains it.
 A program that matches no formula is also \code{WRONG\_FORMULA\_OPERATION}.
 As in VeriFin \citep{hall2026verifin}, the formula is fixed independently of the candidate's answer; the registry only decides which formula the question requires and whether the program computes it.
@@ -93,7 +93,9 @@ Independent errors that remain provable are still reported, and such candidates 
 
 \paragraph{Period and scope.}
 A required item taken from a year the question does not ask for is \code{WRONG\_PERIOD}.
-A known mismatch between table metadata and the question is \code{REJECT}; unknown metadata is \code{ABSTAIN} (\code{METADATA\_UNKNOWN}) and is never assumed correct.
+A known mismatch between table metadata and the question is \code{REJECT}.
+Unknown metadata is never assumed correct: if the question depends on it, the result is \code{ABSTAIN} (\code{METADATA\_UNKNOWN}).
+If the question names no scope and the table's scope is unknown, the candidate is only flagged (\code{SCOPE\_UNVERIFIED}), and such questions are reported separately from the main test.
 
 \paragraph{Calculation.}
 A safe executor evaluates the program over the visible cells only.
@@ -101,11 +103,12 @@ It allows only $+$, $-$, $\times$, $\div$ and negation, at most depth~10 and 20 
 It tracks a dimension (money, per-share, ratio) and a scale: multiplying a ratio by 100 converts it to percent once, while a leftover factor is arithmetic, so a double $\times 100$ is caught.
 Constants must be 100 or a scale factor ($10^3$, $10^6$, $10^9$); the only exception is the ``ratio $-\,1$'' form of growth.
 Any other number copied into the program is not grounded (\code{PROGRAM\_NOT\_GROUNDED}, \code{ABSTAIN}).
-The stated answer must match the result within $\pm\max(0.1, \min(h, 0.5))$ points for percentages, where $h$ is half a unit of the last digit written, and within $\pm 0.5\%$ relative for money.
-P1 also checks the sign of the answer against the direction asked; a ``decrease'' question requires a real decline in the data.
+The stated answer must match the result within $\pm\max(0.1, \min(h, 0.5))$ points for percentages, where $h$ is half a unit of the last digit written (used only for answers with at least two significant digits), and within $\pm 0.5\%$ relative for money.
+P1 also checks the sign of the answer: it must agree with the result, except that a ``decrease'' question may be answered by the size of the decline; such a question requires a real decline in the data.
 
 \paragraph{Unit and scale.}
-The claimed unit type and scale must match the specification (e.g.\ \vi{tỷ đồng} is $10^9$~VND).
+The claimed unit type (money, percent, per share) must match the specification's output unit, else \code{WRONG\_UNIT\_TYPE}.
+The claimed scale word converts the answer to base units (e.g.\ \vi{tỷ đồng} is $10^9$~VND); an answer in another scale is accepted if its value is right.
 An answer off by an exact scale factor is \code{WRONG\_UNIT\_SCALE}, not a calculation error, so that one error yields one code.
 
 A required base or whole equal to zero makes growth or share undefined (\code{UNDEFINED\_BASE\_ZERO}, \code{ABSTAIN}), and a candidate without a numeric answer is rejected (\code{NO\_ANSWER}).
@@ -114,7 +117,7 @@ A required base or whole equal to zero makes growth or share undefined (\code{UN
 
 All verifiers read the same frozen candidate cache and the same input $(q, T, c)$.
 \textbf{B0} accepts every candidate.
-\textbf{B1} is an LLM-as-a-Judge prompted in Vietnamese; it receives the same visible table as P1, which addresses the lack of evidence given to the judge in FinVerify.
+\textbf{B1} is designed as an LLM-as-a-Judge prompted in Vietnamese; it will receive the same visible table as P1, which addresses the lack of evidence given to the judge in FinVerify.
 \textbf{B2} runs the same executor and tolerance as P1 and accepts whenever the candidate's own program reproduces its answer, so a growth rate divided by the wrong year is accepted; it also compares magnitudes only and cannot detect a wrong direction.
 The ablations, run on DEV with the same cache and metrics, each remove one group of checks.
 E3-A removes Evidence and Period/Scope together, so only their combined effect is measured.
