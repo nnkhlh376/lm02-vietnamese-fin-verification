@@ -35,6 +35,8 @@ Giới hạn: đẳng thức nhiều hơn ``MAX_TERMS`` số hạng khác 0 khô
 Chạy (sau ``generate_gold_qa.py``):
     python -m src.data.build_u_stress
     python -m src.data.build_u_stress --variants cell --seed 21
+    python -m src.data.build_u_stress --qa-gold data/gold/g2/qa_gold.jsonl \
+        --tables data/gold/g2/tables_verified.jsonl --out-dir /tmp/u_g2
 """
 
 from __future__ import annotations
@@ -75,6 +77,20 @@ def write_jsonl(path: Path, rows: list[dict]) -> None:
 
 def exact_eq(a: int, b: int) -> bool:
     return abs(a - b) <= max(1, abs(b) * 1e-12)
+
+
+def long_rows(table: dict) -> dict:
+    """Chấp nhận cả bảng dạng dài (pilot, 1 dòng = 1 ô) lẫn dạng rộng của G2 (``values`` theo năm)."""
+    if not any("values" in r for r in table["rows"]):
+        return table
+    rows = []
+    for r in table["rows"]:
+        for y, v in sorted(r["values"].items()):
+            if v is not None:
+                rows.append({"item_code": r["item_code"], "item_name": r["item_name"], "year": int(y),
+                             "value": float(v), "unit": r.get("unit", "UNKNOWN")})
+    rows.sort(key=lambda r: (r["item_code"], r["year"]))
+    return {**table, "rows": rows}
 
 
 # ---------------------------------------------------------------- đẳng thức
@@ -333,7 +349,7 @@ def build_case(gold: dict, table: dict, identities: list[dict[str, int]], varian
 
 
 def build(qa_gold: list[dict], tables: list[dict], variants=VARIANTS, seed: int = 21) -> dict:
-    by_id = {t["table_id"]: t for t in tables}
+    by_id = {t["table_id"]: long_rows(t) for t in tables}
     ident_cache: dict[str, list[dict[str, int]]] = {}
     u_inputs, u_stress, skipped = [], [], []
     counters = {v: 0 for v in variants}
@@ -397,6 +413,9 @@ def build(qa_gold: list[dict], tables: list[dict], variants=VARIANTS, seed: int 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Dựng tập U stress thiếu bằng chứng (issue #21)")
     ap.add_argument("--data-dir", type=Path, default=Path("data"))
+    ap.add_argument("--qa-gold", type=Path, help="mặc định <data-dir>/gold/qa_gold.jsonl")
+    ap.add_argument("--tables", type=Path, help="mặc định <data-dir>/gold/pilot_tables.jsonl")
+    ap.add_argument("--out-dir", type=Path, help="mặc định <data-dir>; ghi inputs/ và gold/ dưới thư mục này")
     ap.add_argument("--variants", default=",".join(VARIANTS), help="cell,year")
     ap.add_argument("--seed", type=int, default=21)
     a = ap.parse_args(argv)
@@ -404,12 +423,13 @@ def main(argv: list[str] | None = None) -> int:
     bad = set(variants) - set(VARIANTS)
     if bad:
         ap.error(f"biến thể không hợp lệ: {sorted(bad)}")
-    qa_gold = read_jsonl(a.data_dir / "gold" / "qa_gold.jsonl")
-    tables = read_jsonl(a.data_dir / "gold" / "pilot_tables.jsonl")
+    qa_gold = read_jsonl(a.qa_gold or a.data_dir / "gold" / "qa_gold.jsonl")
+    tables = read_jsonl(a.tables or a.data_dir / "gold" / "pilot_tables.jsonl")
     out = build(qa_gold, tables, variants=variants, seed=a.seed)
-    write_jsonl(a.data_dir / "inputs" / "u_inputs.jsonl", out["u_inputs"])
-    write_jsonl(a.data_dir / "gold" / "u_stress.jsonl", out["u_stress"])
-    (a.data_dir / "gold" / "u_report.json").write_text(
+    od = a.out_dir or a.data_dir
+    write_jsonl(od / "inputs" / "u_inputs.jsonl", out["u_inputs"])
+    write_jsonl(od / "gold" / "u_stress.jsonl", out["u_stress"])
+    (od / "gold" / "u_report.json").write_text(
         json.dumps(out["report"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({k: v for k, v in out["report"].items() if k != "skipped"}, ensure_ascii=False, indent=2))
     return 0

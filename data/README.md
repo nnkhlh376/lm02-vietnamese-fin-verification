@@ -30,7 +30,8 @@ Quy tắc:
 
 `python -m src.data.build_u_stress` đọc `gold/qa_gold.jsonl` + `gold/pilot_tables.jsonl` và ghi lại
 `inputs/u_inputs.jsonl`, `gold/u_stress.jsonl`, `gold/u_report.json`. Chạy **sau** `generate_gold_qa.py`
-(script đó vẫn ghi 5 ca U pilot cũ; bước này thay chúng). Mỗi câu QA cho tối đa 2 ca:
+(script đó vẫn ghi 5 ca U pilot cũ; bước này thay chúng). Với bộ G2 của #20: thêm
+`--qa-gold data/gold/g2/qa_gold.jsonl --tables data/gold/g2/tables_verified.jsonl --out-dir <thư mục>`. Mỗi câu QA cho tối đa 2 ca:
 
 - `cell` (`U_C…`): bỏ một ô toán hạng và mọi ô cho phép suy ra lại nó qua đẳng thức trong bảng;
   các năm khác và chỉ tiêu khác vẫn hiện.

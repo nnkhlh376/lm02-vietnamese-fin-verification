@@ -217,3 +217,18 @@ def test_independent_of_pipeline():
     mods = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
     mods |= {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     assert not any(m and m.startswith("src") for m in mods)
+
+
+def test_wide_g2_tables(tables, golds):
+    """Bảng G2 (#20) lưu ``values`` theo năm: kết quả phải giống bảng dạng dài."""
+    def wide(tb):
+        rows = {}
+        for r in tb["rows"]:
+            w = rows.setdefault(r["item_code"], {"item_code": r["item_code"], "item_name": r["item_name"],
+                                                 "unit": r["unit"], "values": {}})
+            w["values"][str(r["year"])] = r["value"]
+        return {**tb, "rows": list(rows.values())}
+
+    a = u.build(golds, list(tables.values()), seed=21)
+    b = u.build(golds, [wide(t) for t in tables.values()], seed=21)
+    assert json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
