@@ -8,6 +8,7 @@ the same table with the real formula check (#18) is in tests/test_formula_check.
 
 import pytest
 
+from src.verifiers import formula_registry
 from src.verifiers.calculation_check import calculation_check, program_constants
 from src.verifiers.check_result import (
     FAIL,
@@ -99,14 +100,21 @@ def test_hard_coded_operand_is_not_grounded():
 RATIO_MINUS_1 = {"op": "mul", "args": [{"op": "sub", "args": [{"op": "div", "args": [ref(REV, 2025), ref(REV, 2024)]}, {"const": 1}]}, {"const": 100}]}
 
 
-def test_ratio_minus_one_is_not_grounded_under_policy_4_1():
+def test_ratio_minus_one_is_grounded_under_policy_v1_3():
+    r = calc(cand(RATIO_MINUS_1, 25.0))
+    assert (r.status, r.reason_codes) == (PASS, ())
+    assert calc(cand(RATIO_MINUS_1, 30.0)).reason_codes == ("CALC_MISMATCH",)
+
+
+def test_ratio_minus_one_is_not_grounded_under_v1_1_rule(monkeypatch):
+    monkeypatch.setattr(formula_registry, "GROWTH_RATIO_MINUS_ONE_ALLOWED", False)
     r = calc(cand(RATIO_MINUS_1, 25.0))
     assert (r.status, r.reason_codes) == (UNKNOWN, ("PROGRAM_NOT_GROUNDED",))
     assert r.details["ungrounded_constants"] == [1.0]
 
 
 def test_ungrounded_and_wrong_arithmetic_lists_both():
-    r = calc(cand(RATIO_MINUS_1, 30.0))
+    r = calc(cand({"op": "add", "args": [GROWTH, {"const": 7}]}, 30.0))
     assert r.status == FAIL and set(r.reason_codes) == {"PROGRAM_NOT_GROUNDED", "CALC_MISMATCH"}
 
 

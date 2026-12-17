@@ -331,8 +331,13 @@ def _calc(question, program, ctx=None):
     return calculation_check(CheckContext(spec, c, ctx))
 
 
-def test_constant_one_is_not_grounded_while_the_switch_is_off():
-    assert registry.GROWTH_RATIO_MINUS_ONE_ALLOWED is False
+def test_constant_one_is_allowed_by_default_under_v1_3():
+    assert registry.GROWTH_RATIO_MINUS_ONE_ALLOWED is True
+    assert codes(_calc(GROWTH_UP, RATIO_MINUS_ONE)) == (PASS, [])
+
+
+def test_constant_one_is_not_grounded_when_the_switch_is_off(monkeypatch):
+    monkeypatch.setattr(registry, "GROWTH_RATIO_MINUS_ONE_ALLOWED", False)  # the v1.1/v1.2 rule
     assert _calc(GROWTH_UP, RATIO_MINUS_ONE).reason_codes == ("PROGRAM_NOT_GROUNDED",)
     assert codes(fcheck(GROWTH_UP, RATIO_MINUS_ONE)) == (PASS, [])  # the formula itself is right
 
@@ -602,9 +607,9 @@ def test_numbers_too_large_for_a_float_never_crash(program, answer, values):
 
 def test_review_checklist_ratio_minus_one_accepts_once_allowed(monkeypatch):
     program = op("mul", op("sub", op("div", C, P), const(1)), const(100))
+    assert p1(GROWTH_UP, program, 25.0) == ("ACCEPT", [])  # FORMULA_POLICY v1.3 4.1
+    monkeypatch.setattr(registry, "GROWTH_RATIO_MINUS_ONE_ALLOWED", False)
     assert p1(GROWTH_UP, program, 25.0) == ("ABSTAIN", ["PROGRAM_NOT_GROUNDED"])
-    monkeypatch.setattr(registry, "GROWTH_RATIO_MINUS_ONE_ALLOWED", True)
-    assert p1(GROWTH_UP, program, 25.0) == ("ACCEPT", [])
 
 
 def test_review_checklist_missing_evidence_and_wrong_period_rejects():

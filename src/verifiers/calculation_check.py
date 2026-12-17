@@ -12,8 +12,8 @@ The comparison of the stated answer with the program result is exactly B2's
 3. A ``const`` other than 100 or a scale factor (1e3, 1e6, 1e9): PROGRAM_NOT_GROUNDED ->
    UNKNOWN (policy 4.1: operands must be refs, a number copied into the program is not
    grounded). The arithmetic is still checked, so a wrong result is also CALC_MISMATCH.
-   The one exception proposed on #56, ``v(m, t1) / v(m, t2) - 1`` for growth, lives in the
-   Formula Registry (``growth_constant_one_allowed``) and is off until the team agrees.
+   The one exception (FORMULA_POLICY v1.3 section 4.1), ``v(m, t1) / v(m, t2) - 1`` for
+   growth, lives in the Formula Registry (``growth_constant_one_allowed``).
 4. Executor error (INVALID_EXPR, DIV_BY_ZERO, NON_FINITE, UNIT_MISMATCH): CALC_ERROR -> FAIL,
    except a division by the spec's own base/whole when that cell is 0 in the table: the
    growth/share is undefined (policy 2.1), the Formula check says UNDEFINED_BASE_ZERO, and
