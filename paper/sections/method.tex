@@ -8,11 +8,7 @@
 \subsection{Task and verdicts}
 \label{sec:task}
 
-Each instance is a Vietnamese question $q$ over one logical table $T$: one company, one statement type and one scope over several fiscal years, with every cell addressed by \code{(item\_code, year)}.
-A generator LLM returns a candidate $c$ with four parts: a numeric answer with its unit and scale, the cells it cites as evidence, a calculation program (an expression tree over cell references) and a short explanation.
-
-A verifier receives only $(q, T, c)$; gold answers, formulas and labels are never visible to it.
-It returns \code{ACCEPT}, \code{REJECT} or \code{ABSTAIN} with reason codes.
+The input $(q, T, c)$ and the output are defined in Section~\ref{sec:problem}; the program in $c$ is an expression tree over cell references.
 We follow the three-way principle of FinVerify \citep{guan2026finverify}: \code{REJECT} when a violation is proven, \code{ABSTAIN} when an essential condition cannot be verified from $T$, and \code{ACCEPT} only when every applicable check passes.
 Codes combine by the precedence \code{REJECT} $>$ \code{ABSTAIN} $>$ \code{ACCEPT}, and every code found is reported.
 

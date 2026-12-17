@@ -22,6 +22,7 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
 |---|---|---|
 | `sections/abstract.tex`, `introduction.tex`, `problem.tex`, `conclusion.tex` | Linh | problem, RQs, contributions, conclusion; course items 8 and 9 are at the end of `conclusion.tex` |
 | `sections/method.tex` | Linh (3.1–3.6), Long (Implementation) | draft v0.1 done |
+| `sections/introduction.tex`, `problem.tex` | Linh | draft v0.1 done (18/12) |
 | `sections/related_work.tex`, `results.tex` | Trang | |
 | `sections/experimental_setup.tex` | Nhân (data), Long (models, config), Trang (metrics) | |
 | `sections/limitations.tex`, `appendix.tex` | everyone | |
@@ -34,8 +35,16 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
   - The three-way verdict, the idea of the checks and re-executing the candidate's program come from FinVerify.
   - Fixing the formula independently of the answer comes from VeriFin.
   - Do not call P1 a new framework.
-- **Not merged yet.** The text describes FORMULA_POLICY v1.3 (#64) and the Formula check of #62. If #64 changes, update §4.4–4.5.
+- **Not merged yet.** The text describes FORMULA_POLICY v1.3 (#64, merged) and the Formula check of #62 (in review). If the policy changes, update §4.4–4.5.
 - **TODO:**
   - Figure 1, the pipeline (from seminar slide 11), as `figures/p1_pipeline.pdf`.
   - Affiliation and e-mail.
-  - The dataset citation (Nhân).
+  - The dataset citation (Nhân, PR #69).
+
+## Notes on Introduction and Problem (18/12/2026)
+
+- **Sources.** PROJECT_CONTEXT §1, §2, §2.1, §3.1, §5, §6, §11 and FORMULA_POLICY v1.3 §1–3, §5, §7. Claims about VeriFin, FinGround and FinVerify follow PROJECT_CONTEXT §2.1; re-check them against the papers when Related Work is written (Trang).
+- **Example (Table 1).** Hypothetical values (PROJECT_CONTEXT §2). The four candidates were run through P1 (#62) and B2 on 18/12: A ACCEPT; B REJECT `WRONG_FORMULA_DENOMINATOR`; C REJECT `WRONG_OPERAND_ITEM`; D ABSTAIN `MISSING_EVIDENCE`. B2 accepts B and C, which the Introduction states.
+- **No results claimed.** RQ2 is stated as a hypothesis. Add one sentence with the main finding after E1 (TODO at the end of the Introduction).
+- **Open TODOs in the text:** generator models (Long, #14/#60); keep "spot checks against the published reports" only if the PDF spot check of #20/#70 is done.
+- **Length.** Introduction about 1 column, Problem about 0.9 column. With Method at 1.6 pages the main text will exceed 4 pages: cut when assembling (candidates: the contribution list, the Problem constraints paragraph, Method §4.5).

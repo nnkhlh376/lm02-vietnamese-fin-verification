@@ -1,7 +1,42 @@
 % Owner: Linh
-% Bài toán, động lực, bối cảnh, mục tiêu; cuối phần nêu rõ đóng góp (PROJECT_CONTEXT 2.1: đóng góp viết thận trọng, không tự nhận framework mới).
+% Draft v0.1 (18/12/2026). Sources: PROJECT_CONTEXT 1, 2, 2.1, 11; FORMULA_POLICY v1.3 section 1.
+% Claims about results are deliberately absent: add the main finding after E1 (TEST).
+% The example in paragraph 2 is the one of Table~\ref{tab:example}; B2's behaviour on it was
+% checked by running the code (18/12).
 
 \section{Introduction}
 \label{sec:intro}
 
-\textit{[Introduction: motivation, RQ1--RQ3, contributions.]}
+Large language models (LLMs) are now widely used to answer questions over tables \citep{zhou-etal-2026-table}.
+Financial statements are a natural target: analysts, investors and auditors ask for a figure, a change or a ratio, and expect a number back.
+In this setting a number is only useful if it can be traced to the right figures, that is, the right line item, fiscal year and reporting scope, combined by the right formula and stated in the right unit.
+
+An answer can look right and still fail this test.
+Asked how much net revenue grew in 2023 compared with 2022, a model may divide by the 2023 value instead of the 2022 value, or take the 2022 figure from gross revenue, which has the same value in a year without revenue deductions.
+In both cases the model's own calculation reproduces its answer, so a check that only recomputes that calculation accepts both, and in the second case the final number is even correct.
+Asking another LLM to judge the answer gives no trace of which cells and which formula the verdict rests on.
+
+Recent work on English financial documents addresses this with structured verification.
+VeriFin anchors values to XBRL facts and fixes the formula independently of the answer \citep{hall2026verifin}; FinGround cites evidence at the level of passages and table cells \citep{guo2026finground}; FinVerify checks numerical claims against evidence and constraints and returns accept, reject or abstain \citep{guan2026finverify}.
+Our setting differs: the questions are in Vietnamese, the structured data we use provide no XBRL facts to anchor values, and both the reports and the data have their own conventions, e.g.\ scale words such as \vi{tỷ đồng} ($10^9$~VND), separate versus consolidated statements, and costs stored as negative numbers in the data while the reports print them as positive.
+We study how such structured verification can be adapted to numerical table question answering over Vietnamese financial statements, and how it compares with simpler verifiers on errors that LLMs make naturally.
+
+We propose a verifier, P1, that maps each question to a structured specification and checks a candidate answer at the level of table cells.
+It checks the evidence, the period and scope, whether the formula fits the question, the calculation and the unit, and it abstains when the table cannot settle an essential condition.
+We compare P1 with accepting every answer (B0), an LLM judge (B1) and a calculation-only check (B2), all on the same frozen set of LLM answers.
+% TODO(Long): name the generator models once fixed (#14, #60).
+We ask three research questions:
+\textbf{RQ1}: how many natural errors does an LLM judge detect?
+\textbf{RQ2} (main): does P1 lower the false accept rate (FAR) relative to B1 and B2 at comparable answer coverage?
+\textbf{RQ3}: which errors do the evidence/period, formula and unit checks catch, and how many abstentions do they cause?
+RQ2 is a hypothesis to be tested, not a premise.
+
+Our contributions are:
+\begin{itemize}
+  \item a numerical table QA set in Vietnamese built from Vietnamese listed companies' financial statements, with gold answers generated independently of the verifiers and tables checked by accounting identities and spot checks against the published reports;
+  % TODO(Nhân): keep "spot checks" only if the PDF spot check of #20/#70 is done before submission.
+  \item an adaptation of structured verification to this setting: a rules-first Vietnamese Question Specification, a Formula Registry that compares programs by meaning and operand role, and cell-level evidence, period, scope and unit checks over a safe executor;
+  \item a controlled comparison of B0, B1, B2 and P1 on natural errors under one candidate cache, reporting FAR together with coverage, false rejections and abstentions, and an ablation of the check groups;
+  \item an analysis of the errors by type: operand, period, formula and unit.
+\end{itemize}
+% TODO(Linh, after E1): one sentence with the main finding, stated with its coverage and sample size.
