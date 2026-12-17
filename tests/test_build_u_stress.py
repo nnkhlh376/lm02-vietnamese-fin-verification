@@ -84,7 +84,7 @@ def golds(tables):
 
 
 def _value(table, code, year):
-    return next(int(round(r["value"])) for r in table["rows"] if r["item_code"] == code and r["year"] == year)
+    return next(round(r["value"]) for r in table["rows"] if r["item_code"] == code and r["year"] == year)
 
 
 def _any_subset_sum(values, target):
@@ -158,7 +158,7 @@ def test_cell_cases_remove_every_path(out, tables):
         removed = {(r["item_code"], r["year"]) for r in c["context_removed"]["rows_removed"]}
         assert len(tb["rows"]) - len(ctx["rows"]) == len(removed) == c["context_removed"]["n_cells_removed"]
         # Kiểm độc lập: không tổ hợp ±1 nào của ô còn hiện cùng năm cho lại giá trị ô đích.
-        same_year = [int(round(r["value"])) for r in ctx["rows"] if r["year"] == year]
+        same_year = [round(r["value"]) for r in ctx["rows"] if r["year"] == year]
         assert not _any_subset_sum(same_year, _value(tb, code, year)), c["case_id"]
         assert all(ch["result"] in ("PASS", "REVIEW") for ch in c["remaining_sources_checked"])
 
@@ -233,5 +233,5 @@ def test_wide_g2_tables(tables, golds):
     b = u.build(golds, [wide(t) for t in tables.values()], seed=21)
     assert a["u_stress"] == b["u_stress"]
     for x, y in zip(a["u_inputs"], b["u_inputs"]):  # cùng ô, thứ tự dòng có thể khác
-        key = lambda r: (r["item_code"], r["year"])  # noqa: E731
+        key = lambda r: (r["item_code"], r["year"])
         assert sorted(x["visible_context"]["rows"], key=key) == sorted(y["visible_context"]["rows"], key=key)

@@ -99,7 +99,7 @@ def table_vectors(table: dict) -> tuple[list[int], dict[str, tuple[int, ...]]]:
     years = list(table["years"])
     vals: dict[str, dict[int, int]] = {}
     for r in table["rows"]:
-        vals.setdefault(r["item_code"], {})[int(r["year"])] = int(round(float(r["value"])))
+        vals.setdefault(r["item_code"], {})[int(r["year"])] = round(float(r["value"]))
     vec = {c: tuple(v[y] for y in years) for c, v in vals.items() if all(y in v for y in years)}
     return years, vec
 
@@ -232,7 +232,7 @@ def break_paths(
 
 def final_check(target_value: int, ctx_rows: list[dict], year: int, terms: int = FINAL_CHECK_TERMS) -> dict:
     """Kiểm vét cạn độc lập trên context cuối (không dựa vào đẳng thức đã học)."""
-    same = sorted({(r["item_code"], int(round(r["value"]))) for r in ctx_rows if r["year"] == year and r["value"]})
+    same = sorted({(r["item_code"], round(r["value"])) for r in ctx_rows if r["year"] == year and r["value"]})
     vals = np.array([v for _, v in same], dtype=np.int64)
     hits: list[str] = []
     for k in range(1, terms + 1):
@@ -246,7 +246,7 @@ def final_check(target_value: int, ctx_rows: list[dict], year: int, terms: int =
         if len(hits) > 20:
             break
     other_year = sorted(f"{r['item_code']}[{r['year']}]" for r in ctx_rows
-                        if r["year"] != year and exact_eq(int(round(r["value"])), target_value))
+                        if r["year"] != year and exact_eq(round(r["value"]), target_value))
     near = sorted(f"{r['item_code']}[{r['year']}]" for r in ctx_rows
                   if target_value and abs(r["value"] - target_value) <= NEAR_REL_TOL * abs(target_value))
     return {"same_year_hits": hits, "other_year_equal": other_year, "near_value_cells": near}
