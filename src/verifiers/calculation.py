@@ -16,9 +16,11 @@ that is the job of P1.
 
 Units are tracked as a dimension plus a scale. The value ``v`` means ``v * scale`` in
 base units (VND, VND per share, or a plain fraction for ratios). A percent is a ratio
-with scale 0.01. Multiplying or dividing by 100, 1e3, 1e6 or 1e9 counts as a unit
-conversion. Any other constant is plain arithmetic, for example an average divided
-by 2.
+with scale 0.01. A constant is a unit conversion only where one makes sense
+(FORMULA_POLICY 4.2): x100 turns a fraction into percent and /100 turns it back; /1e3,
+/1e6, /1e9 express money in thousand, million, billion and x undoes it. Anything else
+is plain arithmetic: an average divided by 2, a second x100 on a percent, or x100 on
+money. So ``(c - b) / b * 100 * 100`` is 2500 percent, not 25.
 
 Run B2 over a candidate cache:
     python -m src.verifiers.calculation --candidates CANDS.jsonl \
@@ -266,8 +268,26 @@ def _validate(program: Any) -> None:
 # --------------------------------------------------------------------------- evaluation
 
 
+_RATIO_SCALES = (1.0, 0.01)  # fraction, percent
+_MONEY_SCALES = (1.0, 1e3, 1e6, 1e9)  # unit, thousand, million, billion
+
+
 def _is_scale_const(q: _Q) -> bool:
     return q.dim == _SCALAR and any(math.isclose(q.value, k) for k in SCALE_CONSTS)
+
+
+def _converted_scale(x: _Q, k: _Q, *, multiply: bool) -> float:
+    """Scale of ``x * k`` (or ``x / k``). It changes only when the operation is a unit
+    conversion that lands on a known scale; otherwise the constant is arithmetic and the
+    scale is kept. A cell of UNKNOWN unit keeps the old rule (any factor converts); the
+    Unit check abstains on it anyway."""
+    if not _is_scale_const(k):
+        return x.scale
+    new = x.scale / k.value if multiply else x.scale * k.value
+    if x.dim == _UNKNOWN:
+        return new
+    allowed = _RATIO_SCALES if x.dim == _RATIO else _MONEY_SCALES if x.dim in _DIMENSIONAL else ()
+    return new if any(math.isclose(new, s) for s in allowed) else x.scale
 
 
 def _finite(x: float) -> float:
@@ -300,8 +320,7 @@ def _mul(a: _Q, b: _Q) -> _Q:
         return _Q(value, _SCALAR)
     if _SCALAR in (a.dim, b.dim):
         k, x = (a, b) if a.dim == _SCALAR else (b, a)
-        scale = x.scale / k.value if _is_scale_const(k) else x.scale
-        return _Q(value, x.dim, scale)
+        return _Q(value, x.dim, _converted_scale(x, k, multiply=True))
     if _UNKNOWN in (a.dim, b.dim):
         return _Q(value, _UNKNOWN, a.scale * b.scale)
     if a.dim in _DIMENSIONAL and b.dim in _DIMENSIONAL:
@@ -317,8 +336,7 @@ def _div(a: _Q, b: _Q) -> _Q:
     if b.dim == _SCALAR:
         if a.dim == _SCALAR:
             return _Q(value, _SCALAR)
-        scale = a.scale * b.value if _is_scale_const(b) else a.scale
-        return _Q(value, a.dim, scale)
+        return _Q(value, a.dim, _converted_scale(a, b, multiply=False))
     if _UNKNOWN in (a.dim, b.dim):
         return _Q(value, _UNKNOWN, a.scale / b.scale)
     if a.dim == _SCALAR:

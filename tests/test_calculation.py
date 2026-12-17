@@ -415,3 +415,37 @@ def test_cli_runs_b2_over_a_cache(tmp_path, mock_candidates):
     assert main(["--candidates", str(cands), "--inputs", str(inputs), "--out", str(out)]) == 0
     verdicts = [json.loads(line)["verdict"] for line in out.read_text(encoding="utf-8").splitlines()]
     assert sorted(verdicts) == sorted(["ACCEPT", "ACCEPT", "ACCEPT", "REJECT", "REJECT", "ABSTAIN"])
+
+
+# ----------------------------------------------------------------- unit conversions (review of #18)
+
+
+def test_times_100_converts_a_fraction_to_percent_once():
+    once = execute(growth("NET_REVENUE", 2022, 2023, 2022), FIX_CELLS)
+    twice = execute(op("mul", growth("NET_REVENUE", 2022, 2023, 2022), const(100)), FIX_CELLS)
+    assert (once.unit, once.value, once.value_base) == ("percent", pytest.approx(25.0), pytest.approx(0.25))
+    assert (twice.unit, twice.value, twice.value_base) == ("percent", pytest.approx(2500.0), pytest.approx(25.0))
+    back = execute(op("div", growth("NET_REVENUE", 2022, 2023, 2022), const(100)), FIX_CELLS)
+    assert (back.unit, back.value_base) == ("ratio", pytest.approx(0.25))
+
+
+def test_times_100_on_money_is_arithmetic():
+    r = execute(op("mul", ref("NET_REVENUE", 2023), const(100)), FIX_CELLS)
+    assert r.unit == "VND" and r.value_base == pytest.approx(500 * B * 100)
+
+
+def test_money_scale_factors_convert_and_undo():
+    billion = execute(op("div", ref("NET_REVENUE", 2023), const(1e9)), FIX_CELLS)
+    assert (billion.value, billion.scale, billion.value_base) == (pytest.approx(500), 1e9, pytest.approx(500 * B))
+    back = execute(op("mul", op("div", ref("NET_REVENUE", 2023), const(1e9)), const(1e9)), FIX_CELLS)
+    assert (back.scale, back.value_base) == (1.0, pytest.approx(500 * B))
+    # x1e3 on VND would be a "milli-thousand" scale: arithmetic, not a conversion
+    up = execute(op("mul", ref("NET_REVENUE", 2023), const(1e3)), FIX_CELLS)
+    assert (up.scale, up.value_base) == (1.0, pytest.approx(500 * B * 1e3))
+
+
+def test_b2_rejects_a_double_times_100_program(mock_candidates):
+    cand = copy.deepcopy(mock_candidates["C_FIX_correct"])
+    cand["program"] = op("mul", cand["program"], const(100))
+    res = run_b2(cand, FIX_CTX)
+    assert (res["verdict"], res["reason_codes"]) == ("REJECT", ["CALC_MISMATCH"])
