@@ -1,6 +1,6 @@
 # FORMULA_POLICY: contract khoa học cho P1 (issue #1)
 
-Trạng thái: **v1.2, 12/12/2026** (v1.0 chốt 08/12; v1.1 09/12; thay đổi xem mục 10 và 11) · Owner: Linh · Căn cứ: kế hoạch v7 mục 1, 4, 5 và PROJECT_CONTEXT mục 4.3, 9.
+Trạng thái: **v1.3, 17/12/2026** (v1.0 chốt 08/12; v1.1 09/12; v1.2 12/12; thay đổi xem mục 10, 11 và 12) · Owner: Linh · Căn cứ: kế hoạch v7 mục 1, 4, 5 và PROJECT_CONTEXT mục 4.3, 9.
 
 Tài liệu này là contract chung để mọi người code cùng một cách hiểu:
 
@@ -10,7 +10,7 @@ Tài liệu này là contract chung để mọi người code cùng một cách 
 
 Thay đổi contract sau khi chốt phải tăng version (`v0.x` → `v1.0`) và báo nhóm. Không sửa contract sau khi đã nhìn kết quả TEST.
 
-Các quyết định chốt ngày 08/12 được ghi lại ở mục 9; thay đổi của v1.1 ở mục 10, của v1.2 ở mục 11.
+Các quyết định chốt ngày 08/12 được ghi lại ở mục 9; thay đổi của v1.1 ở mục 10, của v1.2 ở mục 11, của v1.3 ở mục 12.
 
 ---
 
@@ -45,6 +45,13 @@ Ký hiệu: `v(m, t)` là giá trị ô của chỉ tiêu `m`, kỳ `t`, trong *
    - Hai năm mà câu hỏi không nói rõ chiều → **`UNKNOWN`** (`SPEC_UNKNOWN` → ABSTAIN), theo quy tắc "không chắc thì không đoán" ở mục 3. Câu hỏi gold **luôn** phải nói rõ chiều. *(v1.1, chờ Nhân xác nhận)*
 2. **Dấu của `difference`.** Kết quả có dấu, `compare − base`. Câu hỏi "giảm bao nhiêu" có thể được trả lời bằng độ lớn dương; khi đó so `|answer|` với `|compare − base|` và kiểm hướng (giảm thì `compare < base`). Sai hướng là `WRONG_FORMULA_ORDER`.
    - Áp dụng tương tự cho `growth` ("giảm bao nhiêu %"): đáp án dương được chấp nhận nếu tăng trưởng thực tế < 0 và `|answer|` khớp `|growth|`; sai hướng là `WRONG_FORMULA_ORDER`. *(v1.1)*
+   - **Hướng và dấu của đáp án trong P1** *(v1.3)*. Nguyên tắc chung: chỉ chấp nhận đáp án **không thể đọc thành một hướng sai** so với dữ liệu. Kết quả được xét theo chiều `compare − base`; nếu chương trình viết `base − compare` thì đổi dấu trước khi xét.
+     - Câu hỏi "giảm" (`direction = decrease`): dữ liệu phải thực sự giảm (`compare < base`). Khi đó chấp nhận cả đáp án có dấu (âm) lẫn độ lớn (dương). Nếu dữ liệu tăng thì mọi đáp án, âm hay dương, đều khẳng định một mức giảm không có thật: `WRONG_FORMULA_ORDER`.
+     - Câu hỏi "tăng" hoặc không nói chiều: đáp án phải cùng dấu với kết quả. Ví dụ dữ liệu giảm 20% thì đáp án −20% được chấp nhận (chỉ có một cách đọc là "giảm 20%"), còn +20% là sai: `CALC_MISMATCH`.
+     - Đáp án 0 hoặc kết quả 0 không xét dấu.
+     - Sai dấu dùng `CALC_MISMATCH`, không có code riêng: sai dấu là một dạng kết quả lệch đáp án. Lý do ghi trong `details`.
+     - `lookup` và `share_margin` (vd lợi nhuận âm, biên âm): đáp án phải cùng dấu với giá trị trong bảng, sai dấu là `CALC_MISMATCH`.
+     - B2 vẫn so độ lớn (mục 4.3), không áp dụng quy tắc này.
 3. **`growth`:**
    - `v(base) = 0`: không xác định, ra `UNDEFINED_BASE_ZERO` → ABSTAIN. Nhân không sinh câu hỏi dạng này.
    - `v(base) < 0`: **ngoài phạm vi** (ý nghĩa % mơ hồ). Nhân không sinh câu hỏi; P1 ra `OUT_OF_SCOPE_OPERATION` → ABSTAIN.
@@ -133,6 +140,12 @@ Candidate khai báo chương trình dạng cây JSON. Long chốt tên trường
 - **Whitelist `op`:** `add`, `sub`, `mul`, `div`, `neg`. Không có op nào khác, không `eval`, không chạy chuỗi code. Nếu candidate chỉ có biểu thức dạng chuỗi, parser chuyển sang cây bằng `ast` với whitelist (`BinOp` gồm `+ - * /`, `UnaryOp -`, số, tên ô đã khai báo); mọi node khác bị từ chối.
 - Độ sâu cây tối đa 10, tối đa 20 lá; kiểm **trước** khi chạy.
 - **Toán hạng phải là `ref`** *(v1.1)*. `const` chỉ được là `100` hoặc hệ số scale (`1e3`, `1e6`, `1e9`). Chương trình thiếu `ref` cho một toán hạng mà spec yêu cầu (vd chép số cứng vào `const`) thì P1 không ACCEPT: `PROGRAM_NOT_GROUNDED` → ABSTAIN. B2 vẫn chạy bình thường (đúng bản chất calculation-only).
+- **Ngoại lệ duy nhất: hằng số `1` trong `growth`** *(v1.3)*. `(v(m, t1) / v(m, t2) − 1) × 100` tương đương `(v(m, t1) − v(m, t2)) / v(m, t2) × 100` và rất phổ biến trong output của LLM. Hằng số `1` được coi là có căn cứ khi **đồng thời**:
+  - câu hỏi là `growth`;
+  - **toàn bộ** chương trình, sau khi bỏ các phép nhân/chia với `100` hoặc hệ số scale, có dạng `v(m, t1) / v(m, t2) − 1`: cùng một chỉ tiêu, hai năm khác nhau;
+  - công thức `growth` của Formula Registry nhận ra chương trình.
+
+  Số `1` ở bất kỳ chỗ nào khác (vd `1 − b/c`, `× 1`, hai số `1`, hoặc trong câu `difference`, `share_margin`, `lookup`) vẫn là `PROGRAM_NOT_GROUNDED`. Năm và mẫu số đúng hay sai do Formula check xét như mọi chương trình khác.
 - JSON đầu vào chứa `NaN`/`Infinity` bị từ chối khi parse (`INVALID_EXPR`); executor vẫn kiểm `NON_FINITE` cho giá trị trung gian.
 
 ### 4.2. Output và lỗi
@@ -150,6 +163,13 @@ Candidate khai báo chương trình dạng cây JSON. Long chốt tên trường
 | `UNIT_MISMATCH` | Cộng/trừ hai đại lượng khác đơn vị (vd VND với %) hoặc khác scale chưa chuẩn hóa. |
 
 Đơn vị: `add`/`sub` yêu cầu cùng đơn vị. `div` cho hai đại lượng cùng đơn vị ra tỷ lệ không đơn vị. `mul` với `const 100` biến tỷ lệ thành `percent`.
+
+**Quy tắc đổi đơn vị** *(v1.3)*. Executor theo dõi đơn vị của mỗi giá trị gồm loại (tiền, tỷ lệ, EPS) và scale; giá trị ở đơn vị chuẩn là `value × scale`.
+- **Trong chương trình**, nhân hoặc chia cho `100`, `1e3`, `1e6`, `1e9` là **đổi đơn vị**, không làm đổi đại lượng. Vì vậy `(c − b) / b × 100`, `100 × (c − b) / b` và `(c × 100 − b × 100) / b` đều là 25%; `v / 1e9` là cùng số tiền tính bằng tỷ.
+- **Kết quả cuối** phải ở một đơn vị người đọc dùng: tỷ lệ là phân số (scale 1) hoặc phần trăm (0,01); tiền là đồng, nghìn, triệu hoặc tỷ. Hệ số còn thừa là **phép tính thật**: giá trị được đọc ở đơn vị hợp lệ gần nhất (theo log10). Ví dụ `(c − b) / b × 100 × 100` là 2500%, không phải 25%; một ô tiền nhân 100 là 100 lần số tiền đó.
+- Hằng số khác (vd chia 2 để lấy trung bình) luôn là phép tính thật.
+- Kết quả hữu hạn ở đơn vị của nó nhưng tràn số khi đổi về đơn vị chuẩn, hoặc khi đổi tỷ lệ sang điểm phần trăm, là `NON_FINITE` / `CALC_ERROR`.
+- Formula check so chương trình với công thức chuẩn: chương trình bằng công thức nhân 10^n với n ≠ 0 thì báo `WRONG_UNIT_SCALE` nếu hệ số đến từ hằng số scale, còn lại là `WRONG_FORMULA_OPERATION` (vd cộng cùng một ô 10 lần).
 
 ### 4.3. B2 (calculation-only)
 
@@ -205,12 +225,12 @@ Căn cứ: FinGround dùng ±0,5% để xử lý làm tròn khi tính lại côn
 | `WRONG_FORMULA_OPERATION` | Formula | REJECT |
 | `WRONG_FORMULA_DENOMINATOR` | Formula | REJECT |
 | `WRONG_FORMULA_ORDER` | Formula | REJECT |
-| `CALC_MISMATCH` | Calculation | REJECT |
+| `CALC_MISMATCH` | Calculation | REJECT: kết quả lệch đáp án quá dung sai, kể cả sai dấu (mục 2.1). *(v1.3)* |
 | `CALC_ERROR` | Calculation | REJECT |
-| `NO_ANSWER` | Calculation | REJECT: candidate không có đáp án số parse được. Không có đáp án thì không thể đúng. Gold (GOLD_POLICY #51) dùng cùng tên và cùng hệ quả. *(v1.2)* |
+| `NO_ANSWER` | Calculation | REJECT: candidate không có đáp án số parse được. Không có đáp án thì không thể đúng. Gold (GOLD_POLICY #51) dùng cùng tên và cùng hệ quả. *(v1.2)* Đáp án không hữu hạn hoặc quá lớn để biểu diễn (vd 10^400) cũng là `NO_ANSWER`. Nếu candidate **không có cả chương trình lẫn đáp án**: B2 ra ABSTAIN (`NO_PROGRAM`), còn P1 và gold ra REJECT (`NO_PROGRAM` + `NO_ANSWER`). *(v1.3)* |
 | `WRONG_UNIT_SCALE` | Unit | REJECT |
 | `WRONG_UNIT_TYPE` | Unit | REJECT |
-| `MISSING_EVIDENCE` | Evidence | ABSTAIN: ô spec yêu cầu **không có** trong bảng nhìn thấy (kể cả khi candidate có dẫn), hoặc candidate không khai báo ô nào. |
+| `MISSING_EVIDENCE` | Evidence | ABSTAIN: ô spec yêu cầu **không có** trong bảng nhìn thấy (kể cả khi candidate có dẫn), có dòng nhưng `value` rỗng (`null`) *(v1.3)*, hoặc candidate không khai báo ô nào. Không che các lỗi REJECT độc lập (mục 7). |
 | `PROGRAM_NOT_GROUNDED` | Calculation | ABSTAIN: toán hạng spec yêu cầu không được lấy qua `ref` (mục 4.1). *(v1.1)* |
 | `METADATA_UNKNOWN` | Period/Unit | ABSTAIN |
 | `SPEC_UNKNOWN` | Question Spec | ABSTAIN |
@@ -223,6 +243,7 @@ Căn cứ: FinGround dùng ±0,5% để xử lý làm tròn khi tính lại côn
 ## 7. Quy tắc verdict
 
 1. Có ít nhất một code dẫn tới **REJECT** → **REJECT**. Liệt kê mọi code tìm được, kể cả code ABSTAIN.
+   - **Thiếu bằng chứng không che lỗi độc lập** *(v1.3, phương án (b) trên #56)*. Khi bảng thiếu ô spec yêu cầu (`MISSING_EVIDENCE`), các check vẫn chạy tiếp và vẫn báo những lỗi candidate tự gây ra mà không phụ thuộc ô bị thiếu: sai chỉ tiêu (`WRONG_OPERAND_ITEM`), thay năm yêu cầu bằng một năm có trong bảng (`WRONG_PERIOD`), sai công thức, `NO_ANSWER`. Có lỗi như vậy thì REJECT. Căn cứ: PROJECT_CONTEXT mục 6 ("ABSTAIN chỉ khi … không có lỗi xác định để REJECT") và mục 9 case 7. Riêng việc dẫn một ô bảng không có **không** tính là `EVIDENCE_NOT_FOUND` khi còn thiếu ô bắt buộc: đó là thiếu dữ liệu nguồn, không phải lỗi của candidate. Tập U chỉ ABSTAIN khi candidate không có lỗi độc lập nào, cùng hướng với GOLD_POLICY (tập U). Khác biệt còn lại: gold thấy bảng gốc nên phân biệt được ô bị loại khỏi context với ô không có cả trong bảng gốc (`EVIDENCE_NOT_FOUND`); P1 chỉ thấy bảng nhìn thấy nên không báo trường hợp sau.
 2. Không có code REJECT nhưng có code dẫn tới **ABSTAIN** → **ABSTAIN**.
 3. Mọi check áp dụng đều `PASS` → **ACCEPT**.
 
@@ -247,7 +268,7 @@ Spec: `operation = growth`, `base` = (Doanh thu thuần, 2024), `compare` = (Doa
 
 Ở dòng sai năm, bảng có thêm năm 2023 = 380. Fixture `tests/fixtures/candidates_mock.jsonl` (#50) dùng cùng số liệu nhưng ghi năm 2021–2023; đó là số giả định, không ảnh hưởng. Ở dòng sai scale, B2 ra REJECT vì giá trị tính được (25) lệch đáp án ghi ra (0,25).
 
-Ở dòng thiếu bằng chứng, B2 và P1 cho kết quả khác nhau; đây là hành vi đúng của từng phương pháp, không phải lỗi.
+Ở dòng thiếu bằng chứng, B2 và P1 cho kết quả khác nhau; đây là hành vi đúng của từng phương pháp, không phải lỗi. Nếu candidate ở dòng này còn dùng năm 2023 thay cho 2024 (năm 2023 có trong bảng), P1 ra **REJECT** với `WRONG_PERIOD` + `MISSING_EVIDENCE` (mục 7). *(v1.3)*
 
 ---
 
@@ -302,3 +323,17 @@ Chưa có kết quả TEST nào, nên không vi phạm quy tắc khóa.
 |------|-----|----------|
 | N1 | 4.3, 6 | Thêm `NO_ANSWER` (REJECT): có chương trình nhưng không có đáp án số. Thống nhất với B2 (#54) và GOLD_POLICY (#51). |
 | N2 | 4.3 | Ghi rõ hạn chế của B2: so độ lớn nên không bắt sai chiều tăng/giảm; ghi `signs_agree`. P1 bắt bằng `WRONG_FORMULA_ORDER`. |
+
+---
+
+## 12. Thay đổi v1.3 (17/12/2026)
+
+Chốt các điểm mở trong review #62 (Formula check, #18) và #56. Chưa có kết quả TEST hay kết quả chạy trên candidate thật (#14), nên không vi phạm quy tắc khóa.
+
+| Điểm | Mục | Thay đổi |
+|------|-----|----------|
+| P1 | 2.1, 6 | Hướng và dấu của đáp án trong P1: câu "giảm" cần dữ liệu giảm thật; câu "tăng"/không nói chiều cần đáp án cùng dấu kết quả. Sai dấu dùng `CALC_MISMATCH`, không thêm code mới. |
+| P2 | 4.1 | Cho phép hằng số `1` trong đúng dạng `growth` "tỷ số − 1" mà Formula Registry nhận ra. Gold (GOLD_POLICY bước 5) cần cập nhật cùng quy tắc. |
+| P3 | 6, 7, 8 | Phương án (b): thiếu bằng chứng không che lỗi REJECT độc lập. Ô có dòng nhưng `value` rỗng tính là `MISSING_EVIDENCE`. |
+| P4 | 4.2 | Ghi rõ quy tắc đổi đơn vị của executor: hằng số scale trong chương trình là đổi đơn vị, kết quả cuối phải ở đơn vị người đọc dùng, hệ số thừa là phép tính thật. |
+| P5 | 6 | `NO_ANSWER`: thêm đáp án không hữu hạn/quá lớn; không có cả chương trình lẫn đáp án thì P1 và gold REJECT, B2 ABSTAIN (góp ý của Trang trên #56). |
