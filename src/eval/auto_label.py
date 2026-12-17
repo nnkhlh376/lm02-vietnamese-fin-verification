@@ -219,10 +219,9 @@ class _Labeler:
             a.flags.add("EVIDENCE_INCOMPLETE")
 
     def _relation_ok(self, ratio: float) -> bool:
-        s = self.c.scale_factor
-        targets = {1.0, 1.0 / s}
-        if self.use_abs:
-            targets |= {-1.0, -1.0 / s}
+        # Quantities (FORMULA_POLICY v1.3 4.2): a program computing in billions or without
+        # "x 100" is already the same quantity as the gold formula, ratio 1.
+        targets = (1.0, -1.0) if self.use_abs else (1.0,)
         return any(prog.close(ratio, t) for t in targets)
 
     # step 5
@@ -275,8 +274,8 @@ class _Labeler:
         a = self.a
         directional = self.g.operation in DIRECTIONAL_OPS
         if ratio is not None:
-            # ratio 1 and 1/scale (and -1, -1/scale for "decrease") were accepted already
-            if prog.close(ratio, -1.0) or prog.close(ratio, -1.0 / self.c.scale_factor):
+            # ratio 1 (and -1 for "decrease") was accepted already
+            if prog.close(ratio, -1.0):
                 a.errors.add("WRONG_FORMULA_ORDER" if directional else "WRONG_FORMULA_OPERATION")
                 return
             if prog.scale_exponent(ratio) is not None:
@@ -311,19 +310,28 @@ class _Labeler:
             a.notes.append("step6: program uses cells removed from context, not checked")
             return
         try:
-            pv = prog.evaluate(self.program, self.g.visible)
+            q = prog.quantity(self.program, self.g.visible)
         except prog.ProgramError as exc:
+            if exc.code == "UNIT_MISMATCH" and "PROGRAM_NOT_GROUNDED" in a.flags:
+                # a number typed into the program has no unit: the flag already covers it
+                a.notes.append("step6: UNIT_MISMATCH of a not grounded program")
+                return
             a.errors.add("CALC_ERROR")
             a.notes.append(f"step6: {exc.code}")
             return
-        written = self.c.parsed_answer
-        prec_written = self.precision.scaled(1.0 / self.c.scale_factor) if self.precision else None
-        # The program may compute in the standard unit or in the scale the answer was written in.
-        res_std = compare_value(self.answer_value, pv, self.unit, self.precision, self.use_abs)
-        res_written = compare_value(written, pv, self.unit, prec_written, self.use_abs)
-        if "MATCH" in (res_std, res_written):
+        if q.dim != prog.SCALAR and (q.unit == "percent") != (self.unit == "percent"):
+            # e.g. a VND program for a percent answer: no scale can reconcile them (as B2).
+            # If the claimed unit is already WRONG_UNIT_TYPE (step 2), that is the one error.
+            a.notes.append(f"step6: program gives {q.unit}, answer is {self.unit}")
+            if "WRONG_UNIT_TYPE" not in a.errors:
+                a.errors.add("CALC_MISMATCH")
             return
-        if "SCALE" in (res_std, res_written):
+        # FORMULA_POLICY v1.3 4.2: the program value as a quantity, in the standard unit
+        # (percentage points or VND), whatever scale the program computed in.
+        res = compare_value(self.answer_value, q.std_value, self.unit, self.precision, self.use_abs)
+        if res == "MATCH":
+            return
+        if res == "SCALE":
             self.scale_hit = True
             a.notes.append("step6: program value off by 10^k")
             return

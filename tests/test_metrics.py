@@ -21,6 +21,7 @@ from src.eval.io import (
     load_candidates,
     load_gold_index,
     load_question_meta,
+    normalize_verifier_output,
     read_jsonl,
 )
 
@@ -66,6 +67,19 @@ def test_u_metrics_confusion_and_macro_f1():
     # ABSTAIN: tp1 fp1 fn1 -> 0.5; REJECT: tp1 fp0 fn1 -> 2/3; ACCEPT (predicted only): tp0 fp1 -> 0
     assert m["per_class"]["ACCEPT"]["f1"] == 0.0
     assert m["macro_f1"] == pytest.approx((0.5 + 2 / 3 + 0.0) / 3)
+
+
+def test_reads_b2_and_p1_output_records():
+    """Field names as the verifiers write them today: B2 (src/verifiers/calculation.py,
+    "method") and P1 (proposed_verifier.py, "verifier_version", ablation in the name)."""
+    b2 = {"method": "B2", "candidate_id": "C1", "question_id": "Q1", "verdict": "REJECT",
+          "reason_codes": ["CALC_MISMATCH"], "details": {}}
+    p1 = {"question_id": "Q1", "candidate_id": "C1", "verdict": "ABSTAIN", "reason_codes": [],
+          "verifier_version": "P1_v0.1-E3-A", "ablation": "E3-A"}
+    assert normalize_verifier_output(b2).verifier_id == "B2"
+    assert normalize_verifier_output(p1).verifier_id == "P1_v0.1-E3-A"
+    with pytest.raises(ValueError, match="no verifier_id"):
+        normalize_verifier_output({"candidate_id": "C1", "question_id": "Q1", "verdict": "ACCEPT"})
 
 
 def test_cache_key_mismatch_and_review_required_are_excluded():

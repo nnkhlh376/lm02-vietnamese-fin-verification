@@ -266,8 +266,56 @@ def test_growth_as_ratio_minus_one_is_grounded():
     """PR #56 decision (b): (compare / base - 1) x 100 is grounded and equals the gold formula."""
     lab = run(cand(program=op("mul", ratio_minus_one(REV, 2024, 2025), const(100))))
     assert (lab["gold_verdict"], lab["review_flags"]) == ("ACCEPT", [])
-    # without x 100 but answer written as 25%: scale error, as for (c - b) / b
-    assert errors(cand(program=ratio_minus_one(REV, 2024, 2025))) == ["WRONG_UNIT_SCALE"]
+    # without x 100 and answer 25%: the same quantity (FORMULA_POLICY v1.3 4.2), no error
+    lab = run(cand(program=ratio_minus_one(REV, 2024, 2025)))
+    assert (lab["gold_verdict"], lab["error_types"]) == ("ACCEPT", [])
+
+
+# ------------------------------------------------------------ FORMULA_POLICY v1.3 section 4.2
+
+
+def test_growth_without_times_100_answer_25_is_accept():
+    """x 100 inside a program is a unit conversion: (c - b) / b is 25 %, as P1 and B2 read it."""
+    no_100 = op("div", op("sub", ref(REV, 2025), ref(REV, 2024)), ref(REV, 2024))
+    lab = run(cand(raw_output="(500 - 400) / 400 = 25%", program=no_100))
+    assert (lab["gold_verdict"], lab["error_types"]) == ("ACCEPT", [])
+    hundred_first = op("div", op("mul", const(100), op("sub", ref(REV, 2025), ref(REV, 2024))), ref(REV, 2024))
+    assert errors(cand(program=hundred_first)) == []
+
+
+def test_extra_times_100_is_arithmetic():
+    """(c - b) / b * 100 * 100 is 2500 %, not 25 % (nearest reader scale)."""
+    twice = op("mul", growth(REV, 2024, 2025), const(100))
+    assert errors(cand(program=twice)) == ["WRONG_UNIT_SCALE"]
+
+
+def test_money_program_in_millions_answer_in_billions():
+    c = cand(raw_output="1.000 tỷ đồng", parsed_answer=1000.0, claimed_unit="VND", claimed_scale="billion",
+             evidence_refs=((TA, 2025),), program=op("div", ref(TA, 2025), const(1e6)))
+    assert run(c, lookup_gold())["gold_verdict"] == "ACCEPT"
+
+
+def test_money_cell_times_100_is_arithmetic():
+    c = cand(raw_output="100.000 tỷ đồng", parsed_answer=100000.0, claimed_unit="VND", claimed_scale="billion",
+             evidence_refs=((TA, 2025),), program=op("mul", ref(TA, 2025), const(100)))
+    assert errors(c, lookup_gold()) == ["WRONG_UNIT_SCALE"]
+
+
+def test_money_program_for_percent_answer_is_calc_mismatch():
+    """A VND program cannot give a percent answer, whatever the number (B2 unit conflict)."""
+    c = cand(raw_output="100 tỷ, tức 999%", parsed_answer=999.0, program=op("sub", ref(REV, 2025), ref(REV, 2024)))
+    assert {"WRONG_FORMULA_OPERATION", "CALC_MISMATCH"} <= set(errors(c))
+
+
+def test_quantity_units():
+    vals = {(REV, 2024): 400.0, (REV, 2025): 500.0}
+    g = prog.quantity(growth(REV, 2024, 2025), vals)
+    assert (g.unit, g.std_value) == ("percent", pytest.approx(25.0))
+    m = prog.quantity(op("div", ref(REV, 2025), const(1e9)), vals)
+    assert (m.unit, m.scale, m.std_value) == ("VND", 1e9, pytest.approx(500.0))
+    with pytest.raises(prog.ProgramError) as exc:
+        prog.quantity(op("sub", ref(REV, 2025), const(1)), vals)
+    assert exc.value.code == "UNIT_MISMATCH"
 
 
 def test_ratio_minus_one_only_for_growth():
@@ -453,7 +501,7 @@ def test_pilot_gold_perfect_candidates():
         if g.eval_set == "U":
             assert set(g.gold_cells) & g.removed, g.question_id
         else:
-            assert prog.evaluate(g.gold_formula, g.visible) == pytest.approx(g.gold_answer, rel=1e-9)
+            assert prog.quantity(g.gold_formula, g.visible).std_value == pytest.approx(g.gold_answer, rel=1e-9)
 
 
 # ------------------------------------------------------------ isolation

@@ -326,6 +326,17 @@ class VerifierOutput:
     verdict: str
 
 
+def verifier_id_of(rec: dict) -> str:
+    """Name a verifier's rows are grouped by. ``verifier_id`` if present; else
+    ``verifier_version`` (P1 writes "P1_v0.1", or "P1_v0.1-E3-A" for an ablation, so
+    ablations stay apart); else ``method`` (B2 writes "B2")."""
+    for key in ("verifier_id", "verifier_version", "method"):
+        value = rec.get(key)
+        if isinstance(value, str) and value:
+            return value
+    raise ValueError(f"{rec.get('candidate_id')}: no verifier_id, verifier_version or method")
+
+
 def normalize_verifier_output(rec: dict) -> VerifierOutput:
     version = rec.get("schema_version")
     if version not in VERIFIER_OUTPUT_VERSIONS:
@@ -333,7 +344,7 @@ def normalize_verifier_output(rec: dict) -> VerifierOutput:
     if rec["verdict"] not in ("ACCEPT", "REJECT", "ABSTAIN"):
         raise ValueError(f"{rec.get('candidate_id')}: bad verdict {rec['verdict']!r}")
     return VerifierOutput(
-        verifier_id=rec["verifier_id"],
+        verifier_id=verifier_id_of(rec),
         candidate_id=rec["candidate_id"],
         question_id=rec["question_id"],
         candidate_cache_key=rec.get("candidate_cache_key"),

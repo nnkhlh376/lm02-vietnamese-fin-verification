@@ -6,6 +6,15 @@ and {"const": n}; ops: add, sub, mul, div (2 args), neg (1 arg); depth <= 10, <=
 
 Formula comparison substitutes random values into the cells and compares the ratio
 program / gold_formula across trials (GOLD_POLICY section 3, step 5).
+
+Units (FORMULA_POLICY v1.3 section 4.2). ``quantity`` tracks a dimension and a scale, the
+value meaning ``value * scale`` in base units (VND, VND per share, or a fraction for a
+ratio; a percent is a ratio at scale 0.01). Inside a program, x or / by 100, 1e3, 1e6, 1e9
+is a unit conversion: (c - b) / b and (c - b) / b * 100 are the same 25 %, v / 1e6 is the
+same money in millions. The result must end on a scale a reader uses (ratio: 1 or 0.01;
+money: 1, 1e3, 1e6, 1e9); a factor left over is arithmetic, read at the nearest such scale
+in log10, so (c - b) / b * 100 * 100 is 2500 % and a money cell * 100 is 100 times it.
+Same rule as the executor of #6, written again here so gold does not share its code.
 """
 
 from __future__ import annotations
@@ -13,6 +22,7 @@ from __future__ import annotations
 import math
 import random
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 Cell = tuple[str, int]
 
@@ -23,6 +33,13 @@ GROUNDED_CONSTS = (100.0, 1e3, 1e6, 1e9)
 SCALE_EXPONENTS = (2, -2, 3, -3, 6, -6, 9, -9)
 TRIALS = 8
 _REL = 1e-6
+
+MONEY = "VND"
+PER_SHARE = "VND_per_share"
+RATIO = "ratio"
+SCALAR = "scalar"
+_DIMENSIONAL = (MONEY, PER_SHARE)
+_READER_SCALES = {RATIO: (1.0, 0.01), MONEY: (1.0, 1e3, 1e6, 1e9), PER_SHARE: (1.0, 1e3, 1e6, 1e9)}
 
 
 class ProgramError(Exception):
@@ -149,32 +166,127 @@ def is_grounded(node, operation: str | None = None) -> bool:
     return operation == "growth" and _is_ratio_minus_one(_strip_scale(node))
 
 
-def evaluate(node, values: Mapping[Cell, float]) -> float:
-    """Evaluate a valid tree. Raises ProgramError REF_NOT_FOUND, DIV_BY_ZERO or NON_FINITE."""
-    if "const" in node:
-        return float(node["const"])
-    if "ref" in node:
-        cell = (node["ref"]["item_code"], int(node["ref"]["year"]))
-        if cell not in values:
-            raise ProgramError("REF_NOT_FOUND", f"{cell}")
-        return float(values[cell])
-    args = [evaluate(a, values) for a in node["args"]]
-    op = node["op"]
-    if op == "neg":
-        out = -args[0]
-    elif op == "add":
-        out = args[0] + args[1]
-    elif op == "sub":
-        out = args[0] - args[1]
-    elif op == "mul":
-        out = args[0] * args[1]
-    else:
-        if args[1] == 0:
-            raise ProgramError("DIV_BY_ZERO")
-        out = args[0] / args[1]
-    if not math.isfinite(out):
+@dataclass(frozen=True)
+class Quantity:
+    value: float
+    dim: str
+    scale: float = 1.0
+
+    @property
+    def base(self) -> float:
+        return self.value * self.scale
+
+    @property
+    def unit(self) -> str:
+        """Unit of std_value: percent for a ratio, else the dimension."""
+        return "percent" if self.dim == RATIO else self.dim
+
+    @property
+    def std_value(self) -> float:
+        """In the unit gold answers use: percentage points for a ratio, else base units."""
+        return self.base * 100 if self.dim == RATIO else self.base
+
+
+def _is_conversion(q: Quantity) -> bool:
+    return q.dim == SCALAR and any(math.isclose(q.value, k) for k in GROUNDED_CONSTS)
+
+
+def _finite(x: float) -> float:
+    if not math.isfinite(x):
         raise ProgramError("NON_FINITE")
-    return out
+    return x
+
+
+def _q_addsub(op: str, a: Quantity, b: Quantity) -> Quantity:
+    value = a.value + b.value if op == "add" else a.value - b.value
+    if a.dim == SCALAR and b.dim == SCALAR:
+        return Quantity(value, SCALAR)
+    if SCALAR in (a.dim, b.dim):  # a bare number only combines with a ratio (v/b - 1)
+        other = b if a.dim == SCALAR else a
+        if other.dim != RATIO:
+            raise ProgramError("UNIT_MISMATCH", f"{op} a bare number and {other.dim}")
+        return Quantity(value, RATIO, other.scale)
+    if a.dim != b.dim:
+        raise ProgramError("UNIT_MISMATCH", f"{op} {a.dim} and {b.dim}")
+    if not math.isclose(a.scale, b.scale):
+        raise ProgramError("UNIT_MISMATCH", f"{op} at different scales")
+    return Quantity(value, a.dim, a.scale)
+
+
+def _q_mul(a: Quantity, b: Quantity) -> Quantity:
+    value = a.value * b.value
+    if a.dim == SCALAR and b.dim == SCALAR:
+        return Quantity(value, SCALAR)
+    if SCALAR in (a.dim, b.dim):
+        k, x = (a, b) if a.dim == SCALAR else (b, a)
+        return Quantity(value, x.dim, x.scale / k.value if _is_conversion(k) else x.scale)
+    if a.dim in _DIMENSIONAL and b.dim in _DIMENSIONAL:
+        raise ProgramError("UNIT_MISMATCH", f"multiply {a.dim} by {b.dim}")
+    dim = a.dim if a.dim in _DIMENSIONAL else b.dim
+    return Quantity(value, dim, a.scale * b.scale)
+
+
+def _q_div(a: Quantity, b: Quantity) -> Quantity:
+    if b.value == 0:
+        raise ProgramError("DIV_BY_ZERO")
+    value = a.value / b.value
+    if b.dim == SCALAR:
+        if a.dim == SCALAR:
+            return Quantity(value, SCALAR)
+        return Quantity(value, a.dim, a.scale * b.value if _is_conversion(b) else a.scale)
+    if a.dim == SCALAR:
+        if b.dim != RATIO:
+            raise ProgramError("UNIT_MISMATCH", f"divide a bare number by {b.dim}")
+        return Quantity(value, RATIO, 1.0 / b.scale)
+    if a.dim == b.dim:
+        return Quantity(value, RATIO, a.scale / b.scale)
+    if b.dim == RATIO:
+        return Quantity(value, a.dim, a.scale / b.scale)
+    raise ProgramError("UNIT_MISMATCH", f"divide {a.dim} by {b.dim}")
+
+
+def _reader_scale(q: Quantity) -> Quantity:
+    allowed = _READER_SCALES.get(q.dim)
+    if not allowed or any(math.isclose(q.scale, s) for s in allowed):
+        return q
+    scale = min(allowed, key=lambda s: abs(math.log10(q.scale) - math.log10(s)))
+    return Quantity(q.value, q.dim, scale)
+
+
+def quantity(node, values: Mapping[Cell, float], units: Mapping[Cell, str] | None = None) -> Quantity:
+    """Evaluate a valid tree with units (module docstring). Cells are VND unless ``units``
+    says VND_per_share or percent. Raises ProgramError REF_NOT_FOUND, DIV_BY_ZERO,
+    NON_FINITE or UNIT_MISMATCH."""
+    units = units or {}
+
+    def walk(n) -> Quantity:
+        if "const" in n:
+            return Quantity(float(n["const"]), SCALAR)
+        if "ref" in n:
+            cell = (n["ref"]["item_code"], int(n["ref"]["year"]))
+            if cell not in values:
+                raise ProgramError("REF_NOT_FOUND", f"{cell}")
+            v = _finite(float(values[cell]))
+            unit = units.get(cell, MONEY)
+            if unit == "percent":
+                return Quantity(v, RATIO, 0.01)
+            return Quantity(v, PER_SHARE if unit == PER_SHARE else MONEY)
+        args = [walk(a) for a in n["args"]]
+        op = n["op"]
+        if op == "neg":
+            q = Quantity(-args[0].value, args[0].dim, args[0].scale)
+        elif op in ("add", "sub"):
+            q = _q_addsub(op, *args)
+        elif op == "mul":
+            q = _q_mul(*args)
+        else:
+            q = _q_div(*args)
+        _finite(q.value)
+        return q
+
+    q = _reader_scale(walk(node))
+    _finite(q.std_value)
+    return q
 
 
 def substitute(node, mapping: Mapping[Cell, Cell]):
@@ -189,16 +301,20 @@ def substitute(node, mapping: Mapping[Cell, Cell]):
 
 
 def constant_ratio(p, f, seed: int = 0, trials: int = TRIALS) -> float | None:
-    """p / f if it is the same constant for every random substitution, else None."""
+    """p / f, as quantities (unit conversions inside a program do not count), if it is the
+    same constant for every random substitution, else None."""
     cells = sorted(set(refs(p)) | set(refs(f)))
     rng = random.Random(seed)
     ratios = []
     for _ in range(trials):
         vals = {c: rng.uniform(10.0, 1000.0) for c in cells}
         try:
-            pv, fv = evaluate(p, vals), evaluate(f, vals)
+            pq, fq = quantity(p, vals), quantity(f, vals)
         except ProgramError:
             return None
+        if pq.unit != fq.unit and SCALAR not in (pq.dim, fq.dim):
+            return None
+        pv, fv = pq.std_value, fq.std_value
         if fv == 0:
             continue
         ratios.append(pv / fv)
