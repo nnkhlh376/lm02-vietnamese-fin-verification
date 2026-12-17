@@ -1,0 +1,41 @@
+# Paper: ACL Short Paper (LM02 / H8)
+
+Final report in the course format: **ACL Short Paper, English, at most 4 pages of main content**; references, Limitations and Appendix do not count. Submitted as PDF. Do not change font, font size, margins or spacing (course requirement, section III).
+
+`acl.sty` and `acl_natbib.bst` are copied **unchanged** from https://github.com/acl-org/acl-style-files (commit `d5adc82`, 2026-06-29). Do not edit them.
+
+## Build
+
+```powershell
+cd paper
+latexmk -pdf main.tex     # main.pdf
+latexmk -c                # remove build files
+```
+
+On Overleaf: zip the `paper/` folder and upload it as a new project. Use the pdfLaTeX compiler.
+
+Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted wording) and `\viname{...}` (author names). Everything else stays T1, as in the template. Writing Vietnamese characters outside these macros gives broken accents.
+
+## Who writes what (plan v7)
+
+| File | Owner | Content |
+|---|---|---|
+| `sections/abstract.tex`, `introduction.tex`, `problem.tex`, `conclusion.tex` | Linh | problem, RQs, contributions, conclusion; course items 8 and 9 are at the end of `conclusion.tex` |
+| `sections/method.tex` | Linh (3.1–3.6), Long (Implementation) | draft v0.1 done |
+| `sections/related_work.tex`, `results.tex` | Trang | |
+| `sections/experimental_setup.tex` | Nhân (data), Long (models, config), Trang (metrics) | |
+| `sections/limitations.tex`, `appendix.tex` | everyone | |
+| `references.bib` | everyone | prefer the official ACL Anthology BibTeX |
+
+## Notes on the Method draft (17/12/2026)
+
+- **Length.** The draft is about 1.6 pages; the target is about 0.9. When the paper is assembled, move the full reason-code list and the tolerance rule to the Appendix and shorten §4.5.
+- **Attribution** (PROJECT_CONTEXT §0 item 12, §2.1):
+  - The three-way verdict, the idea of the checks and re-executing the candidate's program come from FinVerify.
+  - Fixing the formula independently of the answer comes from VeriFin.
+  - Do not call P1 a new framework.
+- **Not merged yet.** The text describes FORMULA_POLICY v1.3 (#64) and the Formula check of #62. If #64 changes, update §4.4–4.5.
+- **TODO:**
+  - Figure 1, the pipeline (from seminar slide 11), as `figures/p1_pipeline.pdf`.
+  - Affiliation and e-mail.
+  - The dataset citation (Nhân).

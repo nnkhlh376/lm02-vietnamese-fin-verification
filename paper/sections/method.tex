@@ -1,0 +1,128 @@
+% Owner: Linh (method idea, 3.1-3.6); Long (3.7 Implementation).
+% Source of truth: docs/FORMULA_POLICY.md v1.3 and src/verifiers/.
+% Draft v0.1 (17/12/2026): longer than the final budget (~0.9 page); cut when the paper is assembled.
+
+\section{Method}
+\label{sec:method}
+
+\subsection{Task and verdicts}
+\label{sec:task}
+
+Each instance is a Vietnamese question $q$ over one logical table $T$: one company, one statement type and one scope over several fiscal years, with every cell addressed by \code{(item\_code, year)}.
+A generator LLM returns a candidate $c$ with four parts: a numeric answer with its unit and scale, the cells it cites as evidence, a calculation program (an expression tree over cell references) and a short explanation.
+
+A verifier receives only $(q, T, c)$; gold answers, formulas and labels are never visible to it.
+It returns \code{ACCEPT}, \code{REJECT} or \code{ABSTAIN} with reason codes.
+We follow the three-way principle of FinVerify \citep{guan2026finverify}: \code{REJECT} when a violation is proven, \code{ABSTAIN} when an essential condition cannot be verified from $T$, and \code{ACCEPT} only when every applicable check passes.
+Codes combine by the precedence \code{REJECT} $>$ \code{ABSTAIN} $>$ \code{ACCEPT}, and every code found is reported.
+
+We distinguish three levels of verification:
+(1)~the \emph{calculation} is right, i.e.\ the program yields the stated number;
+(2)~the \emph{evidence} is right, i.e.\ the operands are real cells of the requested item, period, scope and unit;
+(3)~the \emph{formula fits the question}, i.e.\ the operation and the role of each operand match what the question asks.
+The calculation-only baseline B2 checks level~1 only; the proposed verifier P1 checks all three.
+
+\subsection{Overview of P1}
+
+P1 first maps the question to a \emph{Question Specification}, then runs five deterministic checks against it: Evidence, Period/Scope, Formula, Calculation and Unit/Scale (Figure~\ref{fig:p1}).
+Every check reads only $(q, T, c)$.
+
+\begin{figure}[t]
+  \centering
+  % TODO(Linh): replace with the pipeline figure (seminar slide 11), e.g.
+  % \includegraphics[width=\columnwidth]{figures/p1_pipeline.pdf}
+  \fbox{\parbox{0.92\columnwidth}{\centering\small
+    question + table metadata $\rightarrow$ Question Specification $\rightarrow$
+    \{Evidence, Period/Scope, Formula (Formula Registry), Calculation (safe executor), Unit\}
+    $\rightarrow$ verdict aggregation $\rightarrow$ \code{ACCEPT} / \code{REJECT} / \code{ABSTAIN} + reason codes}}
+  \caption{The proposed verifier P1. Placeholder for the final figure.}
+  \label{fig:p1}
+\end{figure}
+
+\subsection{Question Specification}
+
+A rules-first parser turns the Vietnamese question and the table's metadata (ticker, statement, scope, years and item names, never cell values) into a structured specification.
+The specification holds the operation, one of four in scope: lookup, difference, growth or share/margin.
+It also lists the required operands, each with a role (\code{value}, \code{base}/\code{compare} or \code{part}/\code{whole}) and an \code{(item, year)} pair, together with the requested scope, direction, output unit and scale.
+
+Operations come from Vietnamese keywords: \vi{tăng/giảm} with ``\%'' is growth and without it difference, while \vi{chiếm}, \vi{tỷ trọng} and \vi{biên lợi nhuận} indicate share/margin.
+Items are matched to table labels through a small alias lexicon that is extended on DEV only.
+Periods follow fixed conventions: both \vi{B so với A} and \vi{từ A đến B} give base~$=A$ and compare~$=B$.
+When an essential field is ambiguous, for example two years with no stated direction, the parser outputs \code{UNKNOWN} rather than guessing (\code{SPEC\_UNKNOWN}).
+Questions outside the four operations, such as ratios with competing definitions (ROE), CAGR or averages, give \code{OUT\_OF\_SCOPE\_OPERATION}; both lead to \code{ABSTAIN}.
+
+\subsection{Formula Registry and formula matching}
+\label{sec:registry}
+
+The registry defines each operation by its roles and formula (Table~\ref{tab:registry}).
+Share/margin is restricted to a fixed list of (part, whole) pairs.
+
+\begin{table}[t]
+  \centering\small
+  \begin{tabular}{lll}
+    \toprule
+    Operation & Roles & Formula \\
+    \midrule
+    lookup & value & $v$ \\
+    difference & compare, base & $v_c - v_b$ \\
+    growth & compare, base & $(v_c - v_b)/v_b$ \\
+    share/margin & part, whole & $v_p / v_w$ \\
+    \bottomrule
+  \end{tabular}
+  \caption{Formula Registry of P1.}
+  \label{tab:registry}
+\end{table}
+
+Programs are compared with the registry formula by meaning rather than by text.
+The candidate's program is executed on $N = 4$ fixed pseudo-random assignments of values to its cells.
+It matches a formula if, for some assignment of its cells to the formula's roles, the ratio of program to formula is the same constant $k$ on every draw, with $k = \pm 10^{n}$.
+Equivalent forms such as $(c-b)/b \times 100$, $100 \times (c-b)/b$ and $c/b \times 100 - 100$ are therefore one formula.
+The role assignment and $k$ then separate three errors.
+If the roles differ from the specification, the error is \code{WRONG\_FORMULA\_DENOMINATOR}, e.g.\ growth divided by the compare year.
+If $k < 0$, it is \code{WRONG\_FORMULA\_ORDER} (base minus compare), unless the question asks for a decrease.
+If $|k| \neq 1$, it is a scale slip (\code{WRONG\_UNIT\_SCALE}), or \code{WRONG\_FORMULA\_OPERATION} when no scale constant explains it.
+A program that matches no formula is also \code{WRONG\_FORMULA\_OPERATION}.
+As in VeriFin \citep{hall2026verifin}, the formula is fixed independently of the candidate's answer; the registry only decides which formula the question requires and whether the program computes it.
+
+\subsection{Evidence, period, calculation and unit checks}
+
+\paragraph{Evidence.}
+The cells the program uses must exist in $T$ and belong to the required items; a matching number alone never counts as support (\code{WRONG\_OPERAND\_ITEM}, \code{EVIDENCE\_NOT\_FOUND}).
+If a required cell is absent from $T$ or has no value, the check reports \code{MISSING\_EVIDENCE} (\code{ABSTAIN}).
+Independent errors that remain provable are still reported, and such candidates are rejected.
+
+\paragraph{Period and scope.}
+A required item taken from a year the question does not ask for is \code{WRONG\_PERIOD}.
+A known mismatch between table metadata and the question is \code{REJECT}; unknown metadata is \code{ABSTAIN} (\code{METADATA\_UNKNOWN}) and is never assumed correct.
+
+\paragraph{Calculation.}
+A safe executor evaluates the program over the visible cells only.
+It allows only $+$, $-$, $\times$, $\div$ and negation, at most depth~10 and 20 leaves, and it rejects division by zero, non-finite values and unit-incompatible operations.
+It tracks a dimension (money, per-share, ratio) and a scale: multiplying a ratio by 100 converts it to percent once, while a leftover factor is arithmetic, so a double $\times 100$ is caught.
+Constants must be 100 or a scale factor ($10^3$, $10^6$, $10^9$); the only exception is the ``ratio $-\,1$'' form of growth.
+Any other number copied into the program is not grounded (\code{PROGRAM\_NOT\_GROUNDED}, \code{ABSTAIN}).
+The stated answer must match the result within $\pm\max(0.1, \min(h, 0.5))$ points for percentages, where $h$ is half a unit of the last digit written, and within $\pm 0.5\%$ relative for money.
+P1 also checks the sign of the answer against the direction asked; a ``decrease'' question requires a real decline in the data.
+
+\paragraph{Unit and scale.}
+The claimed unit type and scale must match the specification (e.g.\ \vi{tỷ đồng} is $10^9$~VND).
+An answer off by an exact scale factor is \code{WRONG\_UNIT\_SCALE}, not a calculation error, so that one error yields one code.
+
+A required base or whole equal to zero makes growth or share undefined (\code{UNDEFINED\_BASE\_ZERO}, \code{ABSTAIN}), and a candidate without a numeric answer is rejected (\code{NO\_ANSWER}).
+
+\subsection{Baselines and ablations}
+
+All verifiers read the same frozen candidate cache and the same input $(q, T, c)$.
+\textbf{B0} accepts every candidate.
+\textbf{B1} is an LLM-as-a-Judge prompted in Vietnamese; it receives the same visible table as P1, which addresses the lack of evidence given to the judge in FinVerify.
+\textbf{B2} runs the same executor and tolerance as P1 and accepts whenever the candidate's own program reproduces its answer, so a growth rate divided by the wrong year is accepted; it also compares magnitudes only and cannot detect a wrong direction.
+The ablations, run on DEV with the same cache and metrics, each remove one group of checks.
+E3-A removes Evidence and Period/Scope together, so only their combined effect is measured.
+E3-B removes Formula, and E3-C removes Unit.
+
+\subsection{Implementation}
+\label{sec:implementation}
+
+% TODO(Long): generator models and configuration, candidate cache and parser, B0/B1 setup,
+% how P1 is run over the cache. 3-4 sentences; details go to Experimental Setup.
+\textit{[Long: implementation paragraph.]}
