@@ -243,6 +243,8 @@ class P1Verifier:
         return {
             "question_id": question_id,
             "candidate_id": candidate.get("candidate_id"),
+            # candidate/1.0 (#60) carries cache_key; copied so the evaluator can check the cache.
+            "candidate_cache_key": candidate.get("cache_key"),
             "verdict": agg["verdict"],
             "reason_codes": agg["reason_codes"],
             "flags": agg["flags"],
