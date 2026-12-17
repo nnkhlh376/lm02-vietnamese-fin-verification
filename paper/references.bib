@@ -59,11 +59,17 @@
     url = "https://arxiv.org/abs/2604.23588"
 }
 
-% TODO(Nhân): check the dataset card for the preferred citation and year.
+% Source A. Title, author and version from the dataset's companion package
+% vnfinancialdata (PyPI, README section 25 "Citation"; checked 17/12/2026).
+% The package README asks to report dataset revision v1.0.0 and package version 0.1.2.
+% Year = first PyPI release of the package (08/2026). The Hugging Face card itself
+% could not be opened from our sandbox; re-check it if it gives a preferred citation.
+% Key kept as thanhnp2025vnfs because sections/experimental_setup.tex already cites it.
 @misc{thanhnp2025vnfs,
-    title = "Vietnam Listed Companies Financial Statements",
-    author = "{thanhnp-uel}",
-    howpublished = "Hugging Face dataset",
-    year = "n.d.",
+    title = "{V}ietnamese Listed Companies Financial Data",
+    author = "Ngo, Phu Thanh",
+    howpublished = "Hugging Face dataset \texttt{thanhnp-uel/vietnam-listed-companies-financial-statements}, revision v1.0.0",
+    note = "Loaded with the \texttt{vnfinancialdata} Python package, version 0.1.2, schema 1.0",
+    year = "2026",
     url = "https://huggingface.co/datasets/thanhnp-uel/vietnam-listed-companies-financial-statements"
 }
