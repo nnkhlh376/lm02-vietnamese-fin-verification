@@ -202,15 +202,25 @@ def _answer_sign_code(ctx: CheckContext, program_value: float, answer: float, de
     """Rule 7. Returns the reason code for a wrong answer sign, or None."""
     operation, direction = ctx.spec.get("operation"), ctx.spec.get("direction")
     formula = ctx.results.get("formula")
-    k = formula.details.get("k") if formula is not None else None
-    if operation in ("growth", "difference") and not isinstance(k, (int, float)):
-        return None  # orientation unknown (no formula match, or ablation E3-B)
-    flip = operation in ("growth", "difference") and k < 0
+    oriented = operation in ("growth", "difference")
+    if oriented and formula is None:
+        # Ablation E3-B (no Formula check): the program's orientation is unknown, so the
+        # answer is held to the program as written (B2's signs_agree). A "decrease" answered
+        # by its size cannot be told from a wrong sign without the formula: not checked.
+        if direction == "decrease":
+            details["sign"] = "not checked: decrease question without the Formula check (E3-B)"
+            return None
+        oriented, k = False, 1
+    else:
+        k = formula.details.get("k") if formula is not None else None
+    if oriented and not isinstance(k, (int, float)):
+        return None  # orientation unknown: no formula match (the Formula check reports it)
+    flip = oriented and k < 0
     result = -program_value if flip else program_value
     if answer == 0 or result == 0:
         return None
     details["oriented_result"] = result
-    if operation in ("growth", "difference") and direction == "decrease":
+    if oriented and direction == "decrease":
         if result > 0:
             details["sign"] = "a decrease is asked and answered but the data show an increase"
             return "WRONG_FORMULA_ORDER"
