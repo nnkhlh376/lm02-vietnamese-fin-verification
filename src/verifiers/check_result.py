@@ -37,6 +37,7 @@ __all__ = [
     "REASON_EFFECT",
     "REJECT",
     "UNKNOWN",
+    "CheckContext",
     "CheckResult",
     "ensure_no_gold",
 ]
@@ -117,6 +118,17 @@ class CheckResult:
             "flags": list(self.flags),
             "details": dict(self.details),
         }
+
+
+@dataclass(frozen=True)
+class CheckContext:
+    """What a check receives from the P1 verifier: the spec, the candidate, the visible
+    table, and the results of the checks that ran before it."""
+
+    spec: Mapping[str, Any]
+    candidate: Mapping[str, Any]
+    visible_context: Mapping[str, Any]
+    results: Mapping[str, CheckResult] = field(default_factory=dict)
 
 
 def ensure_no_gold(obj: Any, name: str) -> None:
