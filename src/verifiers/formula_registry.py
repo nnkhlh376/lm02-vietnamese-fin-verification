@@ -40,7 +40,7 @@ from dataclasses import dataclass
 from itertools import permutations
 from typing import Any
 
-from src.verifiers.calculation import SCALE_CONSTS, execute
+from src.verifiers.calculation import SCALE_CONSTS, _finite_number, execute
 from src.verifiers.calculation import Cell as ExecCell
 from src.verifiers.cells import Cell, program_refs, unique
 
@@ -180,7 +180,7 @@ def _is_scale_const(node: Any) -> bool:
     return (
         isinstance(node, Mapping)
         and set(node) == {"const"}
-        and type(node["const"]) in (int, float)
+        and _finite_number(node["const"])  # 10**400 would make isclose raise OverflowError
         and any(math.isclose(node["const"], k) for k in SCALE_CONSTS)
     )
 
@@ -219,5 +219,19 @@ def is_ratio_minus_one(program: Any) -> bool:
 
 
 def growth_constant_one_allowed(spec: Mapping[str, Any], program: Any) -> bool:
-    """Whether the Calculation check may treat one constant 1 as grounded (#56 proposal)."""
-    return GROWTH_RATIO_MINUS_ONE_ALLOWED and spec.get("operation") == "growth" and is_ratio_minus_one(program)
+    """Whether the Calculation check may treat one constant 1 as grounded (#56 proposal).
+
+    Only when all of these hold: the switch is on; the question is a growth question; the
+    whole program (up to scale factors) is ``v(m, t1) / v(m, t2) - 1``, so the 1 is the one of
+    "ratio - 1" and nowhere else; and the registry's growth formula recognizes the program
+    (``matches`` finds an assignment). A 1 anywhere else, a 1 in a difference / share /
+    lookup program, or a shape the registry does not match stays PROGRAM_NOT_GROUNDED.
+    Which years and which scale the program uses is the Formula check's business, not this
+    one's: ``v(m, base) / v(m, compare) - 1`` is still a growth structure, and Formula
+    reports its denominator."""
+    if not (GROWTH_RATIO_MINUS_ONE_ALLOWED and spec.get("operation") == "growth" and is_ratio_minus_one(program)):
+        return False
+    try:
+        return bool(matches(evaluate(program), REGISTRY["growth"]))
+    except NotAssessable:
+        return False

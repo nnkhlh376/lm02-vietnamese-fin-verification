@@ -5,7 +5,7 @@ Contract: docs/FORMULA_POLICY.md v1.1 sections 4.1, 4.2, 5, 6, 8; proposed_verif
 The comparison of the stated answer with the program result is exactly B2's
 (``calculation.run_b2``), so P1 and B2 share one tolerance rule (policy 5). What P1 adds:
 
-1. ``program`` null: NO_PROGRAM -> UNKNOWN.
+1. ``program`` null: NO_PROGRAM -> UNKNOWN (plus NO_ANSWER, rule 5, when there is no answer either).
 2. A program ``ref`` to a cell that is not in the visible table: NOT_APPLICABLE. The Evidence
    check reports it (MISSING_EVIDENCE or EVIDENCE_NOT_FOUND). B2 would say CALC_ERROR, but
    for P1 that would turn every missing-evidence question into REJECT (policy 8, last row).
@@ -18,9 +18,12 @@ The comparison of the stated answer with the program result is exactly B2's
    except a division by the spec's own base/whole when that cell is 0 in the table: the
    growth/share is undefined (policy 2.1), the Formula check says UNDEFINED_BASE_ZERO, and
    this check is NOT_APPLICABLE.
-5. No parsed answer: NOT_APPLICABLE, so the verdict cannot be ACCEPT. B2 uses NO_ANSWER, a
-   code proposed for FORMULA_POLICY v1.2 (#56) and not in v1.1; P1 will use it once v1.2 is
-   merged.
+5. No parsed answer, or one that is not a finite number (``None``, inf, nan, an integer too
+   large for a float such as 10**400): NO_ANSWER -> FAIL (FORMULA_POLICY v1.2, #56; the same
+   code and effect as B2 and GOLD_POLICY). A candidate without an answer cannot be correct,
+   whatever else is missing, so NO_ANSWER is reported even with no program (NO_PROGRAM +
+   NO_ANSWER: REJECT, as noted on #56), with program refs absent from the table, or with a
+   denominator of 0.
 6. B2 CALC_MISMATCH: if the answer is off by a pure scale factor (10^3k for money, 100 for
    percent) or claims another unit type than the program gives, the arithmetic itself is
    right and the Unit check reports WRONG_UNIT_SCALE / WRONG_UNIT_TYPE: PASS here, with a
@@ -33,13 +36,16 @@ The comparison of the stated answer with the program result is exactly B2's
    Formula already reports unless the question asks for a decrease). Lookup / share_margin
    are not oriented: a negated program is Formula's WRONG_FORMULA_OPERATION, and the answer
    is compared with the program as written, so one error gives one code. Then:
-   - "decrease" question (growth / difference): a positive answer is the size of the
-     decrease and needs a result < 0; positive answer and result > 0 claims a decrease
-     the data does not show: WRONG_FORMULA_ORDER (policy 2.1 item 2). A negative answer
-     is the signed result (or, for a result > 0, a negative decrease) and is accepted;
+   - "decrease" question (growth / difference): the data must show a decline, result < 0
+     (policy 2.1 item 2: "giảm thì compare < base"). The answer may then be the signed
+     result (negative) or the size of the decrease (positive). A result > 0 means the data
+     rose: any answer claims a decrease that did not happen, WRONG_FORMULA_ORDER;
    - any other question: the answer has the sign of the result, else CALC_MISMATCH.
    Growth / difference are checked only when the Formula check gave ``k`` (it is absent
    in ablation E3-B); lookup / share_margin always. A zero answer or result has no sign.
+
+A result that is finite as a fraction but overflows in percentage points (x100) is CALC_ERROR,
+as in B2.
 
 When the executor succeeds, ``details["program_value"]`` is the program's result in base
 units: VND, VND per share, or percentage points for a ratio. The executor tracks units, so
@@ -53,7 +59,14 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-from src.verifiers.calculation import SCALE_CONSTS, cells_from_context, execute, run_b2
+from src.verifiers.calculation import (
+    SCALE_CONSTS,
+    _as_float,
+    _finite_number,
+    cells_from_context,
+    execute,
+    run_b2,
+)
 from src.verifiers.cells import program_refs
 from src.verifiers.check_result import (
     FAIL,
@@ -85,9 +98,13 @@ def program_constants(program: Any) -> list[float]:
         node = stack.pop()
         if isinstance(node, Mapping):
             if "const" in node:
-                out.append(float(node["const"]))
+                out.append(_as_float(node["const"]))  # 10**400 -> inf, never OverflowError
             stack.extend(node.get("args", []))
     return out
+
+
+def _isclose_any(x: float, targets: tuple[float, ...]) -> bool:
+    return math.isfinite(x) and any(math.isclose(x, a) for a in targets)
 
 
 def _close(a: float, b: float) -> bool:
@@ -97,22 +114,26 @@ def _close(a: float, b: float) -> bool:
 def calculation_check(ctx: CheckContext) -> CheckResult:
     candidate, visible_context = ctx.candidate, ctx.visible_context
     program = candidate.get("program")
+    # Rule 5. Decided before anything else: whatever else is wrong or missing, a candidate
+    # without a usable answer is REJECT (NO_ANSWER), never ABSTAIN.
+    no_answer = ["NO_ANSWER"] if not _finite_number(candidate.get("parsed_answer")) else []
     if program is None:
-        return CheckResult(CHECK_NAME, UNKNOWN, ["NO_PROGRAM"])
+        return CheckResult(CHECK_NAME, FAIL if no_answer else UNKNOWN, ["NO_PROGRAM", *no_answer])
 
     cells = cells_from_context(visible_context)
     missing = [list(c) for c in program_refs(program) if c not in cells or cells[c].value is None]
     if missing:
-        return CheckResult(CHECK_NAME, NOT_APPLICABLE, details={"why": "program refs cells absent from the table (Evidence check)", "refs": missing})
+        details = {"why": "program refs cells absent from the table or without a value (Evidence check)", "refs": missing}
+        return CheckResult(CHECK_NAME, FAIL if no_answer else NOT_APPLICABLE, no_answer, details=details)
 
     codes: list[str] = []
     details: dict[str, Any] = {}
-    ungrounded = [k for k in program_constants(program) if not any(math.isclose(k, a) for a in _ALLOWED_CONSTS)]
+    ungrounded = [k for k in program_constants(program) if not _isclose_any(k, _ALLOWED_CONSTS)]
     if ungrounded and growth_constant_one_allowed(ctx.spec, program):
         ungrounded.remove(1.0)  # the registered growth form, exactly one constant 1
     if ungrounded:
         codes.append("PROGRAM_NOT_GROUNDED")
-        details["ungrounded_constants"] = ungrounded
+        details["ungrounded_constants"] = [k if math.isfinite(k) else "too large for a float" for k in ungrounded]
 
     result = execute(program, cells)
     details["executor"] = result.to_dict()
@@ -120,25 +141,26 @@ def calculation_check(ctx: CheckContext) -> CheckResult:
         # The question's own base/whole is 0: growth or share is undefined (policy 2.1), the
         # Formula check reports UNDEFINED_BASE_ZERO (ABSTAIN). Not a calculation error.
         details["why"] = "the required denominator is 0 in the table (Formula: UNDEFINED_BASE_ZERO)"
-        return CheckResult(CHECK_NAME, NOT_APPLICABLE, details=details)
+        return CheckResult(CHECK_NAME, FAIL if no_answer else NOT_APPLICABLE, no_answer, details=details)
     if not result.ok:
         if codes and result.error_code == "UNIT_MISMATCH":
             # A number copied into the program has no unit, so the executor cannot combine it
             # with VND: the error is the missing grounding itself, not a second error.
-            return CheckResult(CHECK_NAME, UNKNOWN, codes, details=details)
-        return CheckResult(CHECK_NAME, FAIL, ["CALC_ERROR", *codes], details=details)
+            return _result([*no_answer, *codes], details)
+        return CheckResult(CHECK_NAME, FAIL, ["CALC_ERROR", *no_answer, *codes], details=details)
 
     percent_like = result.unit in ("percent", "ratio")
     program_value = result.value_base * 100 if percent_like else result.value_base
+    if not math.isfinite(program_value):
+        # Finite as a fraction, infinite in percentage points (x100): as in B2, CALC_ERROR.
+        details["non_finite"] = "program value is infinite in percentage points"
+        return CheckResult(CHECK_NAME, FAIL, ["CALC_ERROR", *no_answer, *codes], details=details)
     details["program_value"] = program_value
     details["program_value_unit"] = "percent_points" if percent_like else result.unit
 
-    answer = candidate.get("parsed_answer")
-    if answer is None or not math.isfinite(answer):
-        details["why"] = "no parsed answer (NO_ANSWER, FORMULA_POLICY v1.2 pending)"
-        if codes:
-            return CheckResult(CHECK_NAME, UNKNOWN, codes, details=details)
-        return CheckResult(CHECK_NAME, NOT_APPLICABLE, details=details)
+    if no_answer:
+        details["why"] = "no parsed finite answer (FORMULA_POLICY v1.2, #56)"
+        return CheckResult(CHECK_NAME, FAIL, [*no_answer, *codes], details=details)
 
     b2 = run_b2(candidate, visible_context)
     details["b2"] = {k: b2["details"].get(k) for k in ("computed", "answer", "compared_in", "tolerance", "signs_agree", "unit_conflict")}
@@ -159,7 +181,11 @@ def calculation_check(ctx: CheckContext) -> CheckResult:
         if sign_code:
             codes.append(sign_code)
 
-    if any(c in ("CALC_MISMATCH", "WRONG_FORMULA_ORDER") for c in codes):
+    return _result(codes, details)
+
+
+def _result(codes: list[str], details: dict[str, Any]) -> CheckResult:
+    if any(c in ("CALC_MISMATCH", "WRONG_FORMULA_ORDER", "NO_ANSWER") for c in codes):
         return CheckResult(CHECK_NAME, FAIL, codes, details=details)
     if codes:
         return CheckResult(CHECK_NAME, UNKNOWN, codes, details=details)
@@ -179,10 +205,10 @@ def _answer_sign_code(ctx: CheckContext, program_value: float, answer: float, de
         return None
     details["oriented_result"] = result
     if operation in ("growth", "difference") and direction == "decrease":
-        if answer > 0 and result > 0:
-            details["sign"] = "a decrease is claimed but the result is an increase"
+        if result > 0:
+            details["sign"] = "a decrease is asked and answered but the data show an increase"
             return "WRONG_FORMULA_ORDER"
-        return None
+        return None  # a real decline: signed (negative) or magnitude (positive) answer
     if (answer > 0) != (result > 0):
         details["sign"] = "the answer and the result have opposite signs"
         return "CALC_MISMATCH"

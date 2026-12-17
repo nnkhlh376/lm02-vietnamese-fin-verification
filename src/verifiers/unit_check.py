@@ -44,6 +44,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from src.verifiers.calculation import _finite_number
 from src.verifiers.cells import (
     check_inputs,
     required_cells,
@@ -158,7 +159,7 @@ def check_unit(
     answer = candidate.get("parsed_answer")
     if program_value is None or answer is None:
         details["scale_by_value"] = "not checked: no program value or no parsed answer"
-    elif not (math.isfinite(answer) and math.isfinite(program_value)) or program_value == 0:
+    elif not (_finite_number(answer) and math.isfinite(program_value)) or program_value == 0:
         details["scale_by_value"] = "not checked: non-finite or zero program value"
     else:
         stated = answer * SCALE_FACTOR[claimed_scale]

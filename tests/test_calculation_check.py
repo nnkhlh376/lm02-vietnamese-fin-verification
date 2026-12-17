@@ -138,8 +138,33 @@ def test_wrong_arithmetic_rejects():
 
 
 def test_no_parsed_answer_never_passes():
+    # FORMULA_POLICY v1.2 (#56): NO_ANSWER is REJECT. Under v1.1 this was NOT_APPLICABLE.
     r = calc(cand(GROWTH, None))
-    assert r.status == NOT_APPLICABLE and r.details["program_value"] == pytest.approx(25.0)
+    assert (r.status, r.reason_codes) == (FAIL, ("NO_ANSWER",)) and r.details["program_value"] == pytest.approx(25.0)
+
+
+@pytest.mark.parametrize("answer", [float("inf"), float("nan"), 10**400, -(10**400)], ids=["inf", "nan", "huge_int", "huge_negative_int"])
+def test_an_answer_that_is_not_a_finite_float_is_no_answer(answer):
+    assert calc(cand(GROWTH, answer)).reason_codes == ("NO_ANSWER",)
+
+
+def test_no_program_and_no_answer_rejects():
+    r = calc(cand(None, None))
+    assert (r.status, r.reason_codes) == (FAIL, ("NO_PROGRAM", "NO_ANSWER"))
+
+
+def test_overflow_in_percentage_points_is_calc_error():
+    ctx = table()
+    ctx["rows"] = [dict(r, value={2023: 380 * B, 2024: 1.0, 2025: 1e307}[r["year"]]) for r in ctx["rows"]]
+    r = calc(cand(GROWTH_NO_100, 25.0), ctx)
+    assert (r.status, r.reason_codes) == (FAIL, ("CALC_ERROR",)) and "program_value" not in r.details
+
+
+def test_a_constant_too_large_for_a_float_is_ungrounded_not_a_crash():
+    assert program_constants({"op": "add", "args": [ref(REV, 2025), {"const": 10**400}]}) == [float("inf")]
+    r = calc(cand({"op": "add", "args": [ref(REV, 2025), {"const": 10**400}]}, 25.0))
+    assert r.status == FAIL and set(r.reason_codes) == {"CALC_ERROR", "PROGRAM_NOT_GROUNDED"}
+    assert r.details["ungrounded_constants"] == ["too large for a float"]
 
 
 @pytest.mark.parametrize(

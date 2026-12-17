@@ -70,6 +70,18 @@ def test_required_year_absent_from_table_abstains_even_if_cited():
     assert r.details["missing_required"] == [[REV, 2024]]
 
 
+def test_required_cell_with_null_value_is_missing_evidence():
+    # the row is there but carries no figure: no evidence (review of PR #62)
+    ctx = context()
+    for row in ctx["rows"]:
+        if (row["item_code"], row["year"]) == (REV, 2024):
+            row["value"] = None
+    cand = candidate(refs=[(REV, 2024), (REV, 2025)], program=growth_program(REV, 2025, REV, 2024))
+    r = check_evidence(growth_spec(ctx), cand, ctx)
+    assert (r.status, r.reason_codes) == (UNKNOWN, ("MISSING_EVIDENCE",))
+    assert r.details["missing_required"] == r.details["null_value_required"] == [[REV, 2024]]
+
+
 def test_required_item_absent_from_table_abstains():
     ctx = context()
     spec = growth_spec(ctx)

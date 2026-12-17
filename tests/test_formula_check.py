@@ -346,6 +346,35 @@ def test_constant_one_in_the_registered_form_when_allowed(monkeypatch):
     assert "PROGRAM_NOT_GROUNDED" in _calc(MARGIN, op("sub", op("div", ref(GP, 2024), ref(REV, 2024)), const(1))).reason_codes
 
 
+@pytest.mark.parametrize(
+    "spec, program",
+    [
+        (GROWTH_UP, op("mul", growth(C, P, P), const(1))),  # growth times 1: not "ratio - 1"
+        (GROWTH_UP, op("sub", const(1), op("div", P, C))),  # 1 - b/c
+        (GROWTH_UP, op("sub", op("sub", op("div", C, P), const(1)), const(1))),  # two ones
+        (GROWTH_UP, op("add", op("sub", op("div", C, P), const(1)), op("sub", C, C))),  # shape inside a bigger tree
+        (DIFF_UP, op("sub", op("div", C, P), const(1))),  # registered form, but not a growth question
+    ],
+    ids=["times_one", "one_minus_ratio", "two_ones", "nested", "difference_question"],
+)
+def test_constant_one_only_in_the_registered_growth_structure(monkeypatch, spec, program):
+    monkeypatch.setattr(registry, "GROWTH_RATIO_MINUS_ONE_ALLOWED", True)
+    parsed = parse_question("Q1", spec, context())
+    assert registry.growth_constant_one_allowed(parsed, program) is False
+    assert "PROGRAM_NOT_GROUNDED" in _calc(spec, program).reason_codes
+
+
+def test_constant_one_allowed_form_is_recognized_by_the_registry(monkeypatch):
+    monkeypatch.setattr(registry, "GROWTH_RATIO_MINUS_ONE_ALLOWED", True)
+    spec = parse_question("Q1", GROWTH_UP, context())
+    swapped = op("sub", op("div", P, C), const(1))  # still growth: Formula reports the denominator
+    assert registry.growth_constant_one_allowed(spec, RATIO_MINUS_ONE)
+    assert registry.growth_constant_one_allowed(spec, swapped)
+    assert codes(fcheck(GROWTH_UP, swapped)) == (FAIL, ["WRONG_FORMULA_DENOMINATOR"])
+    monkeypatch.setattr(registry, "matches", lambda ev, formula: [])  # registry does not recognize it
+    assert not registry.growth_constant_one_allowed(spec, RATIO_MINUS_ONE)
+
+
 # ----------------------------------------------------------------- P1 end to end with the real formula check
 
 B = 1e9
@@ -492,6 +521,83 @@ MARGIN_PROGRAM = op("mul", op("div", ref(GP, 2024), P), const(100))
 )
 def test_review_checklist(question, program, answer, unit, scale, ctx, expected):
     assert p1(question, program, answer, unit, scale, ctx) == expected
+
+
+# A "decrease" question needs a real decline (policy 2.1 item 2: "giảm thì compare < base").
+# Then the answer may be the signed result or the size of the decrease; on rising data every
+# answer claims a decrease that did not happen (review of PR #62).
+@pytest.mark.parametrize(
+    "question, program, answer, unit, scale, ctx, expected",
+    [
+        (GROWTH_DOWN, growth(C, P, P), -25.0, "percent", None, None, ("REJECT", ["WRONG_FORMULA_ORDER"])),
+        (GROWTH_DOWN, growth(P, C, P), 25.0, "percent", None, None, ("REJECT", ["WRONG_FORMULA_ORDER"])),  # (b - c) / b = -25
+        (GROWTH_DOWN, growth(P, C, P), -25.0, "percent", None, None, ("REJECT", ["WRONG_FORMULA_ORDER"])),
+        (DIFF_DOWN, op("sub", C, P), 100.0, "VND", "billion", None, ("REJECT", ["WRONG_FORMULA_ORDER"])),
+        (DIFF_DOWN, op("sub", C, P), -100.0, "VND", "billion", None, ("REJECT", ["WRONG_FORMULA_ORDER"])),
+        (DIFF_DOWN, op("sub", P, C), 100.0, "VND", "billion", None, ("REJECT", ["WRONG_FORMULA_ORDER"])),
+        (DIFF_DOWN, op("sub", C, P), 100.0, "VND", "billion", p1_table(DECREASING), ("ACCEPT", [])),
+        (DIFF_DOWN, op("sub", C, P), -100.0, "VND", "billion", p1_table(DECREASING), ("ACCEPT", [])),
+        (DIFF_DOWN, op("sub", P, C), 100.0, "VND", "billion", p1_table(DECREASING), ("ACCEPT", [])),
+        # -100 is the signed compare - base, the program's size form is oriented by k = -1
+        (DIFF_DOWN, op("sub", P, C), -100.0, "VND", "billion", p1_table(DECREASING), ("ACCEPT", [])),
+        (DIFF_DOWN, op("sub", C, P), 50.0, "VND", "billion", p1_table(DECREASING), ("REJECT", ["CALC_MISMATCH"])),
+    ],
+    ids=[
+        "growth_signed_answer_on_rise",
+        "growth_base_minus_compare_on_rise",
+        "growth_base_minus_compare_negative_on_rise",
+        "difference_size_on_rise",
+        "difference_signed_on_rise",
+        "difference_base_minus_compare_on_rise",
+        "difference_size_on_decline",
+        "difference_signed_on_decline",
+        "difference_base_minus_compare_on_decline",
+        "difference_base_minus_compare_negative_on_decline",
+        "difference_wrong_size_on_decline",
+    ],
+)
+def test_decrease_needs_a_real_decline(question, program, answer, unit, scale, ctx, expected):
+    assert p1(question, program, answer, unit, scale, ctx) == expected
+
+
+# NO_ANSWER (FORMULA_POLICY v1.2, #56): no usable answer is REJECT, whatever else is missing.
+@pytest.mark.parametrize(
+    "program, answer, ctx, expected",
+    [
+        (growth(C, P, P), None, None, ("REJECT", ["NO_ANSWER"])),
+        (None, None, None, ("REJECT", ["NO_PROGRAM", "NO_ANSWER", "MISSING_EVIDENCE"])),  # nothing cited
+        (growth(C, P, P), 10**400, None, ("REJECT", ["NO_ANSWER"])),
+        (growth(C, P, P), None, p1_table(years=(2023, 2025)), ("REJECT", ["NO_ANSWER", "MISSING_EVIDENCE"])),
+        (growth(C, P, P), None, p1_table({2023: 380 * B, 2024: 0.0, 2025: 500 * B}), ("REJECT", ["NO_ANSWER", "UNDEFINED_BASE_ZERO"])),
+    ],
+    ids=["program_no_answer", "nothing", "answer_too_large_for_a_float", "missing_evidence", "zero_base"],
+)
+def test_no_answer_rejects(program, answer, ctx, expected):
+    verdict, reason_codes = p1(GROWTH_UP, program, answer, ctx=ctx)
+    assert (verdict, sorted(reason_codes)) == (expected[0], sorted(expected[1]))
+
+
+def test_required_cell_with_null_value_is_missing_evidence():
+    ctx = p1_table({2023: 380 * B, 2024: None, 2025: 500 * B})
+    assert p1(GROWTH_UP, growth(C, P, P), 25.0, ctx=ctx) == ("ABSTAIN", ["MISSING_EVIDENCE"])
+    # a provable error is still REJECT, a null cell does not hide it
+    assert p1(GROWTH_UP, growth(C, P, C), 20.0, ctx=ctx)[0] == "REJECT"
+
+
+@pytest.mark.parametrize(
+    "program, answer, values",
+    [
+        (growth(C, P, P), 10**400, None),
+        (op("add", C, const(10**400)), 25.0, None),
+        (op("mul", C, const(-(10**400))), 25.0, None),
+        (op("div", op("sub", C, P), P), 25.0, {2023: 380 * B, 2024: 1.0, 2025: 1e307}),
+    ],
+    ids=["huge_answer", "huge_constant", "huge_negative_constant", "overflow_in_percent"],
+)
+def test_numbers_too_large_for_a_float_never_crash(program, answer, values):
+    out = P1Verifier(default_checks()).verify("Q1", GROWTH_UP, p1_cand(program, answer), p1_table(values))
+    json.dumps(out, allow_nan=False)
+    assert out["verdict"] == "REJECT" and out["reason_codes"]
 
 
 def test_review_checklist_ratio_minus_one_accepts_once_allowed(monkeypatch):

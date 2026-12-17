@@ -58,7 +58,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from src.verifiers.calculation import SCALE_CONSTS
+from src.verifiers.calculation import SCALE_CONSTS, _finite_number
 from src.verifiers.cells import check_inputs, result_from_codes
 from src.verifiers.check_result import NOT_APPLICABLE, CheckContext, CheckResult
 from src.verifiers.formula_registry import (
@@ -140,7 +140,7 @@ def _has_scale_constant(program: Any) -> bool:
         node = stack.pop()
         if isinstance(node, Mapping):
             c = node.get("const")
-            if type(c) in (int, float) and any(abs(c - k) <= 1e-9 * k for k in SCALE_CONSTS):
+            if _finite_number(c) and any(abs(c - k) <= 1e-9 * k for k in SCALE_CONSTS):
                 return True
             stack.extend(node.get("args", []))
     return False

@@ -20,8 +20,9 @@ Rules, in order:
 
 1. Spec status is not OK, or a requirement has no year: NOT_APPLICABLE (the Question Spec
    check reports SPEC_UNKNOWN / OUT_OF_SCOPE_OPERATION).
-2. A cell the spec requires is not in the visible table (``item_code`` null, or the
-   (item, year) row is absent): MISSING_EVIDENCE -> UNKNOWN, whatever the candidate cites.
+2. A cell the spec requires is not in the visible table (``item_code`` null, the
+   (item, year) row is absent, or the row is there with ``value`` null: no figure, no
+   evidence): MISSING_EVIDENCE -> UNKNOWN, whatever the candidate cites.
    No other evidence code is added: with the evidence missing the verifier does not judge
    the candidate's citations (this makes the 5 U questions of #52 ABSTAIN, as #24 requires).
    This is a deliberate exception to "list every code found" (policy section 7), pending a
@@ -55,6 +56,7 @@ from src.verifiers.cells import (
     result_from_codes,
     table_cells,
     used_cells,
+    valued_cells,
 )
 from src.verifiers.check_result import NOT_APPLICABLE, CheckResult
 
@@ -73,16 +75,17 @@ def check_evidence(spec: Mapping[str, Any], candidate: Mapping[str, Any], visibl
         return CheckResult(CHECK_NAME, NOT_APPLICABLE, details={"why": "spec has a requirement without a year"})
 
     table = table_cells(visible_context)
+    valued = valued_cells(visible_context)
 
-    # Rule 2: the evidence the question needs is not in the visible table.
+    # Rule 2: the evidence the question needs is not in the visible table, or has no value.
     required = required_cells(spec)
-    missing = [c for c in required if c[0] is None or c not in table]
+    missing = [c for c in required if c[0] is None or c not in valued]
     if missing:
-        return result_from_codes(
-            CHECK_NAME,
-            ["MISSING_EVIDENCE"],
-            details={"required": as_lists(required), "missing_required": as_lists(missing)},
-        )
+        details = {"required": as_lists(required), "missing_required": as_lists(missing)}
+        null_valued = [c for c in missing if c in table]
+        if null_valued:
+            details["null_value_required"] = as_lists(null_valued)
+        return result_from_codes(CHECK_NAME, ["MISSING_EVIDENCE"], details=details)
 
     cited = cited_cells(candidate)
     used = used_cells(candidate)
