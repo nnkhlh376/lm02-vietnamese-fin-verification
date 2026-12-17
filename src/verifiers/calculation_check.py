@@ -114,7 +114,13 @@ def calculation_check(ctx: CheckContext) -> CheckResult:
     details["b2"] = {k: b2["details"].get(k) for k in ("computed", "answer", "compared_in", "tolerance", "signs_agree", "unit_conflict")}
     if b2["verdict"] == "REJECT" and "CALC_MISMATCH" in b2["reason_codes"]:
         if "unit_conflict" in b2["details"]:
-            details["left_to_unit"] = "unit type"
+            if _unit_check_reports_type(ctx.spec, candidate):
+                details["left_to_unit"] = "unit type"
+            else:
+                # The claimed unit is the one asked for, but the program gives another
+                # dimension (e.g. VND for a percent answer): the Unit check compares the
+                # claim with the spec only and cannot see it. As B2 and gold: CALC_MISMATCH.
+                codes.append("CALC_MISMATCH")
         elif _scale_off(candidate, program_value, percent_like):
             details["left_to_unit"] = "scale factor"
         else:
@@ -127,6 +133,15 @@ def calculation_check(ctx: CheckContext) -> CheckResult:
     if codes:
         return CheckResult(CHECK_NAME, UNKNOWN, codes, details=details)
     return CheckResult(CHECK_NAME, PASS, details=details)
+
+
+_KNOWN_UNITS = frozenset({"VND", "percent", "VND_per_share"})
+
+
+def _unit_check_reports_type(spec: Mapping[str, Any], candidate: Mapping[str, Any]) -> bool:
+    """The Unit check reports WRONG_UNIT_TYPE: claimed and asked units are known and differ."""
+    want, claimed = spec.get("output_unit"), candidate.get("claimed_unit")
+    return want in _KNOWN_UNITS and claimed in _KNOWN_UNITS and want != claimed
 
 
 def _scale_off(candidate: Mapping[str, Any], program_value: float, percent_like: bool) -> bool:

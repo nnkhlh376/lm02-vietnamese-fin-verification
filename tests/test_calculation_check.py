@@ -145,6 +145,22 @@ def test_pure_unit_errors_are_left_to_unit_check(answer, unit, scale, note):
     assert r.status == PASS and r.details["left_to_unit"] == note
 
 
+def test_program_in_vnd_with_the_asked_percent_unit_is_calc_mismatch():
+    # Review of #59 (Trang): the answer claims percent, as the question asks, but the program
+    # gives VND. The Unit check compares claim with spec only, so it cannot see this.
+    for answer in (25.0, 100.0, -3.0):
+        r = calc(cand(DIFF, answer, "percent"))
+        assert (r.status, r.reason_codes) == (FAIL, ("CALC_MISMATCH",)), answer
+        assert "left_to_unit" not in r.details
+
+
+def test_program_in_vnd_with_the_asked_percent_unit_rejects_in_p1():
+    ctx = table()
+    p1 = P1Verifier(default_checks(formula=lambda c: CheckResult("formula", PASS)))
+    out = p1.verify("Q1", GROWTH_Q, cand(DIFF, 25.0, "percent"), ctx)
+    assert out["verdict"] == "REJECT" and "CALC_MISMATCH" in out["reason_codes"]
+
+
 # ----------------------------------------------------------------- P1 end to end (formula stand-in)
 
 
