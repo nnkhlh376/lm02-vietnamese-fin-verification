@@ -103,6 +103,14 @@ def test_case1_all_pass_accepts_main_group():
     assert out["verifier_version"] == "P1_v0.1" and out["ablation"] == "full"
 
 
+def test_output_carries_the_candidate_cache_key():
+    # candidate/1.0 (#60) has cache_key; the evaluator checks it against the cache.
+    c = cand()
+    c["cache_key"] = "sha256:" + "a" * 64
+    assert run(verifier(), c, scoped())["candidate_cache_key"] == c["cache_key"]
+    assert run(verifier(), cand(), scoped())["candidate_cache_key"] is None  # v0.1 has none
+
+
 def test_scope_unverified_accepts_but_goes_to_source_a_only():
     out = run(verifier(), cand(), context())
     assert out["verdict"] == "ACCEPT"
