@@ -28,6 +28,7 @@ jobs:
           done
       - name: generate_gold_qa.py độc lập với P1
         run: |
-          f=src/data/generate_gold_qa.py
+          for f in src/data/generate_gold_qa.py src/data/g2_gold.py; do
           if [ -f "$f" ] && grep -nE "question_spec|formula_registry|calculation|verifiers|proposed_verifier" "$f"; then
             echo "::error::$f import code của P1"; exit 1; fi
+          done

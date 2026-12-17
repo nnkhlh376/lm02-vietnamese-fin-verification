@@ -10,6 +10,7 @@ schema chi tiết của từng file do owner tương ứng chốt.
 | `audit/` | Audit D2/D4 | Nhân | mọi người | Có |
 | `inputs/` | `qa_inputs.jsonl`: chỉ `question_id`, `question_vi` và visible table context; `u_inputs.jsonl`: cùng dạng cho tập U (bảng đã bỏ bằng chứng) | Nhân | **generator, B1, B2, P1**, evaluator | Có |
 | `gold/` | `qa_gold.jsonl`, `u_stress.jsonl`: đáp án, công thức, bằng chứng chuẩn; `pilot_tables.jsonl`, `pilot_report.json`: bảng logic đã dựng + QC | Nhân | **chỉ evaluator / audit** | Có (sau khi duyệt) |
+| `inputs/g2/`, `gold/g2/` | G2 (issue #20): như trên cho 120 QA `QA_G…`, thêm `tables_verified.jsonl` và phiếu kiểm PDF; xem `docs/G2_PDF_SPOTCHECK.md` | Nhân | như `inputs/`, `gold/` | Có (sau khi duyệt) |
 | `labels/` | `labels.jsonl`: verdict chuẩn, loại lỗi, reviewer | Trang | **chỉ evaluator / audit** | Có (sau khi duyệt) |
 
 Quy tắc:

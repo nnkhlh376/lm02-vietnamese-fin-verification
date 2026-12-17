@@ -324,7 +324,17 @@ def generate(
     n_firms: int = 10,
     n_u: int = 5,
     seed: int = 10,
+    qa_per_table: int = 1,
+    id_prefix: str = "QA_P",
+    u_prefix: str = "U_P",
+    version: str = GENERATION_VERSION,
+    split: str = SPLIT,
 ) -> dict:
+    """Sinh bảng, QA, U. Mặc định (1 QA/bảng, ``QA_P``) tái lập đúng bộ pilot của PR #52.
+
+    ``qa_per_table > 1`` (dùng cho G2, issue #20): mỗi bảng lấy thêm mẫu câu hỏi khác nhau,
+    mẫu thứ j dùng ``pick + j`` để đổi năm. Doanh nghiệp không đủ ``qa_per_table`` câu mỗi bảng bị bỏ.
+    """
     df = df[df["year"].isin(WINDOW) & df["statement"].isin(STATEMENTS)]  # thu nhỏ trước vòng lặp
     excluded = excluded_items(unit_audit)
     units = dict(zip(unit_audit["item_code"], unit_audit["scale"].fillna(UNKNOWN)))
@@ -344,14 +354,18 @@ def generate(
         i = len(tables) // 2
         pick = int(stable_rank(seed, f"years:{t}"), 16)
         qas = []
+        complete = True
         for st, templates in (("income_statement", IS_TEMPLATES), ("balance_sheet", BS_TEMPLATES)):
-            qa = None
-            for k in range(len(templates)):  # mẫu đầu tiên dùng được, bắt đầu từ vị trí xoay vòng
-                qa = make_qa(built[st], templates[(i + k) % len(templates)], pick)
+            got = []
+            for k in range(len(templates)):  # các mẫu dùng được, bắt đầu từ vị trí xoay vòng
+                qa = make_qa(built[st], templates[(i + k) % len(templates)], pick + len(got))
                 if qa:
-                    break
-            qas.append((st, qa))
-        if any(qa is None for _, qa in qas):
+                    got.append((st, qa))
+                    if len(got) == qa_per_table:
+                        break
+            complete &= len(got) == qa_per_table
+            qas += got
+        if not complete:
             skipped.append(t)
             continue
         for st in STATEMENTS:
@@ -360,7 +374,7 @@ def generate(
             tables.append(tb)
         for st, qa in qas:
             tb = built[st]
-            qid = f"QA_P{len(qa_gold) + 1:04d}"
+            qid = f"{id_prefix}{len(qa_gold) + 1:04d}"
             check = eval_formula(qa["gold_formula"], tb)
             assert math.isclose(check, qa["gold_answer"], rel_tol=1e-12, abs_tol=1e-9), qid
             qa_inputs.append({"question_id": qid, "question_vi": qa["question_vi"], "visible_context": visible_context(tb)})
@@ -380,9 +394,9 @@ def generate(
                 "direction": qa["direction"],
                 "scope": tb["scope"],
                 "verification_level": VERIFICATION_LEVEL,
-                "split": SPLIT,
+                "split": split,
                 "gold_source": "independent_script",
-                "qa_generation_version": GENERATION_VERSION,
+                "qa_generation_version": version,
                 "review_status": "PENDING_REVIEW",
             })
 
@@ -404,7 +418,7 @@ def generate(
         ctx = visible_context(tb, drop_year=y)
         # Không còn ô nào của năm bị bỏ: mọi đường suy ra giá trị năm đó trong bảng đều bị loại.
         assert all(r["year"] != y for r in ctx["rows"])
-        cid = f"U_P{j:04d}"
+        cid = f"{u_prefix}{j:04d}"
         u_inputs.append({"question_id": cid, "question_vi": g["question_vi"], "visible_context": ctx})
         u_stress.append({
             "case_id": cid,
@@ -420,15 +434,15 @@ def generate(
             "reason": "MISSING_EVIDENCE",
             "reviewer": None,
             "review_status": "PENDING_REVIEW",
-            "split": SPLIT,
-            "qa_generation_version": GENERATION_VERSION,
+            "split": split,
+            "qa_generation_version": version,
         })
 
     ops: dict[str, int] = {}
     for g in qa_gold:
         ops[g["operation"]] = ops.get(g["operation"], 0) + 1
     report = {
-        "qa_generation_version": GENERATION_VERSION,
+        "qa_generation_version": version,
         "dataset_revision": DATASET_REVISION,
         "seed": seed,
         "window": list(WINDOW),
@@ -442,7 +456,7 @@ def generate(
         "n_excluded_items": len(excluded),
         "scope": UNKNOWN,
         "verification_level": VERIFICATION_LEVEL,
-        "split": SPLIT,
+        "split": split,
     }
     return {"tables": tables, "qa_inputs": qa_inputs, "qa_gold": qa_gold,
             "u_inputs": u_inputs, "u_stress": u_stress, "report": report}
