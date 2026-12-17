@@ -89,7 +89,8 @@ FILLED_REQUIRED = ["check_id", "pdf_value_as_printed", "pdf_unit", "pdf_url", "p
 UNIT_MULT = {"vnd": 1, "đồng": 1, "dong": 1, "nghìn": 1e3, "nghin": 1e3, "ngàn": 1e3, "1000": 1e3,
              "triệu": 1e6, "trieu": 1e6, "tỷ": 1e9, "ty": 1e9}
 RESOLUTIONS = {"", "FIX_FROM_PDF", "EXCLUDE_TABLE", "ACCEPT_EXPLAINED"}
-SCOPES = {"", "CONSOLIDATED", "SEPARATE"}
+# Phiếu nhận chữ hoa hoặc thường; khi ghi ra luôn dùng chữ thường, khớp enum scope trong schemas/ của P1.
+SCOPES = {"", "consolidated", "separate"}
 
 # Gợi ý mã số dòng trên mẫu TT200 (B01-DN / B02-DN) để reviewer tìm nhanh.
 PDF_LINE_HINT = {
@@ -236,7 +237,10 @@ def build(raw: pd.DataFrame, profile: pd.DataFrame, unit_audit: pd.DataFrame,
 
 # ---------------------------------------------------------------- apply-pdf
 def parse_number(s: str) -> float:
-    """Số in trên PDF: '1.234.567', '(1.234)', '1,234,567', '-1 234'. Dấu ngoặc = số âm."""
+    """Số tiền in trên PDF: '1.234.567', '(1.234)', '1,234,567', '-1 234'. Dấu ngoặc = số âm.
+
+    Chỉ dùng cho số tiền: một dấu chấm/phẩy đi trước đúng 3 chữ số được hiểu là phân cách nghìn,
+    nên '1.250' là 1250 (không phải 1,25). Không dùng hàm này cho số thập phân."""
     t = str(s).strip().replace("\u00a0", "").replace(" ", "")
     if not t:
         raise ValueError("trống")
@@ -304,7 +308,7 @@ def apply_pdf(tables: list[dict], qa_gold: list[dict], qa_inputs: list[dict], ch
             continue
         res = compare_cell(va, row["pdf_value_as_printed"], row.get("pdf_unit", ""))
         resolution = str(row.get("resolution", "")).strip().upper()
-        scope = str(row.get("scope", "")).strip().upper()
+        scope = str(row.get("scope", "")).strip().lower()
         if resolution not in RESOLUTIONS:
             res = {"match_status": "BAD_INPUT", "detail": f"resolution không hợp lệ: {resolution!r}"}
         if scope not in SCOPES:
@@ -314,8 +318,8 @@ def apply_pdf(tables: list[dict], qa_gold: list[dict], qa_inputs: list[dict], ch
                 res = {"match_status": "BAD_INPUT", "detail": f"thiếu {c}"}
         if resolution in ("FIX_FROM_PDF", "ACCEPT_EXPLAINED") and not str(row.get("note", "")).strip():
             res = {"match_status": "BAD_INPUT", "detail": f"{resolution} cần ghi lý do ở cột note"}
-        rec = {"check_id": row["check_id"], "item_code": item, "year": year, "value_A": va,
-               **{c: row.get(c, "") for c in ("pdf_value_as_printed", "pdf_unit", "pdf_label", "scope",
+        rec = {"check_id": row["check_id"], "item_code": item, "year": year, "value_A": va, "scope": scope,
+               **{c: row.get(c, "") for c in ("pdf_value_as_printed", "pdf_unit", "pdf_label",
                                                "fiscal_year_end", "report_year", "report_type", "pdf_url",
                                                "page", "checked_by", "checked_at", "note")},
                "resolution": resolution, **res}
@@ -478,6 +482,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     res = apply_pdf(out["tables"], out["qa_gold"], out["qa_inputs"], read_checks(a.checks))
+    if res["summary"]["problems"]:  # phiếu nhập sai: không ghi gì, sửa phiếu rồi chạy lại
+        print(json.dumps({"problems": res["summary"]["problems"]}, ensure_ascii=False, indent=2))
+        return 1
     gq.write_jsonl(gold_dir / "tables_verified.jsonl", res["tables"])
     gq.write_jsonl(gold_dir / "qa_gold.jsonl", res["qa_gold"])
     gq.write_jsonl(in_dir / "qa_inputs.jsonl", res["qa_inputs"])
@@ -485,7 +492,7 @@ def main(argv: list[str] | None = None) -> int:
     (gold_dir / "pdf_spotcheck_report.json").write_text(
         json.dumps(res["summary"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(res["summary"], ensure_ascii=False, indent=2))
-    return 1 if res["summary"]["problems"] else 0
+    return 0
 
 
 if __name__ == "__main__":

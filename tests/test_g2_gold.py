@@ -163,6 +163,7 @@ def test_spot_cells_3_to_5_and_cover_evidence(out):
 
 
 @pytest.mark.parametrize("s,v", [("1.234.567", 1234567), ("(1.234)", -1234), ("1,234,567", 1234567),
+                                 ("1.250", 1250),  # số tiền: phân cách nghìn, không phải 1,25
                                  ("12,5", 12.5), ("-7 000", -7000), ("3.5", 3.5)])
 def test_parse_number(s, v):
     assert g2.parse_number(s) == v
@@ -173,7 +174,7 @@ def _fill(todo, **over):
     for r in todo:
         v = float(r["value_A_vnd"])
         rows.append({**r, "pdf_value_as_printed": f"{v / 1e6:,.0f}".replace(",", "."), "pdf_unit": "triệu",
-                     "scope": "CONSOLIDATED", "fiscal_year_end": f"31/12/{r['year']}", "pdf_url": "https://x/y.pdf",
+                     "scope": "consolidated", "fiscal_year_end": f"31/12/{r['year']}", "pdf_url": "https://x/y.pdf",
                      "page": "5", "checked_by": "Nhân", "resolution": "", "note": "", **over.get(r["check_id"], {})})
     return rows
 
@@ -183,12 +184,28 @@ def test_apply_all_match(out):
     s = res["summary"]
     assert s["problems"] == [] and s["n_tables_kept"] == 16 and s["n_tables_pdf_spot_checked"] == 16
     assert s["n_qa_kept"] == 48 and s["cell_status"] == {"MATCH": len(out["todo"])}
-    assert {tb["scope"] for tb in res["tables"]} == {"CONSOLIDATED"}
-    assert all(q["scope"] == "CONSOLIDATED" for q in res["qa_gold"])
+    assert {tb["scope"] for tb in res["tables"]} == {"consolidated"}
+    assert all(q["scope"] == "consolidated" for q in res["qa_gold"])
     assert set(s["qa_verification_levels"]) <= {"PDF_VERIFIED_EVIDENCE", "PDF_SPOT_CHECKED"}
-    assert all(q["visible_context"]["scope"] == "CONSOLIDATED" for q in res["qa_inputs"])
+    assert all(q["visible_context"]["scope"] == "consolidated" for q in res["qa_inputs"])
     # không đổi đầu vào gốc
     assert out["tables"][0]["sample_pdf_checks"] == []
+
+
+def test_apply_scope_written_lowercase(out):
+    """Phiếu ghi chữ hoa vẫn nhận, nhưng ghi ra chữ thường như question_spec_schema / P1."""
+    schema = json.loads((ROOT / "schemas" / "question_spec_schema.json").read_text(encoding="utf-8"))
+    assert {"consolidated", "separate"} <= set(json.dumps(schema).replace('"', " ").split())
+    for sheet_scope, expected in (("CONSOLIDATED", "consolidated"), ("Separate", "separate")):
+        rows = _fill(out["todo"])
+        for r in rows:
+            r["scope"] = sheet_scope
+        res = g2.apply_pdf(out["tables"], out["qa_gold"], out["qa_inputs"], rows)
+        assert res["summary"]["problems"] == []
+        assert {tb["scope"] for tb in res["tables"]} == {expected}
+        assert {q["scope"] for q in res["qa_gold"]} == {expected}
+        assert {q["visible_context"]["scope"] for q in res["qa_inputs"]} == {expected}
+        assert {c["scope"] for tb in res["tables"] for c in tb["sample_pdf_checks"]} == {expected}
 
 
 def test_apply_unexplained_mismatch_excludes_table(out):
@@ -267,6 +284,12 @@ def test_main_build_then_apply(tmp_path, fixture_data):
     assert list(todo[0]) == g2.TODO_COLUMNS
     done = tmp_path / "done.csv"
     g2.write_csv(done, _fill(todo), g2.TODO_COLUMNS)
+    bad = tmp_path / "bad.csv"
+    g2.write_csv(bad, _fill(todo, **{todo[0]["check_id"]: {"pdf_unit": "cân"}}), g2.TODO_COLUMNS)
+    before = (gold / "qa_gold.jsonl").read_text(encoding="utf-8")
+    assert g2.main(["apply-pdf", "--checks", str(bad), *common]) == 1
+    assert not (gold / "pdf_spotcheck_report.json").exists()  # phiếu sai: không ghi gì
+    assert (gold / "qa_gold.jsonl").read_text(encoding="utf-8") == before
     for _ in range(2):  # chạy lại vẫn cùng kết quả
         assert g2.main(["apply-pdf", "--checks", str(done), *common]) == 0
         rep = json.loads((gold / "pdf_spotcheck_report.json").read_text(encoding="utf-8"))

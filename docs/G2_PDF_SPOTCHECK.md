@@ -14,7 +14,7 @@ python -m src.data.g2_gold apply-pdf --parquet-dir data/raw/source_a \
 ```
 
 `apply-pdf` dựng lại y hệt bước `build` rồi mới áp phiếu, nên chạy lại bao nhiêu lần cũng cùng kết quả.
-Mã thoát 1 nếu phiếu có dòng nhập sai (xem `problems` trong `pdf_spotcheck_report.json`).
+Nếu phiếu có dòng nhập sai, `apply-pdf` in danh sách `problems`, trả mã thoát 1 và **không ghi file nào**: sửa phiếu rồi chạy lại.
 
 Đầu ra (`data/gold/g2/`, `data/inputs/g2/`):
 
@@ -36,10 +36,10 @@ trên mẫu TT200 (B01-DN, B02-DN). Các chỉ tiêu trong phiếu có dấu gi�
 
 | Cột | Cách điền |
 |---|---|
-| `pdf_value_as_printed` | chép đúng số in, ví dụ `1.234.567.890` hoặc `(12.345)` |
+| `pdf_value_as_printed` | chép đúng số tiền in, ví dụ `1.234.567.890` hoặc `(12.345)`. Dấu chấm/phẩy trước đúng 3 chữ số là phân cách nghìn (`1.250` = 1250), nên cột này chỉ dùng cho số tiền, không dùng cho số thập phân |
 | `pdf_unit` | `VND`, `nghìn`, `triệu` hoặc `tỷ` (đơn vị ghi ở đầu bảng) |
 | `pdf_label` | nhãn dòng trên PDF |
-| `scope` | `CONSOLIDATED` (hợp nhất) hoặc `SEPARATE` (riêng). Mọi ô của một bảng phải cùng scope |
+| `scope` | `consolidated` (hợp nhất) hoặc `separate` (riêng); chữ hoa cũng được, khi ghi ra luôn đổi về chữ thường như `question_spec_schema` / P1. Mọi ô của một bảng phải cùng scope |
 | `fiscal_year_end` | ngày kết thúc năm tài chính, ví dụ `31/12/2024` |
 | `report_year`, `report_type` | năm của báo cáo dùng để đọc số; loại: `audited`, `reviewed`, `restated`… Nên đọc số năm Y ở cột năm nay của BCTC năm Y |
 | `pdf_url`, `page` | link PDF và số trang (bắt buộc) |
