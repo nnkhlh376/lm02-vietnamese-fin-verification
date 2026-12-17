@@ -415,3 +415,129 @@ def test_cli_runs_b2_over_a_cache(tmp_path, mock_candidates):
     assert main(["--candidates", str(cands), "--inputs", str(inputs), "--out", str(out)]) == 0
     verdicts = [json.loads(line)["verdict"] for line in out.read_text(encoding="utf-8").splitlines()]
     assert sorted(verdicts) == sorted(["ACCEPT", "ACCEPT", "ACCEPT", "REJECT", "REJECT", "ABSTAIN"])
+
+
+# ----------------------------------------------------------------------------- numeric edge cases
+# Three B2 defects reported in docs/GENERATION_POLICY.md section 10 (PR #60).
+
+HUGE_INT = 10**400  # a JSON integer that no float can hold
+
+
+def test_huge_integer_const_is_invalid_expr_not_overflow():
+    assert execute(op("add", const(HUGE_INT), const(1)), {}).error_code == "INVALID_EXPR"
+    assert execute(parse_program_json('{"const": 1' + "0" * 400 + "}"), {}).error_code == "INVALID_EXPR"
+
+
+def test_huge_integer_literal_in_expression_is_rejected():
+    with pytest.raises(InputError, match="INVALID_EXPR"):
+        expression_to_program("1" + "0" * 400 + " + 1")
+
+
+def test_huge_integer_cell_value_is_rejected():
+    with pytest.raises(InputError, match="X\\[2023\\]"):
+        cells_from_context(context([("X", 2023, HUGE_INT)]))
+
+
+def test_huge_integer_answer_is_no_answer(mock_candidates):
+    cand = copy.deepcopy(mock_candidates["C_FIX_correct"])
+    cand["parsed_answer"] = HUGE_INT
+    res = run_b2(cand, FIX_CTX)
+    assert (res["verdict"], res["reason_codes"]) == ("REJECT", ["NO_ANSWER"])
+
+
+def test_answer_overflowing_at_its_scale_is_a_mismatch(mock_candidates):
+    cand = copy.deepcopy(mock_candidates["C_FIX_correct"])
+    cand.update(
+        parsed_answer=1e300,
+        claimed_unit="VND",
+        claimed_scale="billion",  # 1e300 tỷ overflows to inf in VND
+        program=op("sub", ref("NET_REVENUE", 2023), ref("NET_REVENUE", 2022)),
+    )
+    res = run_b2(cand, FIX_CTX)
+    assert (res["verdict"], res["reason_codes"]) == ("REJECT", ["CALC_MISMATCH"])
+    json.dumps(res, allow_nan=False)
+
+
+def test_answer_matches_never_matches_a_non_finite_value():
+    inf = float("inf")
+    assert not answer_matches("money", inf, 1.0)[0]
+    assert not answer_matches("percent", inf, 5.0)[0]
+    assert not answer_matches("money", 1.0 * B, HUGE_INT, answer_scale=B)[0]
+    assert not answer_matches("percent", 19.37, HUGE_INT)[0]
+
+
+def test_result_finite_in_own_scale_but_infinite_in_base_units_is_non_finite(mock_candidates):
+    # 1e308 VND / 1e9 = 1e299 at scale 1e9; doubling it is still finite at that scale but
+    # 2e308 VND in base units. Before the fix |1 - inf| <= inf tolerance made B2 ACCEPT.
+    cells_ctx = context([("X", 2023, 1e308)])
+    half = op("div", ref("X", 2023), const(1e9))
+    program = op("add", half, half)
+    assert execute(program, cells_from_context(cells_ctx)).error_code == "NON_FINITE"
+
+    cand = copy.deepcopy(mock_candidates["C_FIX_correct"])
+    cand.update(parsed_answer=1, claimed_unit="VND", claimed_scale="unit", program=program,
+                evidence_refs=[{"item_code": "X", "year": 2023}])
+    res = run_b2(cand, cells_ctx)
+    assert (res["verdict"], res["reason_codes"]) == ("REJECT", ["CALC_ERROR"])
+    assert res["details"]["executor"]["error_code"] == "NON_FINITE"
+
+
+def test_percent_overflowing_after_times_100_is_calc_error(mock_candidates):
+    # ratio 1e307 is finite, 1e309 percent is not; the percent tolerance must not swallow it
+    ctx = context([("X", 2023, 1e307), ("Y", 2023, 1.0)])
+    cand = copy.deepcopy(mock_candidates["C_FIX_correct"])
+    cand.update(parsed_answer=5, claimed_unit="percent", program=op("div", ref("X", 2023), ref("Y", 2023)))
+    res = run_b2(cand, ctx)
+    assert (res["verdict"], res["reason_codes"]) == ("REJECT", ["CALC_ERROR"])
+    json.dumps(res, allow_nan=False)
+
+
+def _json_raw(answer_literal, fenced=False):
+    body = (
+        '{"answer": ' + answer_literal + ', "unit": "percent", "scale": null, "evidence": [], '
+        '"expression": null, "explanation_vi": "tăng trưởng"}'
+    )
+    return f"```json\n{body}\n```" if fenced else body
+
+
+@pytest.mark.parametrize(
+    "literal, parsed, fenced, verdict",
+    [
+        ("19.0", 19.0, False, "REJECT"),  # three significant digits: h = 0.05, tolerance 0.1
+        ("19.0", 19.0, True, "REJECT"),  # same token inside a code fence
+        ("19", 19, False, "ACCEPT"),  # two significant digits: h = 0.5
+        ("19.37", 19.37, False, "ACCEPT"),
+    ],
+)
+def test_b2_percent_precision_comes_from_the_written_answer(mock_candidates, literal, parsed, fenced, verdict):
+    # CAP growth 2024 -> 2025 is 19.37%. "19.0" claims more precision than "19" (FORMULA_POLICY 5).
+    cand = copy.deepcopy(mock_candidates["C_FIX_correct"])
+    cand.update(
+        raw_output=_json_raw(literal, fenced),
+        parsed_answer=parsed,
+        program=growth("is_doanh_so_thuan", 2024, 2025, 2024),
+    )
+    res = run_b2(cand, CAP_CTX)
+    assert res["verdict"] == verdict
+    assert res["details"]["answer_text"] == literal
+
+
+def test_b2_ignores_a_raw_answer_that_is_not_the_parsed_answer(mock_candidates):
+    # raw_output that disagrees with parsed_answer is not trusted; h falls back to parsed_answer
+    cand = copy.deepcopy(mock_candidates["C_FIX_correct"])
+    cand.update(raw_output=_json_raw("7.25"), parsed_answer=19,
+                program=growth("is_doanh_so_thuan", 2024, 2025, 2024))
+    res = run_b2(cand, CAP_CTX)
+    assert res["verdict"] == "ACCEPT" and res["details"]["answer_text"] is None
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["(500 - 400) / 400 * 100 = 25%", "{not json", '{"answer": "abc"}', "[1, 2]", "{" * 5000],
+    ids=["prose", "broken_json", "string_answer", "not_an_object", "deep_nesting"],
+)
+def test_b2_without_a_json_answer_token_falls_back(mock_candidates, raw):
+    cand = copy.deepcopy(mock_candidates["C_FIX_correct"])
+    cand["raw_output"] = raw
+    res = run_b2(cand, FIX_CTX)
+    assert res["verdict"] == "ACCEPT" and res["details"]["answer_text"] is None
