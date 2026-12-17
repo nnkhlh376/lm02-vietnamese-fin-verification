@@ -38,6 +38,7 @@ import argparse
 import ast
 import json
 import math
+import re
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -62,6 +63,7 @@ __all__ = [
     "expression_to_program",
     "parse_program_json",
     "run_b2",
+    "written_answer",
 ]
 
 ALLOWED_OPS = frozenset({"add", "sub", "mul", "div", "neg"})
@@ -201,7 +203,7 @@ def expression_to_program(expr: str, names: Mapping[str, Mapping[str, Any]] | No
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
             return {"op": "neg", "args": [conv(node.operand)]}
         if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-            if not math.isfinite(node.value):
+            if not _finite_number(node.value):
                 raise InputError("INVALID_EXPR: non-finite literal")
             return {"const": node.value}
         if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name):
@@ -226,6 +228,25 @@ def expression_to_program(expr: str, names: Mapping[str, Mapping[str, Any]] | No
 
 def _is_number(x: Any) -> bool:
     return type(x) in (int, float)
+
+
+def _finite_number(x: Any) -> bool:
+    """An int or float that is finite as a float. JSON integers have no size limit, so an int
+    too large for a float (10**400) is not finite here instead of raising OverflowError."""
+    if not _is_number(x):
+        return False
+    try:
+        return math.isfinite(x)
+    except OverflowError:
+        return False
+
+
+def _as_float(x: float) -> float:
+    """``float(x)``, with an int too large for a float mapped to +/-inf instead of raising."""
+    try:
+        return float(x)
+    except OverflowError:
+        return math.inf if x > 0 else -math.inf
 
 
 def _validate(program: Any) -> None:
@@ -253,7 +274,7 @@ def _validate(program: Any) -> None:
             leaves += 1
         elif keys == {"const"}:
             c = node["const"]
-            if not _is_number(c) or not math.isfinite(c):
+            if not _finite_number(c):
                 raise _ExecError("INVALID_EXPR", "const must be a finite number")
             leaves += 1
         elif keys == {"op", "args"}:
@@ -400,6 +421,11 @@ def execute(program: Any, cells: Mapping[tuple[str, int], Cell]) -> ExecResult:
     except _ExecError as e:
         return _error(e.code, str(e))
     q = _Q(q.value, q.dim, _final_scale(q))
+    # A value finite at its own scale can still overflow in base units (2e299 at scale 1e9).
+    # value_base is what B2 and P1 compare, so the result is NON_FINITE (FORMULA_POLICY 4.2).
+    # Checked after _final_scale: the normalized scale is the one value_base uses.
+    if not math.isfinite(q.value * q.scale):
+        return _error("NON_FINITE", "result is infinite in base units")
     return ExecResult(status="OK", value=q.value, unit=_unit_label(q), scale=q.scale)
 
 
@@ -463,6 +489,8 @@ def cells_from_context(visible_context: Mapping[str, Any]) -> dict[tuple[str, in
         value = row.get("value")
         if value is not None and not _is_number(value):
             raise InputError(f"cell {key[0]}[{key[1]}] value must be a number or null")
+        if type(value) is int and not _finite_number(value):
+            raise InputError(f"cell {key[0]}[{key[1]}] value is too large for a float")
         unit = row.get("unit")
         cells[key] = Cell(
             value=None if value is None else float(value),
@@ -483,6 +511,8 @@ def _half_unit_of_last_digit(answer: float, answer_text: str | None) -> float | 
         text = answer_text.strip().replace(" ", "")
         if "," in text and "." not in text:
             text = text.replace(",", ".")
+    elif not _finite_number(answer):
+        return None
     elif float(answer).is_integer() and abs(answer) < 1e15:
         text = str(int(answer))
     else:
@@ -499,7 +529,7 @@ def _half_unit_of_last_digit(answer: float, answer_text: str | None) -> float | 
     significant = len(digits)
     if significant < 2:
         return None
-    return 0.5 * 10.0 ** d.as_tuple().exponent
+    return float(Decimal(5).scaleb(d.as_tuple().exponent - 1))  # inf, not OverflowError, for 1e400
 
 
 def answer_matches(
@@ -517,8 +547,12 @@ def answer_matches(
     ``answer_scale`` (for example 1e9 for "tỷ"). Comparison is by magnitude, so a positive
     answer to a "giảm" question matches a negative difference (FORMULA_POLICY 2.1). Returns
     (match, tolerance_in_base_units, signs_agree).
+
+    A non-finite value never matches: with ``true_value`` = inf the tolerance is inf too, and
+    ``|1 - inf| <= inf`` would otherwise accept any answer.
     """
-    a = answer * answer_scale
+    true_value = _as_float(true_value)
+    a = _as_float(answer) * answer_scale
     if kind == "percent":
         h = _half_unit_of_last_digit(answer, answer_text)
         tol = max(PERCENT_ABS_TOL, min(h or 0.0, PERCENT_H_CAP))
@@ -527,9 +561,50 @@ def answer_matches(
         tol = MONEY_REL_TOL * abs(true_value)
     else:
         raise ValueError(f"unknown tolerance kind {kind!r}")
-    match = abs(abs(a) - abs(true_value)) <= tol + 1e-12 * max(1.0, abs(true_value))
+    finite = math.isfinite(a) and math.isfinite(true_value)
+    match = finite and abs(abs(a) - abs(true_value)) <= tol + 1e-12 * max(1.0, abs(true_value))
     signs_agree = (a >= 0) == (true_value >= 0) or a == 0 or true_value == 0
     return match, tol, signs_agree
+
+
+# --------------------------------------------------------------------------- written answer
+
+_FENCE = re.compile(r"^`{3}(?:json)?[^\S\n]*\r?\n(.*?)\r?\n`{3}$", re.IGNORECASE | re.DOTALL)
+# Keeps every JSON number as the text the model wrote: 19.0 stays "19.0", not the float 19.0.
+_LITERAL_DECODER = json.JSONDecoder(parse_float=str, parse_int=str, parse_constant=str)
+
+
+def written_answer(candidate: Mapping[str, Any]) -> str | None:
+    """The answer token as the model wrote it, for ``h`` in FORMULA_POLICY 5.
+
+    ``parsed_answer`` is a number, so "19.0" (three significant digits, h = 0.05) and "19" (two,
+    h = 0.5) both arrive as 19. The token is read from ``raw_output``: the top-level "answer" of
+    its first JSON object, inside a code fence or after leading text. It is used only when it is
+    the same number as ``parsed_answer``; otherwise, or for non-JSON output, returns None and
+    ``h`` falls back to ``parsed_answer``.
+    """
+    raw, answer = candidate.get("raw_output"), candidate.get("parsed_answer")
+    if not isinstance(raw, str) or not _finite_number(answer):
+        return None
+    text = raw.strip().removeprefix("\ufeff").strip()
+    fence = _FENCE.fullmatch(text)
+    if fence:
+        text = fence[1].strip()
+    start = text.find("{")
+    if start < 0:
+        return None
+    try:
+        output, _ = _LITERAL_DECODER.raw_decode(text, start)
+    except (ValueError, RecursionError):
+        return None
+    token = output.get("answer") if isinstance(output, dict) else None
+    if not isinstance(token, str):
+        return None
+    try:
+        same = float(token) == float(answer)
+    except (ValueError, OverflowError):
+        return None
+    return token if same else None
 
 
 # --------------------------------------------------------------------------- B2
@@ -577,8 +652,10 @@ def run_b2(candidate: Mapping[str, Any], visible_context: Mapping[str, Any]) -> 
         return _verdict(candidate, "REJECT", ["CALC_ERROR"], details)
 
     answer = candidate.get("parsed_answer")
-    if answer is None or not math.isfinite(answer):
+    if not _finite_number(answer):
         return _verdict(candidate, "REJECT", ["NO_ANSWER"], details)
+    answer_text = written_answer(candidate)
+    details["answer_text"] = answer_text
 
     claimed_unit = candidate.get("claimed_unit")
     claimed_scale = CLAIMED_SCALE.get(candidate.get("claimed_scale"), 1.0)
@@ -589,7 +666,10 @@ def run_b2(candidate: Mapping[str, Any], visible_context: Mapping[str, Any]) -> 
             details["unit_conflict"] = f"program gives {result.unit}, answer claims percent"
             return _verdict(candidate, "REJECT", ["CALC_MISMATCH"], details)
         true_pct = result.value_base * 100 if percent_like else result.value_base
-        match, tol, signs = answer_matches("percent", true_pct, answer)
+        if not math.isfinite(true_pct):
+            details["non_finite"] = "computed percent is infinite"
+            return _verdict(candidate, "REJECT", ["CALC_ERROR"], details)
+        match, tol, signs = answer_matches("percent", true_pct, answer, answer_text=answer_text)
         details.update(computed=true_pct, answer=answer, compared_in="percent")
     else:
         if percent_like:
@@ -599,7 +679,12 @@ def run_b2(candidate: Mapping[str, Any], visible_context: Mapping[str, Any]) -> 
             details["unit_conflict"] = f"program gives {result.unit}, answer claims {claimed_unit}"
             return _verdict(candidate, "REJECT", ["CALC_MISMATCH"], details)
         match, tol, signs = answer_matches("money", result.value_base, answer, answer_scale=claimed_scale)
-        details.update(computed=result.value_base, answer=answer * claimed_scale, compared_in="base_units")
+        scaled = _as_float(answer) * claimed_scale
+        details.update(
+            computed=result.value_base,
+            answer=scaled if math.isfinite(scaled) else None,  # None: overflows at its claimed scale
+            compared_in="base_units",
+        )
 
     details.update(tolerance=tol, signs_agree=signs)
     if not match:
