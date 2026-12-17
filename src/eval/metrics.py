@@ -1,0 +1,240 @@
+"""Verifier metrics against labels (GOLD_POLICY v0.4 section 6).
+
+Unit: candidate. Counted set N: natural (not mock) candidates of eval_set main whose label
+is ACCEPT ("correct") or REJECT ("wrong"). REVIEW_REQUIRED labels are left out and counted.
+
+  FAR                 wrong accepted / wrong
+  FRR                 correct rejected / correct
+  Accepted Precision  correct accepted / ACCEPT
+  Coverage            ACCEPT / N
+  ABSTAIN rate        ABSTAIN / N, also on the correct and the wrong subsets
+
+A verifier ABSTAIN stays in every denominator. A zero denominator gives "undefined"; every
+metric carries its numerator and denominator.
+
+Questions on SOURCE_A_ONLY tables (scope UNKNOWN) go to a separate "scope_unverified" table,
+never into the main one. The U set gets a 3-class confusion matrix and macro-F1.
+Each table is reported per verifier_id x model_id and pooled over models ("ALL").
+
+CLI:
+  python -m src.eval.metrics --labels data/labels/labels_pilot.jsonl \
+      --candidates <candidates.jsonl> --outputs <b2.jsonl> [<p1.jsonl> ...] \
+      --gold data/gold/qa_gold.jsonl [--u-stress data/gold/u_stress.jsonl] [--with-b0] \
+      --out-json outputs/metrics_pilot.json --out-md outputs/metrics_pilot.md
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+from src.eval.io import (
+    Candidate,
+    VerifierOutput,
+    collect_candidates,
+    load_question_meta,
+    load_verifier_outputs,
+    read_jsonl,
+)
+
+VERDICTS = ("ACCEPT", "REJECT", "ABSTAIN")
+UNVERIFIED_LEVEL = "SOURCE_A_ONLY"
+ALL_MODELS = "ALL"
+
+
+def ratio(num: int, den: int) -> dict:
+    return {"num": num, "den": den, "value": (num / den) if den else "undefined"}
+
+
+def binary_metrics(pairs) -> dict:
+    """pairs: iterable of (label_verdict in ACCEPT/REJECT, verifier_verdict)."""
+    c = Counter(pairs)
+    correct = sum(v for (g, _), v in c.items() if g == "ACCEPT")
+    wrong = sum(v for (g, _), v in c.items() if g == "REJECT")
+    n = correct + wrong
+    accepted = c[("ACCEPT", "ACCEPT")] + c[("REJECT", "ACCEPT")]
+    abstained = c[("ACCEPT", "ABSTAIN")] + c[("REJECT", "ABSTAIN")]
+    return {
+        "N": n,
+        "n_correct": correct,
+        "n_wrong": wrong,
+        "FAR": ratio(c[("REJECT", "ACCEPT")], wrong),
+        "FRR": ratio(c[("ACCEPT", "REJECT")], correct),
+        "accepted_precision": ratio(c[("ACCEPT", "ACCEPT")], accepted),
+        "coverage": ratio(accepted, n),
+        "abstain_rate": ratio(abstained, n),
+        "abstain_rate_correct": ratio(c[("ACCEPT", "ABSTAIN")], correct),
+        "abstain_rate_wrong": ratio(c[("REJECT", "ABSTAIN")], wrong),
+        "counts": {f"{g}->{v}": c[(g, v)] for g in ("ACCEPT", "REJECT") for v in VERDICTS},
+    }
+
+
+def u_metrics(pairs) -> dict:
+    """3-class confusion and macro-F1 over classes present in labels or predictions."""
+    c = Counter(pairs)
+    classes = [k for k in VERDICTS if any(g == k or p == k for g, p in c)]
+    per_class = {}
+    for k in classes:
+        tp = c[(k, k)]
+        fp = sum(v for (g, p), v in c.items() if p == k and g != k)
+        fn = sum(v for (g, p), v in c.items() if g == k and p != k)
+        f1 = (2 * tp / (2 * tp + fp + fn)) if (2 * tp + fp + fn) else "undefined"
+        per_class[k] = {"tp": tp, "fp": fp, "fn": fn, "precision": ratio(tp, tp + fp), "recall": ratio(tp, tp + fn), "f1": f1}
+    f1s = [v["f1"] for v in per_class.values() if v["f1"] != "undefined"]
+    return {
+        "N": sum(c.values()),
+        "confusion": {g: {p: c[(g, p)] for p in VERDICTS} for g in VERDICTS},
+        "per_class": per_class,
+        "macro_f1": (sum(f1s) / len(f1s)) if f1s else "undefined",
+    }
+
+
+def b0_outputs(cands) -> list[VerifierOutput]:
+    """B0: accept every candidate."""
+    return [VerifierOutput("B0", c.candidate_id, c.question_id, c.cache_key, "ACCEPT") for c in cands]
+
+
+def evaluate(labels: list[dict], cands: dict[str, Candidate], outputs: list[VerifierOutput], meta: dict) -> dict:
+    lab_by_id = {lab["candidate_id"]: lab for lab in labels}
+    excluded = Counter()
+    groups: dict[tuple, list] = defaultdict(list)  # (table, verifier, model) -> pairs
+
+    for out in outputs:
+        lab = lab_by_id.get(out.candidate_id)
+        cand = cands.get(out.candidate_id)
+        if lab is None or cand is None:
+            excluded["no_label_or_candidate"] += 1
+            continue
+        if out.question_id != cand.question_id or lab["question_id"] != cand.question_id:
+            excluded["question_id_mismatch"] += 1
+            continue
+        if out.candidate_cache_key and cand.cache_key and out.candidate_cache_key != cand.cache_key:
+            excluded["cache_key_mismatch"] += 1
+            continue
+        if cand.kind != "natural":
+            excluded["mock"] += 1
+            continue
+        if lab["gold_verdict"] is None:
+            excluded["review_required"] += 1
+            continue
+        q = meta.get(cand.question_id)
+        if q is None:
+            excluded["no_question_meta"] += 1
+            continue
+        if lab["eval_set"] == "U":
+            table = "U"
+        elif q["verification_level"] == UNVERIFIED_LEVEL:
+            table = "scope_unverified"
+        else:
+            table = "main"
+        if table != "U" and lab["gold_verdict"] not in ("ACCEPT", "REJECT"):
+            excluded["bad_main_label"] += 1
+            continue
+        pair = (lab["gold_verdict"], out.verdict)
+        groups[(table, out.verifier_id, cand.model_id)].append(pair)
+        groups[(table, out.verifier_id, ALL_MODELS)].append(pair)
+
+    # every natural, decided label should have an output from every verifier present
+    verifiers = sorted({o.verifier_id for o in outputs})
+    seen = {(o.verifier_id, o.candidate_id) for o in outputs}
+    missing = Counter()
+    for lab in labels:
+        cand = cands.get(lab["candidate_id"])
+        if cand is None or cand.kind != "natural" or lab["gold_verdict"] is None:
+            continue
+        for v in verifiers:
+            if (v, lab["candidate_id"]) not in seen:
+                missing[v] += 1
+
+    report = {"tables": {"main": {}, "scope_unverified": {}, "U": {}}, "excluded_outputs": dict(excluded), "missing_outputs": dict(missing)}
+    for (table, verifier, model), pairs in sorted(groups.items()):
+        m = u_metrics(pairs) if table == "U" else binary_metrics(pairs)
+        report["tables"][table].setdefault(verifier, {})[model] = m
+    report["label_counts"] = dict(Counter(
+        f"{lab['eval_set']}:{lab['gold_verdict'] or 'REVIEW_REQUIRED'}" for lab in labels
+    ))
+    return report
+
+
+def _fmt(m: dict) -> str:
+    v = m["value"]
+    return f"undefined ({m['num']}/{m['den']})" if v == "undefined" else f"{v:.3f} ({m['num']}/{m['den']})"
+
+
+def to_markdown(report: dict) -> str:
+    lines = []
+    titles = {"main": "Main", "scope_unverified": "Scope chưa xác minh (SOURCE_A_ONLY)"}
+    for table in ("main", "scope_unverified"):
+        lines += [f"## {titles[table]}", ""]
+        rows = report["tables"][table]
+        if not rows:
+            lines += ["(không có candidate)", ""]
+            continue
+        lines += [
+            "| Verifier | Model | N | FAR | FRR | Acc. Precision | Coverage | ABSTAIN | ABSTAIN (đúng) | ABSTAIN (sai) |",
+            "|---|---|---|---|---|---|---|---|---|---|",
+        ]
+        for verifier, by_model in rows.items():
+            for model, m in by_model.items():
+                lines.append(
+                    f"| {verifier} | {model} | {m['N']} | {_fmt(m['FAR'])} | {_fmt(m['FRR'])} | "
+                    f"{_fmt(m['accepted_precision'])} | {_fmt(m['coverage'])} | {_fmt(m['abstain_rate'])} | "
+                    f"{_fmt(m['abstain_rate_correct'])} | {_fmt(m['abstain_rate_wrong'])} |"
+                )
+        lines.append("")
+    lines += ["## Tập U", ""]
+    if not report["tables"]["U"]:
+        lines += ["(không có candidate)", ""]
+    for verifier, by_model in report["tables"]["U"].items():
+        for model, m in by_model.items():
+            f1 = m["macro_f1"]
+            f1s = f1 if f1 == "undefined" else f"{f1:.3f}"
+            lines += [f"**{verifier} / {model}**: N = {m['N']}, macro-F1 = {f1s}", "",
+                      "| nhãn \\ verifier | ACCEPT | REJECT | ABSTAIN |", "|---|---|---|---|"]
+            for g in VERDICTS:
+                row = m["confusion"][g]
+                lines.append(f"| {g} | {row['ACCEPT']} | {row['REJECT']} | {row['ABSTAIN']} |")
+            lines.append("")
+    lines += ["## Đếm", "", f"- Nhãn: {report['label_counts']}",
+              f"- Output bị loại: {report['excluded_outputs']}",
+              f"- Thiếu output: {report['missing_outputs']}", ""]
+    return "\n".join(lines)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Verifier metrics (GOLD_POLICY section 6).")
+    ap.add_argument("--labels", required=True)
+    ap.add_argument("--candidates", nargs="*", default=[], help="candidate JSONL files (candidate/1.0 or 0.1)")
+    ap.add_argument("--run", action="append", default=[], metavar="DIR=MANIFEST_HASH", help="frozen run directory pinned by its manifest hash (repeatable)")
+    ap.add_argument("--outputs", nargs="*", default=[], help="verifier_output JSONL files")
+    ap.add_argument("--gold", required=True, help="qa_gold.jsonl (verification_level)")
+    ap.add_argument("--u-stress")
+    ap.add_argument("--with-b0", action="store_true", help="add B0 (accept-all) outputs")
+    ap.add_argument("--out-json")
+    ap.add_argument("--out-md")
+    args = ap.parse_args(argv)
+
+    labels = read_jsonl(args.labels)
+    cand_list = collect_candidates(args.candidates, args.run)
+    outputs = load_verifier_outputs(args.outputs)
+    if args.with_b0:
+        outputs += b0_outputs(cand_list)
+    report = evaluate(labels, {c.candidate_id: c for c in cand_list}, outputs, load_question_meta(args.gold, args.u_stress))
+    md = to_markdown(report)
+    if args.out_json:
+        Path(args.out_json).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out_json).write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    if args.out_md:
+        Path(args.out_md).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out_md).write_text(md, encoding="utf-8")
+    if not args.out_json and not args.out_md:
+        sys.stdout.reconfigure(encoding="utf-8")
+        print(md)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
