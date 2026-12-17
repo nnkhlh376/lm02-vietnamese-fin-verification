@@ -75,22 +75,28 @@ def codes(result):
         op("div", op("sub", C, P), P),  # no x100: percent vs fraction is the Unit check's
         op("sub", op("mul", op("div", C, P), const(100)), const(100)),  # c / b * 100 - 100
         op("mul", op("sub", op("div", C, P), const(1)), const(100)),  # (c / b - 1) * 100
-        op("div", op("sub", op("mul", C, const(100)), op("mul", P, const(100))), P),
         op("mul", op("div", op("div", op("sub", C, P), const(1e9)), op("div", P, const(1e9))), const(100)),
     ],
-    ids=["textbook", "100_first", "no_times_100", "ratio_times_100_minus_100", "ratio_minus_one", "scaled_operands", "in_billions"],
+    ids=["textbook", "100_first", "no_times_100", "ratio_times_100_minus_100", "ratio_minus_one", "in_billions"],
 )
 def test_equivalent_growth_forms_match_with_the_right_roles(program):
     found = matches(evaluate(program), REGISTRY["growth"])
     assert any(m.assignment == {"compare": (REV, 2025), "base": (REV, 2024)} and m.k == 1 for m in found)
 
 
-def test_a_power_of_ten_slip_is_k_not_a_different_formula():
-    # x100 and 1e3/1e6/1e9 are unit conversions for the executor, so x100 twice is still k = 1;
-    # a power of ten that is not a registered scale (0.01) is plain arithmetic and shows in k
-    assert {m.k for m in matches(evaluate(op("mul", growth(C, P, P), const(100))), REGISTRY["growth"])} == {1.0}
-    (m,) = [m for m in matches(evaluate(op("mul", growth(C, P, P), const(0.01))), REGISTRY["growth"]) if m.k > 0]
-    assert m.k == pytest.approx(0.01)
+@pytest.mark.parametrize(
+    "program, k",
+    [
+        (op("mul", growth(C, P, P), const(100)), 100),  # x100 twice: the second is arithmetic
+        (op("div", op("sub", op("mul", C, const(100)), op("mul", P, const(100))), P), 100),  # x100 on money
+        (op("mul", growth(C, P, P), const(0.01)), 0.01),
+    ],
+    ids=["times_100_twice", "times_100_on_money", "times_0.01"],
+)
+def test_a_power_of_ten_slip_is_k_not_a_different_formula(program, k):
+    # same formula, wrong scale: the Unit check reports it, not Formula
+    (m,) = matches(evaluate(program), REGISTRY["growth"])
+    assert m.k == pytest.approx(k)
 
 
 @pytest.mark.parametrize(
@@ -155,9 +161,10 @@ def test_growth_reversed_order_is_the_size_of_a_decrease():
     assert codes(fcheck(GROWTH_DOWN, growth(C, P, P))) == (PASS, [])
 
 
-def test_growth_reversed_order_without_direction_passes_with_a_note():
+def test_growth_reversed_order_without_direction_is_wrong_order():
+    # with no direction the result is signed compare - base (policy 2.1 item 2)
     r = fcheck(GROWTH_NEUTRAL, growth(P, C, P))
-    assert codes(r) == (PASS, []) and r.details["order"] == "base - compare"
+    assert codes(r) == (FAIL, ["WRONG_FORMULA_ORDER"]) and r.details["order"] == "base - compare"
 
 
 def test_base_year_after_compare_year():
@@ -245,7 +252,7 @@ def test_difference():
     assert codes(fcheck(DIFF_UP, op("div", op("sub", C, P), const(1e9)))) == (PASS, [])
     assert codes(fcheck(DIFF_UP, op("sub", P, C))) == (FAIL, ["WRONG_FORMULA_ORDER"])
     assert codes(fcheck(DIFF_DOWN, op("sub", P, C))) == (PASS, [])
-    assert codes(fcheck(DIFF_NEUTRAL, op("sub", P, C))) == (PASS, [])
+    assert codes(fcheck(DIFF_NEUTRAL, op("sub", P, C))) == (FAIL, ["WRONG_FORMULA_ORDER"])
     assert codes(fcheck(DIFF_UP, growth(C, P, P))) == (FAIL, ["WRONG_FORMULA_OPERATION"])
 
 
@@ -418,3 +425,82 @@ def test_cli_runs_full_p1(tmp_path):
     assert main(["--inputs", str(inputs), "--candidates", str(cands), "--out", str(out)]) == 0
     rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
     assert [(r["verdict"], r["reason_codes"]) for r in rows] == [("ACCEPT", []), ("REJECT", ["WRONG_FORMULA_DENOMINATOR"])]
+
+
+# ----------------------------------------------------------------- review checklist (P1 end to end)
+# Every case runs the full P1 on the policy 8 table (2024 = 400 tỷ, 2025 = 500 tỷ).
+
+LOOKUP_Q = "Doanh thu thuần của XYZ năm 2025 là bao nhiêu tỷ đồng?"
+MARGIN_Q = "Biên lợi nhuận gộp năm 2024 của XYZ là bao nhiêu phần trăm?"
+DECREASING = {2023: 380 * B, 2024: 500 * B, 2025: 400 * B}
+
+
+def p1_table(values=None, years=(2023, 2024, 2025)):
+    ctx = policy8_table(years)
+    if values:
+        for row in ctx["rows"]:
+            row["value"] = values[row["year"]]
+    ctx["rows"].append({"item_code": GP, "item_name": "Lãi gộp", "year": 2024, "value": 100 * B, "unit": "VND"})
+    return ctx
+
+
+def p1(question, program, answer, unit="percent", scale=None, ctx=None):
+    out = P1Verifier(default_checks()).verify("Q1", question, p1_cand(program, answer, unit, scale), ctx or p1_table())
+    return out["verdict"], out["reason_codes"]
+
+
+MARGIN_PROGRAM = op("mul", op("div", ref(GP, 2024), P), const(100))
+
+
+@pytest.mark.parametrize(
+    "question, program, answer, unit, scale, ctx, expected",
+    [
+        (GROWTH_UP, growth(C, P, P), 25.0, "percent", None, None, ("ACCEPT", [])),
+        (GROWTH_UP, op("mul", growth(C, P, P), const(100)), 25.0, "percent", None, None, ("REJECT", ["WRONG_UNIT_SCALE"])),
+        (LOOKUP_Q, op("mul", C, const(100)), 500.0, "VND", "billion", None, ("REJECT", ["CALC_MISMATCH"])),
+        (GROWTH_UP, growth(C, P, P), -25.0, "percent", None, None, ("REJECT", ["CALC_MISMATCH"])),
+        (LOOKUP_Q, op("neg", C), -500.0, "VND", "billion", None, ("REJECT", ["WRONG_FORMULA_OPERATION"])),
+        (LOOKUP_Q, C, -500.0, "VND", "billion", None, ("REJECT", ["CALC_MISMATCH"])),
+        (MARGIN_Q, op("neg", MARGIN_PROGRAM), -25.0, "percent", None, None, ("REJECT", ["WRONG_FORMULA_OPERATION"])),
+        (MARGIN_Q, MARGIN_PROGRAM, -25.0, "percent", None, None, ("REJECT", ["CALC_MISMATCH"])),
+        (GROWTH_NEUTRAL, growth(P, C, P), 25.0, "percent", None, None, ("REJECT", ["WRONG_FORMULA_ORDER"])),
+        (GROWTH_DOWN, growth(C, P, P), 25.0, "percent", None, None, ("REJECT", ["WRONG_FORMULA_ORDER"])),
+        (GROWTH_DOWN, growth(P, C, P), 20.0, "percent", None, p1_table(DECREASING), ("ACCEPT", [])),
+        (GROWTH_DOWN, growth(C, P, P), 20.0, "percent", None, p1_table(DECREASING), ("ACCEPT", [])),
+        (GROWTH_DOWN, growth(C, P, P), -20.0, "percent", None, p1_table(DECREASING), ("ACCEPT", [])),
+        (GROWTH_UP, growth(C, P, P), 25.0, "percent", None, p1_table(years=(2023, 2025)), ("ABSTAIN", ["MISSING_EVIDENCE"])),
+        (GROWTH_UP, growth(C, P, C), 20.0, "percent", None, p1_table(years=(2023, 2025)), ("REJECT", ["WRONG_FORMULA_DENOMINATOR", "MISSING_EVIDENCE"])),
+    ],
+    ids=[
+        "growth_correct",
+        "growth_times_100_twice",
+        "lookup_times_100",
+        "increase_answered_negative",
+        "lookup_negated_program",
+        "lookup_negative_answer",
+        "share_negated_program",
+        "share_negative_answer",
+        "neutral_growth_reversed",
+        "decrease_asked_data_increased",
+        "decrease_as_base_minus_compare",
+        "decrease_as_positive_size",
+        "decrease_as_signed_result",
+        "missing_evidence_only",
+        "missing_evidence_and_formula_error",
+    ],
+)
+def test_review_checklist(question, program, answer, unit, scale, ctx, expected):
+    assert p1(question, program, answer, unit, scale, ctx) == expected
+
+
+def test_review_checklist_ratio_minus_one_accepts_once_allowed(monkeypatch):
+    program = op("mul", op("sub", op("div", C, P), const(1)), const(100))
+    assert p1(GROWTH_UP, program, 25.0) == ("ABSTAIN", ["PROGRAM_NOT_GROUNDED"])
+    monkeypatch.setattr(registry, "GROWTH_RATIO_MINUS_ONE_ALLOWED", True)
+    assert p1(GROWTH_UP, program, 25.0) == ("ACCEPT", [])
+
+
+@pytest.mark.xfail(strict=True, reason="needs option (b) on #56: Evidence/Period still hide WRONG_PERIOD when evidence is missing")
+def test_review_checklist_missing_evidence_and_wrong_period_rejects():
+    ctx = p1_table(years=(2023, 2025))  # 2024 missing; the candidate uses 2023, which exists
+    assert p1(GROWTH_UP, growth(C, ref(REV, 2023), ref(REV, 2023)), 31.6, ctx=ctx)[0] == "REJECT"

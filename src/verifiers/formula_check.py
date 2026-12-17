@@ -36,11 +36,16 @@ Rules:
 4. The program computes no assignment of the formula: WRONG_FORMULA_OPERATION.
 5. It does, but the denominator role holds the wrong operand (growth ``(c - b) / c``,
    share ``whole / part``): WRONG_FORMULA_DENOMINATOR.
-6. It does with the right roles but as ``base - compare`` (sign flipped): for an "increase"
-   question WRONG_FORMULA_ORDER (B2 compares magnitudes and cannot see this, policy 4.3);
-   for "decrease" it is the positive size of the decrease (policy 2.1 item 2) and PASSes;
-   for a question with no direction it PASSes with a note (decision open, see PR).
-7. Otherwise PASS.
+6. It does with the right roles but with the sign flipped (``k < 0``):
+   - growth / difference, ``base - compare``: for a "decrease" question it is the size of
+     the decrease (policy 2.1 item 2) and PASSes; otherwise the result is signed
+     ``compare - base`` (policy 2.1 item 2), so WRONG_FORMULA_ORDER. B2 compares magnitudes
+     and cannot see this (policy 4.3);
+   - lookup / share_margin, ``-v`` or ``-part / whole``: no such formula,
+     WRONG_FORMULA_OPERATION.
+7. Otherwise PASS. ``details["k"]`` is the factor between the program and the formula; the
+   Calculation check reads its sign to orient the candidate's result before it checks the
+   sign of the answer.
 """
 
 from __future__ import annotations
@@ -168,15 +173,15 @@ def formula_check(ctx: CheckContext) -> CheckResult:
         match = agreeing[0]
         details["roles"] = {role: list(cell) for role, cell in match.assignment.items()}
         details["k"] = match.k
-        if operation in ("growth", "difference") and match.k < 0:
-            direction = spec.get("direction")
+        if match.k < 0 and operation in ("growth", "difference"):
             details["order"] = "base - compare"
-            if direction == "increase":
-                codes.append("WRONG_FORMULA_ORDER")
-            elif direction == "decrease":
+            if spec.get("direction") == "decrease":
                 details["note"] = "size of a decrease written as base - compare (policy 2.1)"
             else:
-                details["note"] = "base - compare for a question with no direction"
+                codes.append("WRONG_FORMULA_ORDER")
+        elif match.k < 0:
+            details["note"] = f"{operation} with its sign flipped"
+            codes.append("WRONG_FORMULA_OPERATION")
         return result_from_codes(CHECK_NAME, codes, details=details)
 
     resolved = [(m, intended) for m, intended in judged if intended is not None]

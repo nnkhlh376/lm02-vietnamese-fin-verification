@@ -23,6 +23,19 @@ The comparison of the stated answer with the program result is exactly B2's
    right and the Unit check reports WRONG_UNIT_SCALE / WRONG_UNIT_TYPE: PASS here, with a
    note. Any other mismatch is CALC_MISMATCH -> FAIL. One error, one code (policy 8: wrong
    scale gives WRONG_UNIT_SCALE only).
+7. Sign of the answer (P1 only; B2 compares magnitudes on purpose, policy 4.3). The
+   candidate's growth / difference result is first oriented like the registry formula:
+   times -1 when the Formula check matched it with ``k < 0`` (``base - compare``, which
+   Formula already reports unless the question asks for a decrease). Lookup / share_margin
+   are not oriented: a negated program is Formula's WRONG_FORMULA_OPERATION, and the answer
+   is compared with the program as written, so one error gives one code. Then:
+   - "decrease" question (growth / difference): a positive answer is the size of the
+     decrease and needs a result < 0; positive answer and result > 0 claims a decrease
+     the data does not show: WRONG_FORMULA_ORDER (policy 2.1 item 2). A negative answer
+     is the signed result (or, for a result > 0, a negative decrease) and is accepted;
+   - any other question: the answer has the sign of the result, else CALC_MISMATCH.
+   Growth / difference are checked only when the Formula check gave ``k`` (it is absent
+   in ablation E3-B); lookup / share_margin always. A zero answer or result has no sign.
 
 When the executor succeeds, ``details["program_value"]`` is the program's result in base
 units: VND, VND per share, or percentage points for a ratio. The executor tracks units, so
@@ -127,11 +140,39 @@ def calculation_check(ctx: CheckContext) -> CheckResult:
     elif b2["verdict"] != "ACCEPT":
         raise RuntimeError(f"B2 gave {b2['verdict']} {b2['reason_codes']} after a successful execution")
 
-    if any(c == "CALC_MISMATCH" for c in codes):
+    if "CALC_MISMATCH" not in codes:
+        sign_code = _answer_sign_code(ctx, program_value, candidate["parsed_answer"], details)
+        if sign_code:
+            codes.append(sign_code)
+
+    if any(c in ("CALC_MISMATCH", "WRONG_FORMULA_ORDER") for c in codes):
         return CheckResult(CHECK_NAME, FAIL, codes, details=details)
     if codes:
         return CheckResult(CHECK_NAME, UNKNOWN, codes, details=details)
     return CheckResult(CHECK_NAME, PASS, details=details)
+
+
+def _answer_sign_code(ctx: CheckContext, program_value: float, answer: float, details: dict[str, Any]) -> str | None:
+    """Rule 7. Returns the reason code for a wrong answer sign, or None."""
+    operation, direction = ctx.spec.get("operation"), ctx.spec.get("direction")
+    formula = ctx.results.get("formula")
+    k = formula.details.get("k") if formula is not None else None
+    if operation in ("growth", "difference") and not isinstance(k, (int, float)):
+        return None  # orientation unknown (no formula match, or ablation E3-B)
+    flip = operation in ("growth", "difference") and k < 0
+    result = -program_value if flip else program_value
+    if answer == 0 or result == 0:
+        return None
+    details["oriented_result"] = result
+    if operation in ("growth", "difference") and direction == "decrease":
+        if answer > 0 and result > 0:
+            details["sign"] = "a decrease is claimed but the result is an increase"
+            return "WRONG_FORMULA_ORDER"
+        return None
+    if (answer > 0) != (result > 0):
+        details["sign"] = "the answer and the result have opposite signs"
+        return "CALC_MISMATCH"
+    return None
 
 
 def _scale_off(candidate: Mapping[str, Any], program_value: float, percent_like: bool) -> bool:
