@@ -1,6 +1,6 @@
 """Calculation check of P1, over the safe executor and B2 of #6 (issue #25).
 
-Contract: docs/FORMULA_POLICY.md v1.1 sections 4.1, 4.2, 5, 6, 8; proposed_verifier.py.
+Contract: docs/FORMULA_POLICY.md v1.3 sections 4.1, 4.2, 5, 6, 8; proposed_verifier.py.
 
 The comparison of the stated answer with the program result is exactly B2's
 (``calculation.run_b2``), so P1 and B2 share one tolerance rule (policy 5). What P1 adds:

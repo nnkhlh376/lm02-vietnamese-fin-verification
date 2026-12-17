@@ -1,6 +1,6 @@
 """Formula Registry of P1 (issue #18).
 
-Contract: docs/FORMULA_POLICY.md v1.1 sections 2 (operations and operand roles), 2.1
+Contract: docs/FORMULA_POLICY.md v1.3 sections 2 (operations and operand roles), 2.1
 (conventions), 4.1 (constants in a program).
 
 The registry says, for each in-scope operation, which operand roles it has and what the

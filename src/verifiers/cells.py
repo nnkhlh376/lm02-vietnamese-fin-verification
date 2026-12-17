@@ -1,7 +1,7 @@
 """Cell helpers shared by the P1 checks (issue #24).
 
 One definition of "cited", "used" and "required" cells, so the Evidence and Period checks
-cannot drift apart (FORMULA_POLICY v1.1 section 4.1, candidate_schema.json cell_ref):
+cannot drift apart (FORMULA_POLICY v1.3 section 4.1, candidate_schema.json cell_ref):
 
 - a cell is ``(item_code, year)``; ticker, statement and scope come from the table;
 - *cited* cells: ``evidence_refs`` plus the ``ref`` leaves of ``program``;

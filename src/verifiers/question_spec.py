@@ -1,6 +1,6 @@
 """Question Specification parser, rules-first (issue #7).
 
-Contract: docs/FORMULA_POLICY.md v1.1 section 3 and schemas/question_spec_schema.json v1.1.
+Contract: docs/FORMULA_POLICY.md v1.3 section 3 and schemas/question_spec_schema.json v1.1.
 
 Input is ``question_vi`` plus the visible table metadata only: ticker, statement, scope,
 years and the item_code/item_name list. The parser never receives a candidate or gold, and

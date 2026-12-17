@@ -1,6 +1,6 @@
 """Formula check of P1 (issue #18).
 
-Contract: docs/FORMULA_POLICY.md v1.1 sections 2, 2.1, 6, 7, 8; registry in
+Contract: docs/FORMULA_POLICY.md v1.3 sections 2, 2.1, 6, 7, 8; registry in
 ``formula_registry.py``.
 
 Question: does the candidate's program compute the formula the question asks for, with each

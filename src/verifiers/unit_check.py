@@ -1,6 +1,6 @@
 """Unit/Scale check of P1 (issue #24).
 
-Contract: docs/FORMULA_POLICY.md v1.1 sections 5 and 6. Cell definitions: cells.py.
+Contract: docs/FORMULA_POLICY.md v1.3 sections 5 and 6. Cell definitions: cells.py.
 
 Question: are the units and scale words of the answer, and of the cells it rests on, the
 ones the question asks for? The check does not judge the formula or recompute the answer.

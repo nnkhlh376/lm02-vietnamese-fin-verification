@@ -1,6 +1,6 @@
 """Period/Scope check of P1 (issue #24).
 
-Contract: docs/FORMULA_POLICY.md v1.1 sections 5, 6 and 7. Cell definitions: cells.py.
+Contract: docs/FORMULA_POLICY.md v1.3 sections 5, 6 and 7. Cell definitions: cells.py.
 
 Question: are the periods and the scope of the evidence the ones the question asks for?
 The check reads table metadata and the candidate's cell references, never values.

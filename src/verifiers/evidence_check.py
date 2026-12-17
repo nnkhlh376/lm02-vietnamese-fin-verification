@@ -1,6 +1,6 @@
 """Evidence check of P1 (issue #24).
 
-Contract: docs/FORMULA_POLICY.md v1.1 sections 4.1, 6 and 7.
+Contract: docs/FORMULA_POLICY.md v1.3 sections 4.1, 6 and 7.
 
 Question: do the cells the candidate cites exist in the visible table, and are they the
 items the Question Spec asks for? A number that happens to match is never enough: the check

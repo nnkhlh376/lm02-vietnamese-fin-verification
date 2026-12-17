@@ -1,6 +1,6 @@
 """P1 proposed verifier: runs the checks and aggregates one verdict (issue #25).
 
-Contract: docs/FORMULA_POLICY.md v1.1 sections 5, 6, 7; PROJECT_CONTEXT.md 4.2, 4.3, 6, 9.
+Contract: docs/FORMULA_POLICY.md v1.3 sections 5, 6, 7; PROJECT_CONTEXT.md 4.2, 4.3, 6, 9.
 
 Input: ``question_id``, ``question_vi``, one candidate record and the question's
 ``visible_context``. No gold/label field may be present; the verifier has no parameter for

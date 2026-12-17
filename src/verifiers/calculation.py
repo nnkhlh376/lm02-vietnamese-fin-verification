@@ -1,6 +1,6 @@
 """Safe executor and baseline B2 (calculation-only), issue #6.
 
-Contract: docs/FORMULA_POLICY.md v1.1, sections 4 (executor, B2) and 5 (units, tolerance).
+Contract: docs/FORMULA_POLICY.md v1.3, sections 4 (executor, B2) and 5 (units, tolerance).
 
 The executor evaluates a candidate's program tree against the visible table only:
 - leaves are ``{"ref": {"item_code", "year"}}`` (a table cell) or ``{"const": number}``;
