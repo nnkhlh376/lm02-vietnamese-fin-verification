@@ -24,9 +24,9 @@ requires, with a year the spec does not ask for for that item: WRONG_PERIOD (e.g
 cells of another item are WRONG_OPERAND_ITEM, both reported by the Evidence check; a
 required cell the candidate never uses is MISSING_EVIDENCE there too. One error, one code.
 
-While a required cell is missing from the visible table (the U questions), year
-substitution is not reported, only recorded in ``details``: same pending team decision as
-in evidence_check (#24, (a) vs (b)). Table metadata is still checked.
+While a required cell is missing from the visible table (the U questions), a substituted
+year that exists is still WRONG_PERIOD: option (b) of #56, as in evidence_check. Table
+metadata is still checked.
 
 Ticker: the spec has no ticker. The parser marks a question that names another company than
 the table as UNKNOWN (SPEC_UNKNOWN), so this check is NOT_APPLICABLE for it.
@@ -103,10 +103,8 @@ def check_period(spec: Mapping[str, Any], candidate: Mapping[str, Any], visible_
     wrong = [c for c in used_cells(candidate) if c in table and c[0] in required_years and c[1] not in required_years[c[0]]]
     if wrong:
         details["wrong_period"] = as_lists(wrong)
-        missing = [c for c in required if c[0] is None or c not in table]
-        if missing:
-            details["wrong_period_not_reported"] = "a required cell is missing from the table (MISSING_EVIDENCE, #24 decision pending)"
-        else:
-            codes.append("WRONG_PERIOD")
+        # Option (b), #56: a substituted year that exists in the table is an error of the
+        # candidate even when a required cell is missing (PROJECT_CONTEXT 9 case 7).
+        codes.append("WRONG_PERIOD")
 
     return result_from_codes(CHECK_NAME, codes, flags, details)

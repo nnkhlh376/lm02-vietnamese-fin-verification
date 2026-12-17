@@ -104,7 +104,6 @@ def test_full_multiplication_in_numerator(h8, multiply_first):
     assert (out["verdict"], out["reason_codes"]) == ("ACCEPT", []), out
 
 
-@pytest.mark.xfail(strict=True, reason="option (b) not adopted yet (#56): Evidence/Period still hide WRONG_PERIOD when the base is missing")
 def test_full_option_b_wrong_year_with_missing_base(h8):
     h = h8
     ctx = h.policy8_table(years=(2023, 2025))
