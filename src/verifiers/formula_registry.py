@@ -83,10 +83,10 @@ _LOW, _HIGH = 10.0, 1000.0
 _SAME_K = 1e-9  # relative; the executor's rounding is ~1e-16
 _MAX_POWER = 12
 
-# FORMULA_POLICY 4.1 allows only 100 and scale factors as constants, so (c / b - 1) * 100 is
-# PROGRAM_NOT_GROUNDED today. The structured exception proposed on #56 is implemented here and
-# off until the team agrees; turning it on is this one line (tests cover both settings).
-GROWTH_RATIO_MINUS_ONE_ALLOWED = False
+# FORMULA_POLICY v1.3 section 4.1 (#64): besides 100 and scale factors, one constant 1 is
+# grounded in the registered growth form (c / b - 1) * 100. On by that decision; False gives
+# the v1.1/v1.2 rule back (tests cover both settings).
+GROWTH_RATIO_MINUS_ONE_ALLOWED = True
 
 
 class NotAssessable(Exception):
