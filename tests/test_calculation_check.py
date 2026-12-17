@@ -187,6 +187,22 @@ def test_pure_unit_errors_are_left_to_unit_check(answer, unit, scale, note):
     assert r.status == PASS and r.details["left_to_unit"] == note
 
 
+def test_program_in_vnd_with_the_asked_percent_unit_is_calc_mismatch():
+    # Review of #59 (Trang): the answer claims percent, as the question asks, but the program
+    # gives VND. The Unit check compares claim with spec only, so it cannot see this.
+    for answer in (25.0, 100.0, -3.0):
+        r = calc(cand(DIFF, answer, "percent"))
+        assert (r.status, r.reason_codes) == (FAIL, ("CALC_MISMATCH",)), answer
+        assert "left_to_unit" not in r.details
+
+
+def test_program_in_vnd_with_the_asked_percent_unit_rejects_in_p1():
+    ctx = table()
+    p1 = P1Verifier(default_checks(formula=lambda c: CheckResult("formula", PASS)))
+    out = p1.verify("Q1", GROWTH_Q, cand(DIFF, 25.0, "percent"), ctx)
+    assert out["verdict"] == "REJECT" and "CALC_MISMATCH" in out["reason_codes"]
+
+
 # ----------------------------------------------------------------- P1 end to end (formula stand-in)
 
 
@@ -250,3 +266,34 @@ def test_wrong_denominator_passes_b2_side():
     """B2 cannot see a wrong denominator: calculation PASSes, only formula can reject."""
     out = verify(p1(), cand(WRONG_DENOM, 20.0))
     assert out["check_results"]["calculation"] == PASS and out["verdict"] == "ACCEPT"
+
+
+# ----------------------------------------------------------------- ablation E3-B (no Formula check)
+
+
+def e3b():
+    return P1Verifier(default_checks(formula=None), ablation="E3-B")
+
+
+@pytest.mark.parametrize(
+    "program, answer, verdict, codes",
+    [
+        (GROWTH, 25.0, "ACCEPT", []),
+        (GROWTH, -25.0, "REJECT", ["CALC_MISMATCH"]),  # review of #62 (Trang): was ACCEPT
+        (GROWTH_NO_100, -25.0, "REJECT", ["CALC_MISMATCH"]),
+    ],
+    ids=["right_sign", "increase_answered_negative", "increase_answered_negative_no_100"],
+)
+def test_e3b_holds_the_answer_sign_to_the_program(program, answer, verdict, codes):
+    out = verify(e3b(), cand(program, answer))
+    assert (out["verdict"], out["reason_codes"]) == (verdict, codes), out["checks"]
+    assert out["ablation"] == "E3-B"
+
+
+def test_e3b_does_not_check_the_direction_of_a_decrease_question():
+    # Documented limitation: without the formula, "giảm 25%" (size of the decline) cannot be
+    # told from a wrong sign, so E3-B does not check it; full P1 does (WRONG_FORMULA_ORDER).
+    q = "Doanh thu thuần năm 2025 của XYZ giảm bao nhiêu phần trăm so với năm 2024?"
+    out = verify(e3b(), cand(GROWTH, 25.0), q=q)
+    assert out["verdict"] == "ACCEPT"
+    assert "not checked" in out["checks"]["calculation"]["details"]["sign"]

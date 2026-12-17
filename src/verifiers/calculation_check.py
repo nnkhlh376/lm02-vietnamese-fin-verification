@@ -166,7 +166,13 @@ def calculation_check(ctx: CheckContext) -> CheckResult:
     details["b2"] = {k: b2["details"].get(k) for k in ("computed", "answer", "compared_in", "tolerance", "signs_agree", "unit_conflict")}
     if b2["verdict"] == "REJECT" and "CALC_MISMATCH" in b2["reason_codes"]:
         if "unit_conflict" in b2["details"]:
-            details["left_to_unit"] = "unit type"
+            if _unit_check_reports_type(ctx.spec, candidate):
+                details["left_to_unit"] = "unit type"
+            else:
+                # The claimed unit is the one asked for, but the program gives another
+                # dimension (e.g. VND for a percent answer): the Unit check compares the
+                # claim with the spec only and cannot see it. As B2 and gold: CALC_MISMATCH.
+                codes.append("CALC_MISMATCH")
         elif _scale_off(candidate, program_value, percent_like):
             details["left_to_unit"] = "scale factor"
         elif _matches_formula_value(ctx, candidate, program_value, percent_like):
@@ -196,15 +202,25 @@ def _answer_sign_code(ctx: CheckContext, program_value: float, answer: float, de
     """Rule 7. Returns the reason code for a wrong answer sign, or None."""
     operation, direction = ctx.spec.get("operation"), ctx.spec.get("direction")
     formula = ctx.results.get("formula")
-    k = formula.details.get("k") if formula is not None else None
-    if operation in ("growth", "difference") and not isinstance(k, (int, float)):
-        return None  # orientation unknown (no formula match, or ablation E3-B)
-    flip = operation in ("growth", "difference") and k < 0
+    oriented = operation in ("growth", "difference")
+    if oriented and formula is None:
+        # Ablation E3-B (no Formula check): the program's orientation is unknown, so the
+        # answer is held to the program as written (B2's signs_agree). A "decrease" answered
+        # by its size cannot be told from a wrong sign without the formula: not checked.
+        if direction == "decrease":
+            details["sign"] = "not checked: decrease question without the Formula check (E3-B)"
+            return None
+        oriented, k = False, 1
+    else:
+        k = formula.details.get("k") if formula is not None else None
+    if oriented and not isinstance(k, (int, float)):
+        return None  # orientation unknown: no formula match (the Formula check reports it)
+    flip = oriented and k < 0
     result = -program_value if flip else program_value
     if answer == 0 or result == 0:
         return None
     details["oriented_result"] = result
-    if operation in ("growth", "difference") and direction == "decrease":
+    if oriented and direction == "decrease":
         if result > 0:
             details["sign"] = "a decrease is asked and answered but the data show an increase"
             return "WRONG_FORMULA_ORDER"
@@ -225,6 +241,15 @@ def _matches_formula_value(ctx: CheckContext, candidate: Mapping[str, Any], prog
     scale = {None: 1.0, "unit": 1.0, "thousand": 1e3, "million": 1e6, "billion": 1e9}.get(candidate.get("claimed_scale"), 1.0)
     stated = candidate["parsed_answer"] * (1.0 if percent_like else scale)
     return _close(stated * abs(k), program_value)
+
+
+_KNOWN_UNITS = frozenset({"VND", "percent", "VND_per_share"})
+
+
+def _unit_check_reports_type(spec: Mapping[str, Any], candidate: Mapping[str, Any]) -> bool:
+    """The Unit check reports WRONG_UNIT_TYPE: claimed and asked units are known and differ."""
+    want, claimed = spec.get("output_unit"), candidate.get("claimed_unit")
+    return want in _KNOWN_UNITS and claimed in _KNOWN_UNITS and want != claimed
 
 
 def _scale_off(candidate: Mapping[str, Any], program_value: float, percent_like: bool) -> bool:
