@@ -9,7 +9,7 @@ schema chi tiết của từng file do owner tương ứng chốt.
 | `cache/` | Cache cục bộ, output tạm | mọi người | — | **Không** (đã gitignore) |
 | `audit/` | Audit D2/D4 | Nhân | mọi người | Có |
 | `inputs/` | `qa_inputs.jsonl`: chỉ `question_id`, `question_vi` và visible table context; `u_inputs.jsonl`: cùng dạng cho tập U (bảng đã bỏ bằng chứng) | Nhân | **generator, B1, B2, P1**, evaluator | Có |
-| `gold/` | `qa_gold.jsonl`, `u_stress.jsonl`: đáp án, công thức, bằng chứng chuẩn; `pilot_tables.jsonl`, `pilot_report.json`: bảng logic đã dựng + QC | Nhân | **chỉ evaluator / audit** | Có (sau khi duyệt) |
+| `gold/` | `qa_gold.jsonl`, `u_stress.jsonl`: đáp án, công thức, bằng chứng chuẩn; `pilot_tables.jsonl`, `pilot_report.json`: bảng logic đã dựng + QC; `u_report.json`: tóm tắt tập U | Nhân | **chỉ evaluator / audit** | Có (sau khi duyệt) |
 | `labels/` | `labels.jsonl`: verdict chuẩn, loại lỗi, reviewer | Trang | **chỉ evaluator / audit** | Có (sau khi duyệt) |
 
 Quy tắc:
@@ -25,3 +25,18 @@ Quy tắc:
   `schemas/candidate_schema.json`. Candidate mock (`config.provider = "mock"`) lưu tách khỏi
   candidate tự nhiên.
 - Không dùng TEST để chỉnh prompt, công thức, ngưỡng hay policy.
+
+## Tập U (issue #21)
+
+`python -m src.data.build_u_stress` đọc `gold/qa_gold.jsonl` + `gold/pilot_tables.jsonl` và ghi lại
+`inputs/u_inputs.jsonl`, `gold/u_stress.jsonl`, `gold/u_report.json`. Chạy **sau** `generate_gold_qa.py`
+(script đó vẫn ghi 5 ca U pilot cũ; bước này thay chúng). Với bộ G2 của #20: thêm
+`--qa-gold data/gold/g2/qa_gold.jsonl --tables data/gold/g2/tables_verified.jsonl --out-dir <thư mục>`. Mỗi câu QA cho tối đa 2 ca:
+
+- `cell` (`U_C…`): bỏ một ô toán hạng và mọi ô cho phép suy ra lại nó qua đẳng thức trong bảng;
+  các năm khác và chỉ tiêu khác vẫn hiện.
+- `year` (`U_Y…`): bỏ cả năm chứa ô toán hạng.
+
+`context_removed.rows_removed` liệt kê ô đã bỏ (hoặc `ALL_ITEMS`); `remaining_sources_checked` ghi các
+kiểm tra đã chạy. Ca có cờ `near_value_cells = REVIEW` cần người xem ô gần giá trị có phải chỉ tiêu
+tương đương không.
