@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "generator_output_schema.json",
+  "title": "Model-written generator JSON (provisional gen_v1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["answer","unit","scale","evidence","expression","explanation_vi"],
+  "properties": {
+    "answer": {"type":["number","null"]},
+    "unit": {
+      "enum": ["VND","percent","VND_per_share","UNKNOWN"],
+      "description": "Unit the model states for parsed_answer. Same vocabulary as Question Spec output_unit. percent means 25 = 25% (FORMULA_POLICY section 5)."
+    },
+    "scale": {"enum":["unit","thousand","million","billion",null]},
+    "evidence": {"type":"array","items":{"$ref":"#/$defs/cell_ref"}},
+    "expression": {"type":["string","null"]},
+    "explanation_vi": {"type":"string"}
+  },
+  "$defs": {
+    "cell_ref": {
+      "type": "object",
+      "description": "One cell of the visible logical table: item_code x year. Ticker, statement and scope come from the table the question belongs to.",
+      "required": ["item_code","year"],
+      "additionalProperties": false,
+      "properties": {"item_code":{"type":"string","minLength":1},"year":{"type":"integer"}}
+    }
+  }
+}
