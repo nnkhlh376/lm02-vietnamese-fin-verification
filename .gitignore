@@ -40,3 +40,14 @@ outputs/
 # OS / editor
 .DS_Store
 Thumbs.db
+
+# LaTeX build output of paper/ (rebuild with latexmk; the PDF is shared separately)
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.fdb_latexmk
+paper/*.fls
+paper/*.log
+paper/*.out
+paper/*.synctex.gz
+paper/main.pdf
