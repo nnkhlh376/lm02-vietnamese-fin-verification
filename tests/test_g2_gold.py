@@ -274,7 +274,8 @@ def test_main_build_then_apply(tmp_path, fixture_data):
     prof.to_csv(audit / "data_profile.csv", index=False)
     unit.to_csv(audit / "unit_audit.csv", index=False)
     data = tmp_path / "data"
-    common = ["--parquet-dir", str(snap), "--audit-dir", str(audit), "--data-dir", str(data), "--n-firms", "4"]
+    common = ["--parquet-dir", str(snap), "--audit-dir", str(audit), "--data-dir", str(data), "--n-firms", "4",
+              "--splits", str(tmp_path / "no_split.json")]
     assert g2.main(["build", *common]) == 0
     gold = data / "gold" / "g2"
     assert len((gold / "qa_gold.jsonl").read_text(encoding="utf-8").splitlines()) == 24
@@ -294,3 +295,41 @@ def test_main_build_then_apply(tmp_path, fixture_data):
         assert g2.main(["apply-pdf", "--checks", str(done), *common]) == 0
         rep = json.loads((gold / "pdf_spotcheck_report.json").read_text(encoding="utf-8"))
         assert rep["n_qa_kept"] == 24 and rep["n_tables_pdf_spot_checked"] == 8
+
+
+# ------------------------------------------------------------ split DEV/TEST theo mã
+def test_split_file_is_by_ticker_and_dev_is_pilot():
+    spec = json.loads((ROOT / "data" / "splits" / "g2_ticker_split.json").read_text(encoding="utf-8"))
+    by = g2.load_split(ROOT / "data" / "splits" / "g2_ticker_split.json")
+    assert len(spec["DEV"]) == len(spec["TEST"]) == 10 and len(by) == 20
+    pilot = json.loads((ROOT / "data" / "gold" / "pilot_report.json").read_text(encoding="utf-8"))["tickers"]
+    assert sorted(spec["DEV"]) == sorted(pilot)
+
+
+def test_load_split_rejects_ticker_in_both(tmp_path):
+    f = tmp_path / "s.json"
+    f.write_text(json.dumps({"DEV": ["A", "B"], "TEST": ["B"]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="B"):
+        g2.load_split(f)
+
+
+def test_build_assigns_split_by_ticker(fixture_data):
+    tickers = [f"FIX{c}" for c in "ABCDEFGH"]
+    by = {t: ("DEV" if i % 2 else "TEST") for i, t in enumerate(tickers)}
+    o = g2.build(*fixture_data, n_firms=8, split_by_ticker=by)
+    assert all(q["split"] == by[q["company"]] for q in o["qa_gold"])
+    assert all(tb["split"] == by[tb["ticker"]] for tb in o["tables"])
+    sc = o["report"]["split_counts"]
+    assert sc["DEV"]["total"] == sc["TEST"]["total"] == 24
+    assert sum(v for k, v in sc["DEV"].items() if k != "total") == 24
+    # không mã nào ở hai split
+    dev = {q["company"] for q in o["qa_gold"] if q["split"] == "DEV"}
+    assert not dev & {q["company"] for q in o["qa_gold"] if q["split"] == "TEST"}
+    res = g2.apply_pdf(o["tables"], o["qa_gold"], o["qa_inputs"], _fill(o["todo"]))
+    assert res["summary"]["split_counts"] == sc
+    assert not [k for q in res["qa_inputs"] for k in _walk_keys(q) if k == "split"]
+
+
+def test_build_rejects_missing_ticker_in_split(fixture_data):
+    with pytest.raises(ValueError, match="thiếu mã"):
+        g2.build(*fixture_data, n_firms=8, split_by_ticker={"FIXA": "DEV"})
