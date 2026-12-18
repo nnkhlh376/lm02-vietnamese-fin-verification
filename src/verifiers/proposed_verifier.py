@@ -27,7 +27,9 @@ question whose spec is OK means nothing was verified for that part: the verdict 
 (no reason code), never ACCEPT. Every reason code and flag of every check is kept in the
 output. ``not_verified`` lists every enabled check that did not run to a result
 (NOT_APPLICABLE), whatever the verdict, so "checked and found an error" stays apart from
-"could not check" in error analysis.
+"could not check" in error analysis. When the spec is not OK no check runs, except that a
+candidate without a finite answer still gets NO_ANSWER (REJECT, policy 6): an unknown spec
+never turns a missing answer into ABSTAIN.
 
 Completeness: a verifier must be built with a check for each of formula, evidence, period,
 calculation and unit (question_spec is built in). Missing checks raise
@@ -56,9 +58,11 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
+from src.verifiers.calculation import _finite_number
 from src.verifiers.calculation_check import calculation_check
 from src.verifiers.check_result import (
     ABSTAIN,
+    FAIL,
     NOT_APPLICABLE,
     PASS,
     REASON_EFFECT,
@@ -234,6 +238,13 @@ class P1Verifier:
         else:
             for name in self.enabled[1:]:
                 results[name] = CheckResult(name, NOT_APPLICABLE, details={"why": f"spec status {spec['status']}"})
+            # Policy 6 (v1.3): a candidate without an answer cannot be correct, whatever else
+            # is unknown, so an unknown spec never turns NO_ANSWER into ABSTAIN (#62 review).
+            if not _finite_number(candidate.get("parsed_answer")):
+                codes = (["NO_PROGRAM"] if candidate.get("program") is None else []) + ["NO_ANSWER"]
+                results["calculation"] = CheckResult(
+                    "calculation", FAIL, codes, details={"why": f"spec status {spec['status']}; no parsed finite answer"}
+                )
 
         agg = aggregate(results, self.enabled)
         group = report_group(spec)
@@ -342,8 +353,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--ablation", default="full", choices=sorted(ABLATIONS))
     args = ap.parse_args(argv)
+    checks = {name: fn for name, fn in default_checks().items() if name not in ABLATIONS[args.ablation]}
     try:
-        verifier = P1Verifier(default_checks(), ablation=args.ablation)
+        verifier = P1Verifier(checks, ablation=args.ablation)
     except IncompleteVerifierError as exc:
         print(f"P1 not runnable yet: {exc}", file=sys.stderr)
         return 2

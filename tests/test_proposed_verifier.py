@@ -475,3 +475,91 @@ def test_loaders_reject_duplicates_and_orphans(tmp_path):
     cands.write_text(json.dumps(cand(qid="Q9")) + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="unknown question"):
         load_candidates(cands, loaded)
+
+
+# ----------------------------------------------------------------- review of #62 by Long (18/12)
+# End-to-end with the real checks: each case is one Long reported on the 40 pilot candidates.
+
+DECREASE_Q = "Doanh thu thuần năm 2025 của XYZ giảm bao nhiêu phần trăm so với năm 2024?"
+LOOKUP_Q = "Doanh thu thuần năm 2025 của XYZ là bao nhiêu?"
+
+
+def _real(ablation="full"):
+    checks = {n: fn for n, fn in default_checks().items() if n not in ABLATIONS[ablation]}
+    return P1Verifier(checks, ablation=ablation)
+
+
+def _with(values):
+    ctx = context()
+    for row in ctx["rows"]:
+        row["value"] = values.get((row["item_code"], row["year"]), row["value"])
+    return ctx
+
+
+def _answer(c, answer):
+    c.update(parsed_answer=answer, raw_output=json.dumps({"answer": answer}))
+    return c
+
+
+@pytest.mark.parametrize("ablation", sorted(ABLATIONS))
+def test_cli_runs_every_ablation(tmp_path, ablation):
+    inputs = tmp_path / "in.jsonl"
+    inputs.write_text(json.dumps({"question_id": "Q1", "question_vi": GROWTH_Q, "visible_context": scoped()}) + "\n", encoding="utf-8")
+    cands = tmp_path / "c.jsonl"
+    cands.write_text(json.dumps(cand()) + "\n", encoding="utf-8")
+    out = tmp_path / "o.jsonl"
+    assert main(["--inputs", str(inputs), "--candidates", str(cands), "--out", str(out), "--ablation", ablation]) == 0
+    (row,) = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+    assert row["ablation"] == ablation and not set(row["check_results"]) & ABLATIONS[ablation]
+
+
+def test_answer_overflowing_at_its_scale_is_rejected_and_output_is_valid_json():
+    c = _answer(candidate(refs=[(REV, 2025)], program={"ref": {"item_code": REV, "year": 2025}}), 1e308)
+    c.update(claimed_unit="VND", claimed_scale="billion")
+    out = _real().verify("Q1", LOOKUP_Q, c, context())
+    assert out["verdict"] == "REJECT" and "CALC_MISMATCH" in out["reason_codes"]
+    json.dumps(out, allow_nan=False)  # no Infinity anywhere in the record
+
+
+def test_spec_unknown_does_not_hide_no_answer():
+    c = _answer(candidate(refs=[], program=None), None)
+    out = _real().verify("Q1", "Doanh thu thuần của XYZ thay đổi thế nào?", c, context())
+    assert out["spec_status"] != "OK"
+    assert out["verdict"] == "REJECT" and {"SPEC_UNKNOWN", "NO_PROGRAM", "NO_ANSWER"} <= set(out["reason_codes"])
+
+
+def test_spec_unknown_with_an_answer_still_abstains():
+    c = _answer(candidate(refs=[], program=None), 5)
+    out = _real().verify("Q1", "Doanh thu thuần của XYZ thay đổi thế nào?", c, context())
+    assert out["verdict"] == "ABSTAIN" and out["reason_codes"] == ["SPEC_UNKNOWN"]
+
+
+@pytest.mark.parametrize("answer", [5, -5])
+def test_decrease_question_on_flat_data_with_a_nonzero_answer_rejects(answer):
+    # Flat data answered "giảm 0%" stays ACCEPT (0 has no sign; gold compares |answer| with
+    # |gold| = 0, GOLD_POLICY v0.5): see the note on #62. Any other answer is wrong.
+    ctx = _with({(REV, 2024): 500.0, (REV, 2025): 500.0})
+    c = _answer(candidate(refs=[(REV, 2025), (REV, 2024)], program=growth_program(REV, 2025, REV, 2024)), answer)
+    assert _real().verify("Q1", DECREASE_Q, c, ctx)["verdict"] == "REJECT"
+
+
+def test_decrease_question_on_a_real_decline_still_accepts():
+    ctx = _with({(REV, 2024): 500.0, (REV, 2025): 400.0})
+    c = _answer(candidate(refs=[(REV, 2025), (REV, 2024)], program=growth_program(REV, 2025, REV, 2024)), 20)
+    assert _real().verify("Q1", DECREASE_Q, c, ctx)["verdict"] == "ACCEPT"
+
+
+@pytest.mark.parametrize("ablation", ["full", "E3-B"])
+def test_zero_base_does_not_hide_an_independent_division_by_zero(ablation):
+    # Both years are 0; the program divides by the compare year: an error of its own.
+    ctx = _with({(REV, 2024): 0.0, (REV, 2025): 0.0})
+    c = _answer(candidate(refs=[(REV, 2025), (REV, 2024)], program=growth_program(REV, 2024, REV, 2025)), 5)
+    out = _real(ablation).verify("Q1", GROWTH_Q, c, ctx)
+    assert out["verdict"] == "REJECT" and "CALC_ERROR" in out["reason_codes"]
+
+
+def test_zero_base_alone_still_abstains():
+    ctx = _with({(REV, 2024): 0.0, (REV, 2025): 0.0})
+    c = _answer(candidate(refs=[(REV, 2025), (REV, 2024)], program=growth_program(REV, 2025, REV, 2024)), 5)
+    out = _real().verify("Q1", GROWTH_Q, c, ctx)
+    assert out["verdict"] == "ABSTAIN" and out["reason_codes"] == ["UNDEFINED_BASE_ZERO"]

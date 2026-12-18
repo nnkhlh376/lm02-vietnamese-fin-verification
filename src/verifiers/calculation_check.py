@@ -17,7 +17,8 @@ The comparison of the stated answer with the program result is exactly B2's
 4. Executor error (INVALID_EXPR, DIV_BY_ZERO, NON_FINITE, UNIT_MISMATCH): CALC_ERROR -> FAIL,
    except a division by the spec's own base/whole when that cell is 0 in the table: the
    growth/share is undefined (policy 2.1), the Formula check says UNDEFINED_BASE_ZERO, and
-   this check is NOT_APPLICABLE.
+   this check is NOT_APPLICABLE. Only when that cell is the sole zero divisor: the program is
+   run again with it set to 1, and a division by zero that remains is CALC_ERROR.
 5. No parsed answer, or one that is not a finite number (``None``, inf, nan, an integer too
    large for a float such as 10**400): NO_ANSWER -> FAIL (FORMULA_POLICY v1.2, #56; the same
    code and effect as B2 and GOLD_POLICY). A candidate without an answer cannot be correct,
@@ -57,6 +58,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 
 from src.verifiers.calculation import (
@@ -76,10 +78,7 @@ from src.verifiers.check_result import (
     CheckContext,
     CheckResult,
 )
-from src.verifiers.formula_registry import (
-    growth_constant_one_allowed,
-    required_denominator_value,
-)
+from src.verifiers.formula_registry import REGISTRY, growth_constant_one_allowed
 
 __all__ = ["CHECK_NAME", "calculation_check", "program_constants"]
 
@@ -108,6 +107,10 @@ def _isclose_any(x: float, targets: tuple[float, ...]) -> bool:
 
 
 def _close(a: float, b: float) -> bool:
+    # inf <= 0.005 * inf is True: an answer that overflows at its claimed scale must never
+    # look "off by a scale factor" (#62 review).
+    if not (math.isfinite(a) and math.isfinite(b)):
+        return False
     return abs(abs(a) - abs(b)) <= _SAME_REL * max(abs(a), abs(b))
 
 
@@ -137,7 +140,7 @@ def calculation_check(ctx: CheckContext) -> CheckResult:
 
     result = execute(program, cells)
     details["executor"] = result.to_dict()
-    if not result.ok and result.error_code == "DIV_BY_ZERO" and required_denominator_value(ctx.spec, visible_context) == 0:
+    if not result.ok and result.error_code == "DIV_BY_ZERO" and _only_the_base_is_zero(ctx.spec, program, cells):
         # The question's own base/whole is 0: growth or share is undefined (policy 2.1), the
         # Formula check reports UNDEFINED_BASE_ZERO (ABSTAIN). Not a calculation error.
         details["why"] = "the required denominator is 0 in the table (Formula: UNDEFINED_BASE_ZERO)"
@@ -188,6 +191,27 @@ def calculation_check(ctx: CheckContext) -> CheckResult:
             codes.append(sign_code)
 
     return _result(codes, details)
+
+
+def _only_the_base_is_zero(spec: Mapping[str, Any], program: Any, cells: Mapping[Any, Any]) -> bool:
+    """Rule 4: the division by zero comes from the spec's own base/whole being 0, and from
+    nothing else. The program is run again with that one cell set to 1; if it still divides
+    by zero, another cell is 0 too (e.g. a program that divides by the compare year when
+    both years are 0) and that division is an independent CALC_ERROR (#62 review)."""
+    formula = REGISTRY.get(spec.get("operation"))
+    if formula is None or formula.denominator is None:
+        return False
+    req = next((r for r in spec.get("operand_requirements") or [] if r["role"] == formula.denominator), None)
+    if req is None:
+        return False
+    key = (req["item"]["item_code"], req["period"]["year"])
+    cell = cells.get(key)
+    if cell is None or cell.value != 0:
+        return False
+    patched = dict(cells)
+    patched[key] = replace(cell, value=1.0)
+    again = execute(program, patched)
+    return again.ok or again.error_code != "DIV_BY_ZERO"
 
 
 def _result(codes: list[str], details: dict[str, Any]) -> CheckResult:

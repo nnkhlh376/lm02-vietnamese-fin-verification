@@ -109,6 +109,8 @@ def _source_units(
 
 
 def _close(a: float, b: float) -> bool:
+    if not (math.isfinite(a) and math.isfinite(b)):
+        return False
     return abs(abs(a) - abs(b)) <= _SAME_REL * max(abs(a), abs(b))
 
 
@@ -163,6 +165,11 @@ def check_unit(
         details["scale_by_value"] = "not checked: non-finite or zero program value"
     else:
         stated = answer * SCALE_FACTOR[claimed_scale]
+        if not math.isfinite(stated):
+            # e.g. 1e308 billion: the answer overflows at its claimed scale. Calculation
+            # reports CALC_MISMATCH (as B2); nothing is written that JSON cannot hold.
+            details["scale_by_value"] = "not checked: the answer overflows at its claimed scale"
+            return result_from_codes(CHECK_NAME, codes, details=details)
         details["stated_base_value"] = stated
         if not _close(stated, program_value):
             factors = {"VND": _MONEY_FACTORS, "percent": _PERCENT_FACTORS}.get(want, ())  # EPS: no factor
