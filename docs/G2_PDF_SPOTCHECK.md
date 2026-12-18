@@ -1,0 +1,61 @@
+# G2: ≥100 QA gold, identity checks, PDF spot-check (issue #20)
+
+Owner: Nhân · Script: `src/data/g2_gold.py` · Test: `tests/test_g2_gold.py`
+
+## 1. Chạy
+
+```bash
+# B1. Sinh bảng, QA, identity checks, phiếu kiểm PDF (20 DN × 2 bảng × 3 câu = 120 QA)
+python -m src.data.g2_gold build --parquet-dir data/raw/source_a
+
+# B2. Điền phiếu (mục 2), lưu thành data/gold/g2/pdf_spotcheck_done.csv, rồi áp kết quả
+python -m src.data.g2_gold apply-pdf --parquet-dir data/raw/source_a \
+    --checks data/gold/g2/pdf_spotcheck_done.csv
+```
+
+`apply-pdf` dựng lại y hệt bước `build` rồi mới áp phiếu, nên chạy lại bao nhiêu lần cũng cùng kết quả.
+Nếu phiếu có dòng nhập sai, `apply-pdf` in danh sách `problems`, trả mã thoát 1 và **không ghi file nào**: sửa phiếu rồi chạy lại.
+
+Đầu ra (`data/gold/g2/`, `data/inputs/g2/`):
+
+| File | Nội dung | Ai đọc |
+|---|---|---|
+| `inputs/g2/qa_inputs.jsonl` | câu hỏi + bảng nhìn thấy | generator, B1, B2, P1 |
+| `gold/g2/qa_gold.jsonl` | đáp án, công thức, bằng chứng, `verification_level` | evaluator |
+| `gold/g2/tables_verified.jsonl` | bảng nhiều năm, `identity_checks`, `sample_pdf_checks`, `pdf_refs_by_year`, `corrections`, `status` | evaluator, audit |
+| `gold/g2/pdf_spotcheck_todo.csv` | phiếu kiểm PDF trống | reviewer |
+| `gold/g2/g2_report.json`, `pdf_spotcheck_report.json`, `qa_dropped.jsonl` | tóm tắt, QA bị loại | mọi người |
+
+Bộ pilot 20 QA (`data/gold/qa_gold.jsonl`, mã `QA_P…`) giữ nguyên; G2 dùng mã `QA_G…`, version `gold_g2/0.1`.
+10 DN pilot nằm trong 20 DN của G2 (cùng seed). `split = UNASSIGNED`: chia dev/test theo ticker làm sau.
+
+## 2. Điền phiếu kiểm PDF
+
+Mỗi bảng có 3–5 ô, ưu tiên ô bằng chứng của QA (cột `used_by_qa`). `pdf_line_hint` là mã số dòng
+trên mẫu TT200 (B01-DN, B02-DN). Các chỉ tiêu trong phiếu có dấu giống PDF (không thuộc nhóm `FLIPPED` của D4).
+
+| Cột | Cách điền |
+|---|---|
+| `pdf_value_as_printed` | chép đúng số tiền in, ví dụ `1.234.567.890` hoặc `(12.345)`. Dấu chấm/phẩy trước đúng 3 chữ số là phân cách nghìn (`1.250` = 1250), nên cột này chỉ dùng cho số tiền, không dùng cho số thập phân |
+| `pdf_unit` | `VND`, `nghìn`, `triệu` hoặc `tỷ` (đơn vị ghi ở đầu bảng) |
+| `pdf_label` | nhãn dòng trên PDF |
+| `scope` | `consolidated` (hợp nhất) hoặc `separate` (riêng); chữ hoa cũng được, khi ghi ra luôn đổi về chữ thường như `question_spec_schema` / P1. Mọi ô của một bảng phải cùng scope |
+| `fiscal_year_end` | ngày kết thúc năm tài chính, ví dụ `31/12/2024` |
+| `report_year`, `report_type` | năm của báo cáo dùng để đọc số; loại: `audited`, `reviewed`, `restated`… Nên đọc số năm Y ở cột năm nay của BCTC năm Y |
+| `pdf_url`, `page` | link PDF và số trang (bắt buộc) |
+| `checked_by`, `checked_at` | người kiểm, ngày kiểm (bắt buộc `checked_by`) |
+| `resolution` | để trống nếu khớp. Nếu lệch: `FIX_FROM_PDF` (sửa theo PDF, tính lại đáp án), `ACCEPT_EXPLAINED` (giữ số A, có lý do), `EXCLUDE_TABLE` (loại bảng) |
+| `note` | bắt buộc khi `FIX_FROM_PDF` hoặc `ACCEPT_EXPLAINED` |
+
+Dòng chưa điền `pdf_value_as_printed` coi là chưa kiểm.
+
+## 3. Quy tắc
+
+- Khớp: lệch ≤ 1 đơn vị in hoặc ≤ 0,05%.
+- Lệch mà `resolution` trống hoặc `EXCLUDE_TABLE` → bảng `EXCLUDED`, mọi QA của bảng bị loại (`qa_dropped.jsonl`).
+- Scope khác nhau giữa các ô, hoặc ngày kết thúc năm tài chính đổi giữa các năm → bảng `EXCLUDED`.
+- Bảng giữ lại, có ≥3 ô khớp → `verification_level = PDF_SPOT_CHECKED`; scope lấy từ phiếu.
+- QA mà mọi ô bằng chứng đều được kiểm và khớp → `PDF_VERIFIED_EVIDENCE`.
+- Identity checks (dấu theo D4: chi phí lưu âm): `IS_GROSS`, `IS_OPER`, `IS_PBT`, `IS_PAT`, `BS_ASSETS`,
+  `BS_BALANCE`, `BS_SOURCES`, `BS_LIAB`; mỗi năm `PASS`/`FAIL`/`NOT_APPLICABLE` (thiếu dòng), dung sai 0,1%.
+- Khớp đẳng thức hay khớp 3–5 ô **không** chứng minh cả bảng đúng (PROJECT_CONTEXT mục 3.4).
