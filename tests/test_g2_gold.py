@@ -275,7 +275,7 @@ def test_main_build_then_apply(tmp_path, fixture_data):
     unit.to_csv(audit / "unit_audit.csv", index=False)
     data = tmp_path / "data"
     common = ["--parquet-dir", str(snap), "--audit-dir", str(audit), "--data-dir", str(data), "--n-firms", "4",
-              "--splits", str(tmp_path / "no_split.json")]
+              "--splits", "none"]
     assert g2.main(["build", *common]) == 0
     gold = data / "gold" / "g2"
     assert len((gold / "qa_gold.jsonl").read_text(encoding="utf-8").splitlines()) == 24
@@ -333,3 +333,28 @@ def test_build_assigns_split_by_ticker(fixture_data):
 def test_build_rejects_missing_ticker_in_split(fixture_data):
     with pytest.raises(ValueError, match="thiếu mã"):
         g2.build(*fixture_data, n_firms=8, split_by_ticker={"FIXA": "DEV"})
+
+
+def test_main_missing_split_file_stops(tmp_path, capsys):
+    with pytest.raises(SystemExit) as e:
+        g2.main(["build", "--parquet-dir", str(tmp_path), "--splits", str(tmp_path / "missing.json")])
+    assert e.value.code == 2 and "Không thấy file split" in capsys.readouterr().err
+
+
+def test_default_split_file_is_repo_relative():
+    assert g2.SPLIT_FILE.is_absolute() and g2.SPLIT_FILE.is_file()
+
+
+def test_assign_split_checks_qa_companies(fixture_data):
+    o = g2.build(*fixture_data, n_firms=8)
+    by = {tb["ticker"]: "DEV" for tb in o["tables"]}
+    o["qa_gold"][0]["company"] = "LACK"
+    with pytest.raises(ValueError, match="LACK"):
+        g2.assign_split(o["tables"], o["qa_gold"], by)
+
+
+def test_test_tickers_are_not_pilot():
+    """TEST là 10 DN G2 ngoài pilot. Đủ 20 mã G2 chỉ kiểm được trên dữ liệu thật: build dừng nếu thiếu mã."""
+    spec = json.loads(g2.SPLIT_FILE.read_text(encoding="utf-8"))
+    pilot = json.loads((ROOT / "data" / "gold" / "pilot_report.json").read_text(encoding="utf-8"))["tickers"]
+    assert len(set(spec["TEST"])) == 10 and not set(spec["TEST"]) & set(pilot)

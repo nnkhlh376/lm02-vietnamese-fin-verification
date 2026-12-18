@@ -48,7 +48,10 @@ from src.data import generate_gold_qa as gq
 
 G2_VERSION = "gold_g2/0.1"
 G2_SPLIT = "UNASSIGNED"  # khi không có file split
-SPLIT_FILE = Path("data/splits/g2_ticker_split.json")  # DEV/TEST theo mã, chốt trước apply-pdf
+REPO_ROOT = Path(__file__).resolve().parents[2]
+# DEV/TEST theo mã, chốt trước apply-pdf. Tính theo gốc repo, không theo cwd.
+SPLIT_FILE = REPO_ROOT / "data" / "splits" / "g2_ticker_split.json"
+NO_SPLIT = "none"  # --splits none: tắt có chủ đích, split = UNASSIGNED
 IDENTITY_REL_TOL = 1e-3  # 0,1%, như pilot
 IDENTITY_ABS_TOL = 1e6  # 1 triệu đồng, cho làm tròn ở các bảng nhỏ
 MIN_CHECKS, MAX_CHECKS = 3, 5
@@ -233,7 +236,7 @@ def assign_split(tables: list[dict], qa_gold: list[dict], split_by_ticker: dict[
     """Gán split cho bảng và QA theo mã công ty. Thiếu mã trong file split là lỗi (không đoán)."""
     if split_by_ticker is None:
         return
-    missing = sorted({tb["ticker"] for tb in tables} - set(split_by_ticker))
+    missing = sorted(({tb["ticker"] for tb in tables} | {g["company"] for g in qa_gold}) - set(split_by_ticker))
     if missing:
         raise ValueError(f"File split thiếu mã: {missing}")
     for tb in tables:
@@ -501,14 +504,21 @@ def main(argv: list[str] | None = None) -> int:
         q.add_argument("--n-firms", type=int, default=20)
         q.add_argument("--qa-per-table", type=int, default=3)
         q.add_argument("--seed", type=int, default=10)
-        q.add_argument("--splits", type=Path, default=SPLIT_FILE,
-                       help="file split DEV/TEST theo mã; không có file thì split = UNASSIGNED")
+        q.add_argument("--splits", default=str(SPLIT_FILE),
+                       help=f"file split DEV/TEST theo mã (không thấy file thì dừng); "
+                            f"'{NO_SPLIT}' để tắt có chủ đích (split = UNASSIGNED)")
     a = ap.parse_args(argv)
     gold_dir, in_dir = a.data_dir / "gold" / "g2", a.data_dir / "inputs" / "g2"
+    if a.splits.strip().lower() == NO_SPLIT:
+        split_by_ticker = None
+    else:
+        split_path = Path(a.splits)
+        if not split_path.is_file():
+            ap.error(f"Không thấy file split: {split_path} (dùng --splits {NO_SPLIT} nếu cố ý không chia)")
+        split_by_ticker = load_split(split_path)
     raw = gq.load_snapshot(a.parquet_dir)
     profile = pd.read_csv(a.audit_dir / "data_profile.csv")
     unit_audit = pd.read_csv(a.audit_dir / "unit_audit.csv")
-    split_by_ticker = load_split(a.splits) if a.splits.exists() else None
     out = build(raw, profile, unit_audit, n_firms=a.n_firms, qa_per_table=a.qa_per_table, seed=a.seed,
                 split_by_ticker=split_by_ticker)
 
