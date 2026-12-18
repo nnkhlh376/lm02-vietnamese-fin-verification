@@ -1,6 +1,6 @@
 """Question Specification parser, rules-first (issue #7).
 
-Contract: docs/FORMULA_POLICY.md v1.1 section 3 and schemas/question_spec_schema.json v1.1.
+Contract: docs/FORMULA_POLICY.md v1.3 section 3 and schemas/question_spec_schema.json v1.1.
 
 Input is ``question_vi`` plus the visible table metadata only: ticker, statement, scope,
 years and the item_code/item_name list. The parser never receives a candidate or gold, and
@@ -142,7 +142,8 @@ _GROWTH_PHRASES = ("tốc độ tăng trưởng", "tỷ lệ tăng trưởng", "
 # Ratio words that make a growth/difference a change of a ratio (out of scope).
 _RATIO_WORDS = ("chiếm", "tỷ trọng", "biên lợi nhuận", "tỷ suất")
 _DIFF_WORDS = ("tăng", "giảm", "chênh lệch", "nhiều hơn", "ít hơn", "cao hơn", "thấp hơn")
-_SHARE_WORDS = ("chiếm", "tỷ trọng", "tỷ lệ", "biên lợi nhuận", "tỷ suất")
+# "biên lãi" too: the margin aliases of _MARGINS ("biên lãi gộp", "biên lãi ròng") must reach share_margin.
+_SHARE_WORDS = ("chiếm", "tỷ trọng", "tỷ lệ", "biên lợi nhuận", "biên lãi", "tỷ suất")
 _LOOKUP_WORDS = ("là bao nhiêu", "bằng bao nhiêu", "đạt bao nhiêu", "là bao nhiêu tiền")
 _NON_TICKERS = {"VND", "EPS", "ROE", "ROA", "TTM", "USD", "HNX", "HSX", "BCTC", "LNST"}
 # Scale words are matched WITH diacritics: without them "tỷ" collides with "công ty" and "đồng"
@@ -489,7 +490,10 @@ def _pair_allowed(part: _Item, whole: _Item, table: dict[str, tuple[str, str]]) 
     if whole.key == total_assets.key:
         return part.code in _ASSET_PARTS
     equity, liabilities, total_cap = (_resolve_alias(n, table) for n in ("Vốn chủ sở hữu", "Nợ phải trả", "Tổng nguồn vốn"))
-    return names <= {(equity.key, total_cap.key), (liabilities.key, total_cap.key)}
+    # Registry pairs are (part, whole) whatever the wording: "lãi gộp chiếm bao nhiêu % doanh
+    # thu thuần" is the gross margin of policy 2.2, the same pair as "biên lợi nhuận gộp".
+    margins = {(_resolve_alias(p, table).key, _resolve_alias(w, table).key) for _, p, w in _MARGINS.values()}
+    return names <= {(equity.key, total_cap.key), (liabilities.key, total_cap.key)} | margins
 
 
 def parse_question(question_id: str, question_vi: str, visible_context: Mapping[str, Any]) -> dict:

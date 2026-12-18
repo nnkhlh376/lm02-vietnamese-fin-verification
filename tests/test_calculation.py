@@ -148,12 +148,25 @@ def test_depth_and_leaf_limits_checked_before_evaluation():
         ok = op("neg", ok)
     assert execute(ok, {}).ok
 
-    # MAX_LEAVES + 1 leaves; the last one would be a missing cell, but validation fails first.
-    wide = op("add", const(0), ref("MISSING", 1999))
-    for _ in range(MAX_LEAVES - 1):
-        wide = op("add", wide, const(1)) if _ % 2 else op("add", const(1), wide)
-    r = execute(wide, {})
-    assert r.error_code == "INVALID_EXPR"
+
+
+def _balanced_sum(n, leaf):
+    """A balanced add tree with n leaves: depth ceil(log2 n) + 1, far below MAX_DEPTH."""
+    if n == 1:
+        return leaf
+    return op("add", _balanced_sum(n // 2, leaf), _balanced_sum(n - n // 2, leaf))
+
+
+def test_leaf_limit_is_checked_independently_of_depth():
+    # The old test grew a chain of MAX_LEAVES + 1 leaves, which is also deeper than
+    # MAX_DEPTH: it failed on depth and never exercised the leaf limit.
+    assert MAX_LEAVES.bit_length() + 1 <= MAX_DEPTH
+    ok = execute(_balanced_sum(MAX_LEAVES, const(1)), {})
+    assert ok.ok and ok.value == MAX_LEAVES
+    # MAX_LEAVES + 1 leaves; one is a missing cell, but validation fails first.
+    too_wide = op("add", _balanced_sum(MAX_LEAVES, const(1)), ref("MISSING", 1999))
+    r = execute(too_wide, {})
+    assert r.error_code == "INVALID_EXPR" and "leaves" in r.message
 
 
 def test_very_deep_json_does_not_crash():
@@ -415,6 +428,40 @@ def test_cli_runs_b2_over_a_cache(tmp_path, mock_candidates):
     assert main(["--candidates", str(cands), "--inputs", str(inputs), "--out", str(out)]) == 0
     verdicts = [json.loads(line)["verdict"] for line in out.read_text(encoding="utf-8").splitlines()]
     assert sorted(verdicts) == sorted(["ACCEPT", "ACCEPT", "ACCEPT", "REJECT", "REJECT", "ABSTAIN"])
+
+
+# ----------------------------------------------------------------- unit conversions (review of #18)
+
+
+def test_times_100_converts_a_fraction_to_percent_once():
+    once = execute(growth("NET_REVENUE", 2022, 2023, 2022), FIX_CELLS)
+    twice = execute(op("mul", growth("NET_REVENUE", 2022, 2023, 2022), const(100)), FIX_CELLS)
+    assert (once.unit, once.value, once.value_base) == ("percent", pytest.approx(25.0), pytest.approx(0.25))
+    assert (twice.unit, twice.value, twice.value_base) == ("percent", pytest.approx(2500.0), pytest.approx(25.0))
+    back = execute(op("div", growth("NET_REVENUE", 2022, 2023, 2022), const(100)), FIX_CELLS)
+    assert (back.unit, back.value_base) == ("ratio", pytest.approx(0.25))
+
+
+def test_times_100_on_money_is_arithmetic():
+    r = execute(op("mul", ref("NET_REVENUE", 2023), const(100)), FIX_CELLS)
+    assert r.unit == "VND" and r.value_base == pytest.approx(500 * B * 100)
+
+
+def test_money_scale_factors_convert_and_undo():
+    billion = execute(op("div", ref("NET_REVENUE", 2023), const(1e9)), FIX_CELLS)
+    assert (billion.value, billion.scale, billion.value_base) == (pytest.approx(500), 1e9, pytest.approx(500 * B))
+    back = execute(op("mul", op("div", ref("NET_REVENUE", 2023), const(1e9)), const(1e9)), FIX_CELLS)
+    assert (back.scale, back.value_base) == (1.0, pytest.approx(500 * B))
+    # x1e3 on VND would be a "milli-thousand" scale: arithmetic, not a conversion
+    up = execute(op("mul", ref("NET_REVENUE", 2023), const(1e3)), FIX_CELLS)
+    assert (up.scale, up.value_base) == (1.0, pytest.approx(500 * B * 1e3))
+
+
+def test_b2_rejects_a_double_times_100_program(mock_candidates):
+    cand = copy.deepcopy(mock_candidates["C_FIX_correct"])
+    cand["program"] = op("mul", cand["program"], const(100))
+    res = run_b2(cand, FIX_CTX)
+    assert (res["verdict"], res["reason_codes"]) == ("REJECT", ["CALC_MISMATCH"])
 
 
 # ----------------------------------------------------------------------------- numeric edge cases

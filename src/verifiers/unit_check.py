@@ -1,6 +1,6 @@
 """Unit/Scale check of P1 (issue #24).
 
-Contract: docs/FORMULA_POLICY.md v1.1 sections 5 and 6. Cell definitions: cells.py.
+Contract: docs/FORMULA_POLICY.md v1.3 sections 5 and 6. Cell definitions: cells.py.
 
 Question: are the units and scale words of the answer, and of the cells it rests on, the
 ones the question asks for? The check does not judge the formula or recompute the answer.
@@ -44,6 +44,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from src.verifiers.calculation import _finite_number
 from src.verifiers.cells import (
     check_inputs,
     required_cells,
@@ -108,6 +109,8 @@ def _source_units(
 
 
 def _close(a: float, b: float) -> bool:
+    if not (math.isfinite(a) and math.isfinite(b)):
+        return False
     return abs(abs(a) - abs(b)) <= _SAME_REL * max(abs(a), abs(b))
 
 
@@ -158,10 +161,15 @@ def check_unit(
     answer = candidate.get("parsed_answer")
     if program_value is None or answer is None:
         details["scale_by_value"] = "not checked: no program value or no parsed answer"
-    elif not (math.isfinite(answer) and math.isfinite(program_value)) or program_value == 0:
+    elif not (_finite_number(answer) and math.isfinite(program_value)) or program_value == 0:
         details["scale_by_value"] = "not checked: non-finite or zero program value"
     else:
         stated = answer * SCALE_FACTOR[claimed_scale]
+        if not math.isfinite(stated):
+            # e.g. 1e308 billion: the answer overflows at its claimed scale. Calculation
+            # reports CALC_MISMATCH (as B2); nothing is written that JSON cannot hold.
+            details["scale_by_value"] = "not checked: the answer overflows at its claimed scale"
+            return result_from_codes(CHECK_NAME, codes, details=details)
         details["stated_base_value"] = stated
         if not _close(stated, program_value):
             factors = {"VND": _MONEY_FACTORS, "percent": _PERCENT_FACTORS}.get(want, ())  # EPS: no factor
