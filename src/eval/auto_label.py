@@ -1,4 +1,4 @@
-"""Auto-label candidates against gold (GOLD_POLICY v0.4 section 3).
+"""Auto-label candidates against gold (GOLD_POLICY v0.5 section 3).
 
 Six steps, every error and review flag collected:
   1 answer      parsed_answer null (or parse_status != OK) -> NO_ANSWER; claimed_unit UNKNOWN -> flag
@@ -142,6 +142,7 @@ class _Labeler:
             self.answer_value = cand.parsed_answer * cand.scale_factor
         self.scale_hit = False
         self.sign_error: str | None = None
+        self.reversed = False  # step 5: the program is base - compare (ratio -1 or -10^k)
         self.not_found: set[Cell] = set()
         self.wrong: dict[Cell, str] = {}
         self.alias: dict[Cell, Cell] = {}
@@ -274,6 +275,8 @@ class _Labeler:
         a = self.a
         directional = self.g.operation in DIRECTIONAL_OPS
         if ratio is not None:
+            scale_or_sign = prog.close(ratio, -1.0) or prog.scale_exponent(ratio) is not None
+            self.reversed = directional and ratio < 0 and scale_or_sign
             # ratio 1 (and -1 for "decrease") was accepted already
             if prog.close(ratio, -1.0):
                 a.errors.add("WRONG_FORMULA_ORDER" if directional else "WRONG_FORMULA_OPERATION")
@@ -310,7 +313,7 @@ class _Labeler:
             a.notes.append("step6: program uses cells removed from context, not checked")
             return
         try:
-            q = prog.quantity(self.program, self.g.visible)
+            q = prog.quantity(self.program, self.g.visible, self.g.units)
         except prog.ProgramError as exc:
             if exc.code == "UNIT_MISMATCH" and "PROGRAM_NOT_GROUNDED" in a.flags:
                 # a number typed into the program has no unit: the flag already covers it
@@ -319,7 +322,7 @@ class _Labeler:
             a.errors.add("CALC_ERROR")
             a.notes.append(f"step6: {exc.code}")
             return
-        if q.dim != prog.SCALAR and (q.unit == "percent") != (self.unit == "percent"):
+        if q.dim != prog.SCALAR and q.unit != self.unit:
             # e.g. a VND program for a percent answer: no scale can reconcile them (as B2).
             # If the claimed unit is already WRONG_UNIT_TYPE (step 2), that is the one error.
             a.notes.append(f"step6: program gives {q.unit}, answer is {self.unit}")
@@ -328,7 +331,10 @@ class _Labeler:
             return
         # FORMULA_POLICY v1.3 4.2: the program value as a quantity, in the standard unit
         # (percentage points or VND), whatever scale the program computed in.
-        res = compare_value(self.answer_value, q.std_value, self.unit, self.precision, self.use_abs)
+        # A reversed program (step 5) is turned around first (v1.3 2.1): the order error is
+        # already reported, so the answer is held to compare - base, as P1 does.
+        value = -q.std_value if self.reversed else q.std_value
+        res = compare_value(self.answer_value, value, self.unit, self.precision, self.use_abs)
         if res == "MATCH":
             return
         if res == "SCALE":
@@ -432,7 +438,7 @@ def label_all(cands, index, labeler_version) -> list[dict]:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Auto-label candidates (GOLD_POLICY v0.4).")
+    ap = argparse.ArgumentParser(description="Auto-label candidates (GOLD_POLICY v0.5).")
     ap.add_argument("--gold", required=True, help="qa_gold.jsonl")
     ap.add_argument("--inputs", required=True, help="qa_inputs.jsonl (visible tables)")
     ap.add_argument("--candidates", nargs="*", default=[], help="candidate JSONL files (candidate/1.0 or 0.1)")

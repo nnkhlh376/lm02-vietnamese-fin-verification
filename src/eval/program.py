@@ -1,4 +1,4 @@
-"""Program trees for the evaluator (FORMULA_POLICY v1.1 section 4.1).
+"""Program trees for the evaluator (FORMULA_POLICY v1.3 section 4.1).
 
 Own small executor, independent of src/verifiers/calculation.py, so that gold-side
 labels do not share code with the verifiers they score. Leaves: {"ref": {item_code, year}}
@@ -133,11 +133,11 @@ def _is_ratio_minus_one(node) -> bool:
 
 
 def _strip_scale(node):
-    """Drop outer multiplications/divisions by 100 or a scale factor (and neg)."""
+    """Drop outer multiplications/divisions by 100 or a scale factor."""
     n = node
     while "op" in n:
         op, args = n["op"], n["args"]
-        if op == "neg" or op == "mul" and _is_grounded_const(args[1]):
+        if op == "mul" and _is_grounded_const(args[1]):
             n = args[0]
         elif op == "mul" and _is_grounded_const(args[0]):
             n = args[1]

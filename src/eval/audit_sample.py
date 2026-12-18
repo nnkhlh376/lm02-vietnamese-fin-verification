@@ -1,4 +1,4 @@
-"""Pick labels for manual audit (GOLD_POLICY v0.4 section 4) and write an audit sheet.
+"""Pick labels for manual audit (GOLD_POLICY v0.5 section 4) and write an audit sheet.
 
 Mandatory (100%): every REVIEW_REQUIRED label, every NO_ANSWER label, every REJECT whose
 numeric answer matches gold. Random: >= 20% of the remaining AUTO labels, stratified by

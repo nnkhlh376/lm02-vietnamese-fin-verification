@@ -1,4 +1,4 @@
-"""Metrics (GOLD_POLICY v0.4 section 6), audit sample (section 4) and the CLI chain.
+"""Metrics (GOLD_POLICY v0.5 section 6), audit sample (section 4) and the CLI chain.
 
 Fixture: tests/fixtures/eval (made-up numbers). Expected labels:
   C_FX_01 Q1 m1 ACCEPT        C_FX_05 Q1 m2 REJECT WRONG_PERIOD

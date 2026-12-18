@@ -1,4 +1,4 @@
-"""Evaluator: auto-label, audit sample and metrics (issue #12, GOLD_POLICY v0.4).
+"""Evaluator: auto-label, audit sample and metrics (issue #12, GOLD_POLICY v0.5).
 
 Only evaluation code reads gold and labels. This package must not import
 src.verifiers or src.generation: gold-side computation stays independent of the

@@ -1,7 +1,7 @@
-"""Auto-label rules (GOLD_POLICY v0.4 section 3; required cases in section 3.1).
+"""Auto-label rules (GOLD_POLICY v0.5 section 3; required cases in section 3.1).
 
 Numbers are made up unless the test reads data/gold. The section-8 table of
-FORMULA_POLICY v1.1 (revenue 2023 = 380, 2024 = 400, 2025 = 500) is the base case.
+FORMULA_POLICY v1.3 (revenue 2023 = 380, 2024 = 400, 2025 = 500) is the base case.
 """
 
 import ast
@@ -142,7 +142,7 @@ def test_increase_with_base_minus_compare_is_order_error():
              gold_formula=op("sub", ref(REV, 2025), ref(REV, 2024)))
     c = cand(raw_output="-100 tỷ", parsed_answer=-100.0, claimed_unit="VND", claimed_scale="billion",
              program=op("sub", ref(REV, 2024), ref(REV, 2025)))
-    assert errors(c, g) == ["WRONG_FORMULA_ORDER"]
+    assert errors(c, g) == ["WRONG_FORMULA_ORDER", "CALC_MISMATCH"]  # -100 is not compare - base
 
 
 def test_growth_missing_times_100_only_scale():
@@ -307,6 +307,40 @@ def test_money_program_for_percent_answer_is_calc_mismatch():
     assert {"WRONG_FORMULA_OPERATION", "CALC_MISMATCH"} <= set(errors(c))
 
 
+@pytest.mark.parametrize("answer, raw, expected", [
+    (25.0, "25%", ["WRONG_FORMULA_ORDER"]),  # the gold answer: only the program is reversed
+    (-25.0, "-25%", ["WRONG_FORMULA_ORDER", "CALC_MISMATCH"]),  # follows the reversed program
+    (30.0, "30%", ["WRONG_FORMULA_ORDER", "CALC_MISMATCH"]),
+])
+def test_reversed_program_is_turned_around_before_the_calc_step(answer, raw, expected):
+    """Review of #66: FORMULA_POLICY v1.3 2.1, same codes as P1."""
+    assert errors(cand(raw_output=raw, parsed_answer=answer, program=growth(REV, 2025, 2024, denom=2024))) == expected
+
+
+def test_reversed_difference_and_share_margin():
+    g = gold(operation="difference", answer_unit="VND", gold_answer=100 * B,
+             gold_formula=op("sub", ref(REV, 2025), ref(REV, 2024)))
+    c = {"claimed_unit": "VND", "claimed_scale": "billion", "program": op("sub", ref(REV, 2024), ref(REV, 2025))}
+    assert errors(cand(raw_output="100 tỷ", parsed_answer=100.0, **c), g) == ["WRONG_FORMULA_ORDER"]
+    assert errors(cand(raw_output="-100 tỷ", parsed_answer=-100.0, **c), g) == ["WRONG_FORMULA_ORDER", "CALC_MISMATCH"]
+    # share_margin has no order: the answer is compared with the program as written
+    share = op("mul", op("div", ref(DEBT, 2025), ref(TA, 2025)), const(100))
+    g = gold(operation="share_margin", direction="none", gold_answer=40.0, gold_formula=share,
+             gold_cells=((DEBT, 2025), (TA, 2025)))
+    c = cand(raw_output="-40%", parsed_answer=-40.0, program=op("neg", share), evidence_refs=((DEBT, 2025), (TA, 2025)))
+    assert errors(c, g) == ["WRONG_FORMULA_OPERATION"]
+
+
+def test_vnd_program_for_per_share_answer_is_calc_mismatch():
+    eps = ("is_eps", 2025)
+    g = gold(operation="lookup", direction="none", answer_unit="VND_per_share", gold_answer=2000.0,
+             gold_formula=ref(*eps), gold_cells=(eps,), visible={**TABLE, eps: 2000.0},
+             original={**TABLE, eps: 2000.0}, units={eps: "VND_per_share"})
+    c = {"raw_output": "2000", "parsed_answer": 2000.0, "claimed_unit": "VND_per_share"}
+    assert run(cand(program=ref(*eps), evidence_refs=(eps,), **c), g)["gold_verdict"] == "ACCEPT"
+    assert "CALC_MISMATCH" in errors(cand(program=ref(REV, 2025), evidence_refs=((REV, 2025),), **c), g)
+
+
 def test_quantity_units():
     vals = {(REV, 2024): 400.0, (REV, 2025): 500.0}
     g = prog.quantity(growth(REV, 2024, 2025), vals)
@@ -333,6 +367,7 @@ def test_ratio_minus_one_only_for_growth():
     op("mul", op("mul", ratio_minus_one(REV, 2024, 2025), const(100)), const(1)),  # x 1
     op("sub", ratio_minus_one(REV, 2024, 2025), const(1)),  # two 1s
     op("add", op("mul", ratio_minus_one(REV, 2024, 2025), const(100)), ref(REV, 2023)),  # not the whole program
+    op("neg", op("mul", ratio_minus_one(REV, 2024, 2025), const(100))),  # -(c/b - 1)
     op("sub", ref(REV, 2025), const(1)),
     op("mul", ref(REV, 2025), const(1.1)),
 ])

@@ -1,4 +1,4 @@
-"""Verifier metrics against labels (GOLD_POLICY v0.4 section 6).
+"""Verifier metrics against labels (GOLD_POLICY v0.5 section 6).
 
 Unit: candidate. Counted set N: natural (not mock) candidates of eval_set main whose label
 is ACCEPT ("correct") or REJECT ("wrong"). REVIEW_REQUIRED labels are left out and counted.

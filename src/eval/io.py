@@ -16,7 +16,7 @@ import hashlib
 import json
 import math
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
@@ -95,6 +95,7 @@ class GoldItem:
     gold_version: str | None
     visible: dict[Cell, float]
     original: dict[Cell, float]
+    units: dict[Cell, str] = field(default_factory=dict)  # row unit of the visible cells
 
     @property
     def removed(self) -> set[Cell]:
@@ -126,6 +127,7 @@ def _gold_item(qid, eval_set, base, visible_rows, original) -> GoldItem:
         verification_level=base.get("verification_level", "UNKNOWN"),
         gold_version=base.get("qa_generation_version"),
         visible=visible,
+        units={(str(r["item_code"]), int(r["year"])): r["unit"] for r in visible_rows if r.get("unit")},
         original=original if original is not None else dict(visible),
     )
 
