@@ -114,6 +114,7 @@ A required base or whole equal to zero makes growth or share undefined (\code{UN
 All verifiers read the same frozen candidate cache and the same input $(q, T, c)$.
 \textbf{B0} accepts every candidate.
 \textbf{B1} is designed as an LLM-as-a-Judge prompted in Vietnamese; it will receive the same visible table as P1, which addresses the lack of evidence given to the judge in FinVerify.
+We prefer a judge model different from the generators and fix its prompt and configuration before any evaluation.
 \textbf{B2} runs the same executor and tolerance as P1 and accepts whenever the candidate's own program reproduces its answer, so a growth rate divided by the wrong year is accepted; it also compares magnitudes only and cannot detect a wrong direction.
 The ablations, run on DEV with the same cache and metrics, each remove one group of checks.
 E3-A removes Evidence and Period/Scope together, so only their combined effect is measured.

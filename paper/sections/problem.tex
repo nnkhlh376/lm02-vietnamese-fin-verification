@@ -13,7 +13,9 @@ A \emph{logical table} $T$ covers one company, one statement (income statement o
 Each cell is addressed by \code{(item\_code, year)} and holds a value, a unit and a readable item name.
 Table metadata (ticker, statement, years and scope) are part of $T$; the scope may be \code{UNKNOWN} in the source.
 A question $q$ in Vietnamese asks for one number computed from $T$.
-A generator LLM answers $q$ with a candidate $c$: a number with its unit and scale, the cells it cites, a calculation program over cell references, and a short explanation.
+A generator LLM answers $q$ with a candidate $c$: a number with its unit and scale, the cells it cites, a calculation expression over cell references, and a short explanation.
+A deterministic parser turns the expression into a program without recomputing the answer, so the verifier checks the number the model wrote.
+The model may also abstain, leaving the answer empty (\code{null}).
 
 \paragraph{Output.}
 Given only $(q, T, c)$, a verifier returns \code{ACCEPT}, \code{REJECT} or \code{ABSTAIN} with reason codes.
