@@ -105,7 +105,7 @@ Pilot chạy theo sửa đổi D-10 do sinh viên thông qua ngày 18/12/2026. �
 - **Hợp lệ cấu trúc ≠ đúng tài chính.** Chấm đáp án, bằng chứng và phân loại lỗi tự nhiên (gồm answer-program inconsistency và abstention không căn cứ) do B0/B1/B2/P1 và evaluator thực hiện.
 - **Kiểm tra host phụ thuộc thứ tự.** Cần so sánh `advertised_parameters` theo tên và giá trị (không theo thứ tự dòng) trước DEV; hoãn theo chỉ thị, cần test và CI riêng.
 - **Độ tin cậy vận hành.** Một lần mất điện giữa run; một lần HTTP 500 lịch sử ở preflight. Tắt ứng dụng khay và cập nhật tự động trong mọi phiên chính thức.
-- **B2.** Ba lỗi số học ghi ở §10 GENERATION_POLICY vẫn chặn chấm điểm B2 chính thức.
+- **B2.** Ba lỗi số học từng chặn chấm điểm B2 chính thức đã được sửa ở upstream (#61, `81e42f0`, đã vào `main`; GENERATION_POLICY §10). Nhánh này đã đồng bộ bản sửa. Tràn số khi đổi về đơn vị chuẩn nay cho REJECT `CALC_ERROR` thay vì đưa giá trị vô hạn vào bản ghi. Candidate đóng băng không bị ảnh hưởng. Chấm điểm B2 trên chúng là bước sau.
 
 ## 8. Bàn giao và review độc lập
 

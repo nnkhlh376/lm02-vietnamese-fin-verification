@@ -92,14 +92,27 @@ def test_b2_adapter_preserves_tree_result_and_frozen_identity(frozen_mock, adjus
 
 
 def test_b2_adapter_rejects_nonfinite_details_before_serialization(frozen_mock):
+    # "/ 1e9" moves 1e300 VND to the billion scale, so the result is 1e301 at scale 1e9: finite at its own
+    # scale but infinite in base units. FORMULA_POLICY 4.2 (B2 fix #61): NON_FINITE, REJECT with CALC_ERROR.
+    # Before #61 the infinity reached serialization; no non-finite number may reach the record.
     raw = canonical_json({
         "answer": 1, "unit": "VND", "scale": "unit", "evidence": [],
         "expression": "[synthetic_assets|2025] / 1e9 * 1e10", "explanation_vi": "",
     }).decode("utf-8")
     candidate = {**frozen_mock, **parse_output(raw), "raw_output": raw}
+    assert candidate["parse_status"] == "OK"
     context = {"rows": [{"item_code": "synthetic_assets", "year": 2025, "value": 1e300, "unit": "VND"}]}
-    with pytest.raises(ValueError, match="Out of range float values"):
-        verify_b2(candidate, context, verifier_version="b2-synthetic")
+    result = verify_b2(candidate, context, verifier_version="b2-synthetic")
+    assert result["verdict"] == "REJECT" and result["reason_codes"] == ["CALC_ERROR"]
+    assert result["check_results"]["calculation"] == "FAIL"
+    assert all(status == "NOT_APPLICABLE" for key, status in result["check_results"].items() if key != "calculation")
+    assert (result["candidate_id"], result["question_id"], result["candidate_cache_key"]) == (
+        candidate["candidate_id"], candidate["question_id"], candidate["cache_key"])
+    [trace] = result["trace"]
+    executor = json.loads(trace["detail"])["executor"]
+    assert executor["status"] == "ERROR" and executor["error_code"] == "NON_FINITE" and executor["value"] is None
+    json.dumps(result, allow_nan=False)  # strict JSON: raises ValueError on any NaN or infinity
+    schema_validator("verifier_output").validate(result)
 
 
 

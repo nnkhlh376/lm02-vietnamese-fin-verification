@@ -122,12 +122,16 @@ Session `20261215-004908-2381261-v2-roster` chỉ có input và một receipt ve
 
 ## 7. Registry và admission cho run chính thức
 
-Run chính thức chỉ chạy được khi có registry đã chốt và digest tin cậy. **Sửa đổi D-10 (18/12/2026, do sinh viên thông qua; nhóm chưa phê duyệt):** người vận hành tự tạo, chốt và lưu trữ registry (tự lưu giữ), tính digest một lần từ byte đã lưu trữ và ghi vào hồ sơ khởi chạy trước khi dùng; không có custodian riêng hay phân phối digest độc lập. Mọi báo cáo phải công bố điều này; kiểm tra toàn vẹn không chống được việc người vận hành cố ý sửa. Review độc lập sau chạy vẫn bắt buộc. Các bước “custodian” bên dưới do người vận hành thực hiện. Template công khai: [ISSUE_14_OFFICIAL_REGISTRY_TEMPLATE.json](ISSUE_14_OFFICIAL_REGISTRY_TEMPLATE.json), version `official_run_registry/2-template` — **không thể dùng để chạy**, kể cả khi đưa đúng SHA-256 của nó (có test kiểm tra).
+Run chính thức chỉ chạy được khi có registry đã chốt và digest tin cậy. Quy trình mặc định của D-10 do nhóm duyệt: một custodian riêng tạo, chốt và lưu trữ registry rồi phân phối SHA-256 qua kênh độc lập.
+
+**Ngoại lệ D-10 cho pilot chính thức Issue #14 (18/12/2026): tự lưu giữ, do sinh viên ủy quyền; nhóm chưa phê chuẩn.** Ở pilot này, người vận hành tự tạo, chốt và lưu trữ registry, tính digest một lần từ byte đã lưu trữ và ghi vào hồ sơ khởi chạy trước khi dùng. Không có custodian riêng và digest không được phân phối độc lập. Mọi báo cáo phải công bố điều này. Kiểm tra toàn vẹn không chống được việc người vận hành cố ý sửa, nên review độc lập sau chạy vẫn bắt buộc. Ngoại lệ chỉ áp dụng cho pilot này. Dùng lại cho run chính thức khác (DEV, TEST) cần nhóm quyết định; nếu không, quay về quy trình mặc định. Ủy quyền và công bố: [báo cáo pilot](ISSUE_14_OFFICIAL_PILOT_REPORT.md) §6.
+
+Template công khai: [ISSUE_14_OFFICIAL_REGISTRY_TEMPLATE.json](ISSUE_14_OFFICIAL_REGISTRY_TEMPLATE.json), version `official_run_registry/2-template` — **không thể dùng để chạy**, kể cả khi đưa đúng SHA-256 của nó (có test kiểm tra).
 
 - Registry là JSON UTF-8 không BOM. Trường gốc: `version`, `dataset_version`, `dataset_source_sha256`, `assignment_list_hash`, `prompt_version`, `prompt_hash`, `d05_approval_ref`, `preflights`, `runs`. `preflights` ánh xạ mỗi tag model tới `run_id` và `manifest_hash` preflight đã duyệt; hai manifest này ghim model, backend, cấu hình, host và contract.
 - Mỗi phần tử `runs` có `run_id`, `model_id`, `manifest_hash`, `supersession`, `admission_registry_sha256`. Run mới đăng ký trước có ba trường cuối là `null`.
-- Custodian tạo bản riêng `official_run_registry/2` từ template, xác nhận run ID chưa dùng, lưu trữ đúng từng byte và phân phối SHA-256 qua kênh độc lập. Runner kiểm tra bytes registry với digest tin cậy, lock cấu hình, cả hai preflight và việc đăng ký trước **trước khi** khởi tạo backend. Manifest chính thức ghi `d05_approval_ref`, digest registry khởi chạy và hash bất biến của lock.
-- Sau khi run đóng băng, custodian ghi `manifest_hash` đã verify và `admission_registry_sha256` vào bản registry mới; bản khởi chạy được giữ nguyên.
+- Người giữ registry tạo bản riêng `official_run_registry/2` từ template, xác nhận run ID chưa dùng và lưu trữ đúng từng byte. Theo quy trình mặc định, người giữ registry là custodian và phân phối SHA-256 qua kênh độc lập. Theo ngoại lệ của pilot này, người giữ registry là người vận hành và ghi SHA-256 vào hồ sơ khởi chạy trước khi dùng. Runner kiểm tra bytes registry với digest tin cậy, lock cấu hình, cả hai preflight và việc đăng ký trước **trước khi** khởi tạo backend. Manifest chính thức ghi `d05_approval_ref`, digest registry khởi chạy và hash bất biến của lock.
+- Sau khi run đóng băng, người giữ registry ghi `manifest_hash` đã verify và `admission_registry_sha256` vào bản registry mới, lưu trữ bản đó và xử lý digest của nó như bản khởi chạy. Bản khởi chạy được giữ nguyên.
 - Supersession cần object `{replacement_run_id, approval_ref, reason}`, replacement đăng ký trước cho cùng model, chuỗi kết thúc ở run active. Thư mục bị ngắt không có manifest giữ `manifest_hash: null`. Registry cuối có đúng một run active (`supersession: null`) cho mỗi model.
 - `reconcile --registry <path> --expected-registry-hash <sha256>` đòi khớp tuyệt đối giữa registry và kho `official`, verify mọi run đóng băng (kể cả bị thay thế) và báo cáo supersession. Chỉ hai run active vào mẫu số 40. Ledger `official_run_registry/1` cũ vẫn reconcile được artifact v1.
 
@@ -164,7 +168,7 @@ python -m src.generation.run_generation verify --namespace preflight `
   --expected-manifest-hash sha256:c3baacac563f87bfc43dd0f63a37a82e126109ff45f4dcccb763110f598decc6
 ```
 
-Người vận hành (theo sửa đổi D-10 ở §7; trước đây là custodian) tạo registry khởi chạy từ template (bản riêng, không commit), xác nhận hai run ID chưa dùng, lưu trữ đúng byte rồi ghi SHA-256 vào hồ sơ khởi chạy trước khi dùng:
+Người giữ registry (§7; ở pilot này là người vận hành theo ngoại lệ tự lưu giữ) tạo registry khởi chạy từ template (bản riêng, không commit), xác nhận hai run ID chưa dùng, lưu trữ đúng byte rồi ghi SHA-256 vào hồ sơ khởi chạy trước khi dùng:
 
 ```powershell
 $Draft = Get-Content -LiteralPath 'docs\ISSUE_14_OFFICIAL_REGISTRY_TEMPLATE.json' -Encoding utf8 -Raw | ConvertFrom-Json
@@ -194,7 +198,12 @@ Gemma dùng `gemma4:e4b-it-q4_K_M` với preflight `20261215-010448-1386537-gemm
 
 ## 10. Việc còn mở
 
-- **Ba lỗi số học của B2 (chặn chấm điểm B2 chính thức, nằm ngoài bản vá admission; chờ Linh duyệt):** (1) số nguyên quá lớn làm executor ném `OverflowError` thay vì trả `INVALID_EXPR`/`NON_FINITE`; (2) giá trị sau chuẩn hóa scale có thể thành `inf` mà B2 vẫn `ACCEPT` — cần chặn và chuyển sang `CALC_ERROR`; (3) B2 chưa truyền token đáp án gốc (`answer_text`) nên độ chính xác phần trăm đã viết (ví dụ `19.0` so với `19.37`) bị bỏ qua — cần dùng quy tắc nửa đơn vị của FORMULA_POLICY v1.1. Các lỗi này không ảnh hưởng tính sẵn sàng sinh candidate.
+- ~~Ba lỗi số học của B2~~ **Đã sửa ở upstream (#61, `81e42f0`, đã vào `main`):**
+  1. Số nguyên quá lớn không còn ném `OverflowError`. Literal trong chương trình cho `INVALID_EXPR`, ô bảng cho `InputError`, đáp án cho `NO_ANSWER`.
+  2. Kết quả hữu hạn ở scale của nó nhưng tràn khi đổi về đơn vị chuẩn là `NON_FINITE` → REJECT `CALC_ERROR` (FORMULA_POLICY §4.2).
+  3. Độ chính xác phần trăm dùng token đáp án đã viết (quy tắc nửa đơn vị, FORMULA_POLICY §5).
+
+  Test `test_b2_adapter_rejects_nonfinite_details_before_serialization` khẳng định hành vi (2), output JSON nghiêm ngặt và schema. B2 không còn bị chặn bởi các lỗi này. Chấm điểm B2 trên candidate pilot là bước sau, không thuộc phạm vi sinh candidate.
 - Review độc lập sau chạy cho pilot chính thức (reviewer không phải người vận hành) và phê duyệt của nhóm cho sửa đổi D-10, ủy quyền chạy và supersession `qwen-01` → `qwen-02` ([báo cáo pilot](ISSUE_14_OFFICIAL_PILOT_REPORT.md) §4.3, §6).
 - So sánh `advertised_parameters` theo tên và giá trị thay vì chuỗi thô: Ollama 0.40.22 đổi thứ tự dòng giữa các lần khởi động server, làm kiểm tra host lệch giả (báo cáo §4.2). Cần sửa, test và CI trước DEV.
 - Roster DEV, kiểm tra ngân sách input DEV và tách công ty DEV/TEST (D-13).
