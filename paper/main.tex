@@ -1,0 +1,58 @@
+% LM02 / H8 final report: ACL Short Paper (English), at most 4 pages of main content.
+% Style files acl.sty and acl_natbib.bst are copied unchanged from
+% https://github.com/acl-org/acl-style-files (commit d5adc82, 2026-06-29).
+% Do not change font, font size, margins or spacing (course requirement).
+\documentclass[11pt]{article}
+
+% "final" shows author names and no line numbers (course submission).
+% Use "review" for an anonymous draft with line numbers.
+\usepackage[final]{acl}
+
+\usepackage{times}
+\usepackage{latexsym}
+
+% T1 stays the main encoding, as in the ACL template, so every font keeps its shape.
+% T5 (Vietnamese, see the comment in the template) is loaded too and used only for
+% Vietnamese text through \vi and \viname below.
+\usepackage[T5,T1]{fontenc}
+\usepackage[utf8]{inputenc}
+
+\usepackage{microtype}
+\usepackage{inconsolata}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+
+% Vietnamese wording quoted in the English text (italic), and Vietnamese names (upright).
+\newcommand{\vi}[1]{{\fontencoding{T5}\selectfont\itshape #1}}
+\newcommand{\viname}[1]{{\fontencoding{T5}\selectfont #1}}
+% Reason codes and verdicts.
+\newcommand{\code}[1]{\texttt{\small #1}}
+
+\title{Evidence- and Formula-Grounded Verification for\\Vietnamese Financial Table Question Answering}
+
+% TODO(Linh): affiliation and e-mail.
+\author{\viname{Nguyễn Khánh Linh} \and \viname{Hoàng Yến Trang} \and \viname{Trần Nguyễn Đình Nhân} \and \viname{Cao Hoàng Long} \\
+  TODO: affiliation \\
+  \texttt{TODO: email}}
+
+\begin{document}
+\maketitle
+
+\input{sections/abstract}
+\input{sections/introduction}
+\input{sections/problem}
+\input{sections/related_work}
+\input{sections/method}
+\input{sections/experimental_setup}
+\input{sections/results}
+\input{sections/conclusion}
+
+\input{sections/limitations}
+
+\bibliography{references}
+
+\appendix
+\input{sections/appendix}
+
+\end{document}
