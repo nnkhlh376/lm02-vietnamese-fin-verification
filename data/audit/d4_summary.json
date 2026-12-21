@@ -1,0 +1,188 @@
+{
+  "dataset_revision": "v1.0.0",
+  "n_items": 702,
+  "n_items_mapped_to_vas_template": 118,
+  "sign_vs_pdf_counts": {
+    "UNKNOWN": 584,
+    "SAME": 75,
+    "EITHER_SIGN": 35,
+    "FLIPPED": 8
+  },
+  "flipped_items": [
+    "is_cac_khoan_giam_tru",
+    "is_chi_phi_ban_hang",
+    "is_chi_phi_khac",
+    "is_chi_phi_quan_ly_doanh_nghiep",
+    "is_chi_phi_tai_chinh",
+    "is_gia_von_hang_ban",
+    "is_thue_thu_nhap_doanh_nghiep_hien_thoi",
+    "is_trong_do_chi_phi_lai_vay"
+  ],
+  "items_with_year_sign_changes_ordinary": [
+    "bs_quy_khen_thuong_phuc_loi_8e4748cb",
+    "bs_von_khac",
+    "bs_von_ngan_sach_nha_nuoc_va_quy_khac",
+    "cf_chi_tra_cho_viec_mua_lai_tra_lai_co_phieu",
+    "cf_dau_tu_vao_cac_doanh_nghiep_khac",
+    "cf_tien_thu_khac_tu_cac_hoat_dong_kinh_doanh"
+  ],
+  "identity_checks": {
+    "IS_NET_REV_SIGNED": {
+      "status": "HOLDS",
+      "pass_rate": 0.9998,
+      "n_tested": 4536
+    },
+    "IS_NET_REV_PRINTED": {
+      "status": "FAILS",
+      "pass_rate": 0.0055,
+      "n_tested": 4536
+    },
+    "IS_GROSS_SIGNED": {
+      "status": "HOLDS",
+      "pass_rate": 1.0,
+      "n_tested": 8978
+    },
+    "IS_GROSS_PRINTED": {
+      "status": "FAILS",
+      "pass_rate": 0.0,
+      "n_tested": 8978
+    },
+    "IS_OPER_SIGNED": {
+      "status": "HOLDS",
+      "pass_rate": 0.9994,
+      "n_tested": 8979
+    },
+    "IS_OPER_PRINTED": {
+      "status": "FAILS",
+      "pass_rate": 0.0,
+      "n_tested": 8979
+    },
+    "IS_OTHER_SIGNED": {
+      "status": "HOLDS",
+      "pass_rate": 1.0,
+      "n_tested": 8483
+    },
+    "IS_OTHER_PRINTED": {
+      "status": "FAILS",
+      "pass_rate": 0.0015,
+      "n_tested": 8483
+    },
+    "IS_PBT": {
+      "status": "FAILS",
+      "pass_rate": 0.9459,
+      "n_tested": 9006
+    },
+    "IS_PAT_SIGNED": {
+      "status": "HOLDS",
+      "pass_rate": 1.0,
+      "n_tested": 8590
+    },
+    "IS_PAT_PRINTED": {
+      "status": "FAILS",
+      "pass_rate": 0.0,
+      "n_tested": 8590
+    },
+    "IS_PAT_SPLIT": {
+      "status": "HOLDS",
+      "pass_rate": 0.9997,
+      "n_tested": 9007
+    },
+    "BS_ASSETS": {
+      "status": "HOLDS",
+      "pass_rate": 1.0,
+      "n_tested": 9000
+    },
+    "BS_BALANCE": {
+      "status": "HOLDS",
+      "pass_rate": 0.9994,
+      "n_tested": 9014
+    },
+    "BS_SOURCES": {
+      "status": "FAILS",
+      "pass_rate": 0.9273,
+      "n_tested": 9554
+    },
+    "BS_LIAB": {
+      "status": "HOLDS",
+      "pass_rate": 0.9971,
+      "n_tested": 9554
+    },
+    "BS_CASH": {
+      "status": "HOLDS",
+      "pass_rate": 1.0,
+      "n_tested": 9552
+    },
+    "BS_INV_SIGNED": {
+      "status": "HOLDS",
+      "pass_rate": 1.0,
+      "n_tested": 3369
+    },
+    "BS_INV_PRINTED": {
+      "status": "FAILS",
+      "pass_rate": 0.0003,
+      "n_tested": 3369
+    },
+    "BS_PPE_SIGNED": {
+      "status": "HOLDS",
+      "pass_rate": 1.0,
+      "n_tested": 9295
+    },
+    "BS_PPE_PRINTED": {
+      "status": "FAILS",
+      "pass_rate": 0.0,
+      "n_tested": 9295
+    },
+    "CF_NET": {
+      "status": "HOLDS",
+      "pass_rate": 0.9659,
+      "n_tested": 9309
+    },
+    "CF_END": {
+      "status": "HOLDS",
+      "pass_rate": 0.9895,
+      "n_tested": 9418
+    },
+    "X_CF_BS_CASH": {
+      "status": "HOLDS",
+      "pass_rate": 0.9933,
+      "n_tested": 9110
+    },
+    "X_CF_IS_PBT": {
+      "status": "HOLDS",
+      "pass_rate": 0.9782,
+      "n_tested": 7463
+    }
+  },
+  "provider_derived_counts": {
+    "UNKNOWN": 581,
+    "NO": 118,
+    "YES": 2,
+    "DERIVABLE": 1
+  },
+  "provider_derived_best_formula": [
+    {
+      "item_code": "is_chi_phi_thue_thu_nhap_doanh_nghiep",
+      "best_formula": "thuế hiện hành + thuế hoãn lại",
+      "best_formula_match_rate": 1.0
+    },
+    {
+      "item_code": "is_ebit",
+      "best_formula": "LN gộp - CP bán hàng - CP QLDN",
+      "best_formula_match_rate": 0.9977
+    },
+    {
+      "item_code": "is_ebitda",
+      "best_formula": "UNKNOWN",
+      "best_formula_match_rate": 0.9136
+    }
+  ],
+  "label_match_status_counts": {
+    "NOT_MAPPED": 581,
+    "PROVIDER_RENAMED": 56,
+    "EXACT": 36,
+    "AMBIGUOUS": 26,
+    "NO_VAS_LINE": 3
+  },
+  "n_equivalent_pairs": 14,
+  "pdf_checks_rows": 0
+}
