@@ -27,7 +27,14 @@ Nếu phiếu có dòng nhập sai, `apply-pdf` in danh sách `problems`, trả 
 | `gold/g2/g2_report.json`, `pdf_spotcheck_report.json`, `qa_dropped.jsonl` | tóm tắt, QA bị loại | mọi người |
 
 Bộ pilot 20 QA (`data/gold/qa_gold.jsonl`, mã `QA_P…`) giữ nguyên; G2 dùng mã `QA_G…`, version `gold_g2/0.1`.
-10 DN pilot nằm trong 20 DN của G2 (cùng seed). `split = UNASSIGNED`: chia dev/test theo ticker làm sau.
+10 DN pilot nằm trong 20 DN của G2 (cùng seed).
+
+**Split DEV/TEST** (chốt 18/12, review #70): theo mã công ty trong `data/splits/g2_ticker_split.json`,
+10 DN pilot = DEV, 10 DN còn lại = TEST (60/60 câu trước khi áp phiếu PDF). File này commit **trước**
+khi chạy `apply-pdf`; `build` và `apply-pdf` đọc nó (`--splits`), báo `split_counts` theo phép tính, và dừng
+nếu không thấy file, có mã G2 không nằm trong file, hoặc mã nằm ở cả hai split. Muốn chạy không chia thì phải ghi rõ `--splits none`. Không chạy model nào trên TEST trước khi chốt.
+Tập U (`build_u_stress.py --qa-gold data/gold/g2/qa_gold.jsonl --tables data/gold/g2/tables_verified.jsonl`)
+dựng lại **sau** `apply-pdf` và nhận split từ câu QA gốc.
 
 ## 2. Điền phiếu kiểm PDF
 

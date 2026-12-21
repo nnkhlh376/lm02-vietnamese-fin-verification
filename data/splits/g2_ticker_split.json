@@ -1,0 +1,7 @@
+{
+  "version": "g2_split/1.0",
+  "decided": "2026-12-18, review PR #70: chia theo mã công ty; 10 DN pilot = DEV, 10 DN còn lại = TEST",
+  "rule": "Một mã chỉ thuộc một split. Không chạy gì trên TEST trước khi chốt; không tuning trên TEST.",
+  "DEV": ["ADC", "CAP", "FRT", "HAH", "PGN", "PVC", "SMC", "TDP", "THT", "VRE"],
+  "TEST": ["BKC", "CMX", "CX8", "HCT", "HII", "LCG", "PGT", "TOT", "TTT", "VFG"]
+}
