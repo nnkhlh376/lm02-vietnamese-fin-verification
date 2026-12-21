@@ -1,0 +1,35 @@
+{
+  "version": "official_run_registry/2-template",
+  "dataset_version": "pilot_pr52_01398f3184e7",
+  "dataset_source_sha256": "sha256:e70b6bafc8a9fa8fd945b0b0a29e003eeb46c7f8c252605bfc8456eb112d7a4a",
+  "assignment_list_hash": "sha256:001d4abb75ca8fa4c70c8cf5786dc8e89898805b17bdb2d5a0ac6772f25f0e89",
+  "prompt_version": "gen_pilot_v2",
+  "prompt_hash": "sha256:40e7d9b1d64631ba7aad717b70eee21c6894a49d5322e4822ccefea09cc01cda",
+  "d05_approval_ref": "Student confirmation in Issue #14 Approved Remediation Finalization, received 15 December 2026 (Vietnam time), documented at docs/ISSUE_14_D05_DECISION_PROPOSAL.md#approval-reference",
+  "preflights": {
+    "qwen3.5:9b": {
+      "run_id": "20261215-010448-1386537-qwen-v2-roster",
+      "manifest_hash": "sha256:c3baacac563f87bfc43dd0f63a37a82e126109ff45f4dcccb763110f598decc6"
+    },
+    "gemma4:e4b-it-q4_K_M": {
+      "run_id": "20261215-010448-1386537-gemma-v2-roster",
+      "manifest_hash": "sha256:f73db29941aefdea0bff830248ac25d0f9c94c4b84853e4d309e8b38e22a01cb"
+    }
+  },
+  "runs": [
+    {
+      "run_id": "issue14-official-v2-qwen-01",
+      "model_id": "qwen3.5:9b",
+      "manifest_hash": null,
+      "supersession": null,
+      "admission_registry_sha256": null
+    },
+    {
+      "run_id": "issue14-official-v2-gemma-01",
+      "model_id": "gemma4:e4b-it-q4_K_M",
+      "manifest_hash": null,
+      "supersession": null,
+      "admission_registry_sha256": null
+    }
+  ]
+}

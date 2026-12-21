@@ -1,4 +1,4 @@
-"""Tests for schemas/candidate_schema.json (draft v0.1, issue #4).
+"""Compatibility and policy tests for the archived candidate/0.1 schema.
 
 Covers valid/invalid candidates, gold-field exclusion and compatibility with the
 issue #1 contracts (docs/FORMULA_POLICY.md v1.0, schemas/question_spec_schema.json).
@@ -39,7 +39,7 @@ def _load(name):
 
 @pytest.fixture(scope="module")
 def schema():
-    return _load("candidate_schema.json")
+    return _load("candidate_schema_v0.1.json")
 
 
 @pytest.fixture(scope="module")

@@ -1,148 +1,369 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "candidate_schema.json",
-  "title": "Candidate answer record (draft v0.1, issue #4)",
-  "description": "One LLM answer candidate as stored in the candidate cache (one JSON object per line). DRAFT proposal from issue #4; locking is issue #14. Vocabulary follows docs/FORMULA_POLICY.md v1.0 and schemas/question_spec_schema.json v1.0: claimed_unit mirrors output_unit, claimed_scale mirrors requested_scale, program follows the safe executor tree of FORMULA_POLICY section 4.1. Every object in the schema is a closed allowlist (additionalProperties: false at every level, including objects inside arrays), so gold/label fields cannot be stored in a valid candidate at any depth. This only constrains the stored record: it does not by itself guarantee runtime gold isolation of the generator's inputs, which is tested separately (issue #14).",
+  "title": "Candidate answer record (provisional candidate/1.0)",
   "type": "object",
+  "additionalProperties": false,
   "required": [
+    "schema_version",
     "candidate_id",
     "question_id",
     "model_id",
     "prompt_version",
+    "prompt_hash",
+    "dataset_version",
     "raw_output",
     "parsed_answer",
+    "claimed_unit",
+    "claimed_scale",
     "evidence_refs",
     "program",
-    "claimed_unit",
-    "config"
+    "config",
+    "created_at",
+    "model_digest",
+    "run_id",
+    "input_hash",
+    "cache_key",
+    "candidate_kind",
+    "input_source",
+    "backend",
+    "parse_status",
+    "parse_error",
+    "truncation",
+    "normalization_applied",
+    "parser_version",
+    "program_expr",
+    "explanation_vi",
+    "thinking_text",
+    "request_attempts",
+    "attempts",
+    "runtime"
   ],
-  "additionalProperties": false,
   "properties": {
-    "schema_version": {"const": "candidate/0.1"},
-    "candidate_id": {"type": "string", "minLength": 1},
-    "question_id": {"type": "string", "minLength": 1, "description": "Join key with qa_inputs / Question Spec."},
-    "model_id": {"type": "string", "minLength": 1, "description": "Exact model identifier used for generation. Mock clients use ids starting with 'mock'."},
-    "prompt_version": {"type": "string", "minLength": 1, "description": "Version label of the generator prompt template."},
-    "prompt_hash": {"type": "string", "minLength": 1, "description": "Optional hash of the prompt template; cache-key composition is decided in issue #14."},
-    "dataset_version": {"type": "string", "minLength": 1, "description": "Optional version of the qa_inputs file the prompt was built from."},
-    "raw_output": {"type": "string", "description": "Unmodified model text. Always stored, even when parsing fails."},
+    "schema_version": {"const":"candidate/1.0"},
+    "candidate_id": {"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},
+    "question_id": {"type":"string","minLength":1,"description":"Join key with qa_inputs / Question Spec."},
+    "model_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Exact model identifier used for generation. Mock clients use ids starting with 'mock'."
+    },
+    "prompt_version": {"type":"string","minLength":1,"description":"Version label of the generator prompt template."},
+    "prompt_hash": {"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},
+    "dataset_version": {"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$"},
+    "raw_output": {"type":"string","description":"Unmodified model text. Always stored, even when parsing fails."},
     "parsed_answer": {
-      "type": ["number", "null"],
+      "type": ["number","null"],
       "description": "Numeric answer as written by the model, in claimed_unit and claimed_scale. null when no number could be parsed."
     },
     "claimed_unit": {
-      "enum": ["VND", "percent", "VND_per_share", "UNKNOWN"],
+      "enum": ["VND","percent","VND_per_share","UNKNOWN"],
       "description": "Unit the model states for parsed_answer. Same vocabulary as Question Spec output_unit. percent means 25 = 25% (FORMULA_POLICY section 5)."
     },
     "claimed_scale": {
-      "enum": ["unit", "thousand", "million", "billion", null],
+      "enum": ["unit","thousand","million","billion",null],
       "default": null,
       "description": "Scale word the model attached to parsed_answer (e.g. 'tỷ' -> billion). Same vocabulary as Question Spec requested_scale. null: no scale word stated."
     },
     "evidence_refs": {
       "type": "array",
-      "items": {"$ref": "#/$defs/cell_ref"},
+      "items": {"$ref":"#/$defs/cell_ref"},
       "description": "Table cells the model cites. Empty when the model cites none (policy: EVIDENCE_NOT_FOUND / MISSING_EVIDENCE handling is done by the verifier, not here)."
     },
     "program": {
-      "anyOf": [{"type": "null"}, {"$ref": "#/$defs/program_node"}],
-      "description": "Calculation tree (FORMULA_POLICY section 4.1). null when the model gave no parseable program (B2: NO_PROGRAM). Depth <= 10 and <= 20 leaves are enforced by the safe executor (INVALID_EXPR), not by this schema."
+      "anyOf": [{"type":"null"},{"$ref":"#/$defs/program_node"}],
+      "description": "Calculation tree (FORMULA_POLICY v1.1 section 4.1). null when the model gave no parseable program (B2: NO_PROGRAM). The parser and safe executor enforce depth <= 10 and <= 20 leaves. The tree preserves model-written arithmetic for B2. P1 and evaluator policy assess operand grounding and permitted constants."
     },
-    "config": {"$ref": "#/$defs/generation_config"},
-    "created_at": {"type": "string", "format": "date-time"}
+    "config": {"$ref":"#/$defs/candidate_config"},
+    "created_at": {"type":"string","format":"date-time"},
+    "model_digest": {"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},
+    "run_id": {"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$"},
+    "input_hash": {"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},
+    "cache_key": {"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},
+    "candidate_kind": {"enum":["natural","mock"]},
+    "input_source": {"enum":["qa_inputs","pilot","fixture"]},
+    "backend": {"$ref":"#/$defs/backend"},
+    "parse_status": {"enum":["OK","PARSE_ERROR","SCHEMA_INVALID","TRUNCATED","EMPTY"]},
+    "parse_error": {"anyOf":[{"$ref":"#/$defs/parse_error"},{"type":"null"}]},
+    "truncation": {"enum":[null,"input","output"]},
+    "normalization_applied": {
+      "type": "array",
+      "items": {"enum":["strip_bom_whitespace","strip_code_fence","extract_first_json_object"]},
+      "uniqueItems": true
+    },
+    "parser_version": {"enum":["parser/1","parser/2","parser/3"]},
+    "program_expr": {"type":["string","null"]},
+    "explanation_vi": {"type":["string","null"]},
+    "thinking_text": {"type":["string","null"]},
+    "request_attempts": {"type":"integer","minimum":1,"maximum":3},
+    "attempts": {"type":"array","items":{"$ref":"#/$defs/attempt"},"minItems":1,"maxItems":3},
+    "runtime": {"$ref":"#/$defs/runtime"}
   },
+  "description": "Provisional Issue #14 record. Failed parses retain raw output and provenance. Program and unit vocabulary follows Formula Policy v1.1 and Question Spec v1.1.",
+  "allOf": [
+    {
+      "if": {"properties":{"parse_status":{"const":"OK"}}},
+      "then": {"properties":{"parse_error":{"type":"null"},"raw_output":{"minLength":1}}},
+      "else": {
+        "properties": {
+          "parse_error": {"$ref":"#/$defs/parse_error"},
+          "parsed_answer": {"type":"null"},
+          "claimed_unit": {"const":"UNKNOWN"},
+          "claimed_scale": {"type":"null"},
+          "evidence_refs": {"maxItems":0},
+          "program_expr": {"type":"null"},
+          "program": {"type":"null"},
+          "explanation_vi": {"type":"null"}
+        }
+      }
+    },
+    {
+      "if": {"properties":{"parse_status":{"const":"TRUNCATED"}}},
+      "then": {"properties":{"truncation":{"enum":["input","output"]}}},
+      "else": {"properties":{"truncation":{"type":"null"}}}
+    },
+    {
+      "if": {"properties":{"program_expr":{"const":null}}},
+      "then": {"properties":{"program":{"type":"null"}}},
+      "else": {"properties":{"program":{"$ref":"#/$defs/program_node"}}}
+    },
+    {
+      "if": {"properties":{"candidate_kind":{"const":"mock"}}},
+      "then": {
+        "properties": {
+          "config": {"properties":{"provider":{"const":"mock"}}},
+          "backend": {"properties":{"name":{"const":"mock"}}},
+          "model_id": {"pattern":"^mock"}
+        }
+      },
+      "else": {
+        "properties": {
+          "config": {"properties":{"provider":{"const":"ollama"}}},
+          "backend": {"properties":{"name":{"const":"ollama"}}}
+        }
+      }
+    },
+    {
+      "if": {"properties":{"parse_status":{"const":"EMPTY"}}},
+      "then": {"properties":{"parse_error":{"properties":{"code":{"enum":["EMPTY_OUTPUT"]}}}}}
+    },
+    {
+      "if": {"properties":{"parse_status":{"const":"PARSE_ERROR"}}},
+      "then": {"properties":{"parse_error":{"properties":{"code":{"enum":["NO_JSON_OBJECT","JSON_SYNTAX"]}}}}}
+    },
+    {
+      "if": {"properties":{"parse_status":{"const":"SCHEMA_INVALID"}}},
+      "then": {
+        "properties": {
+          "parse_error": {
+            "properties": {
+              "code": {"enum":["MISSING_KEY","WRONG_TYPE","ENUM_VALUE","EXTRA_KEY","SCHEMA_CONSTRAINT","EXPR_SYNTAX","EXPR_NOT_ALLOWED"]}
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties":{"truncation":{"const":"input"}}},
+      "then": {"properties":{"parse_error":{"properties":{"code":{"const":"INPUT_TRUNCATED"}}}}}
+    },
+    {
+      "if": {"properties":{"truncation":{"const":"output"}}},
+      "then": {"properties":{"parse_error":{"properties":{"code":{"const":"OUTPUT_TRUNCATED"}}}}}
+    }
+  ],
   "$defs": {
     "cell_ref": {
       "type": "object",
       "description": "One cell of the visible logical table: item_code x year. Ticker, statement and scope come from the table the question belongs to.",
-      "required": ["item_code", "year"],
+      "required": ["item_code","year"],
       "additionalProperties": false,
-      "properties": {
-        "item_code": {"type": "string", "minLength": 1},
-        "year": {"type": "integer"}
-      }
+      "properties": {"item_code":{"type":"string","minLength":1},"year":{"type":"integer"}}
     },
     "program_node": {
       "description": "Exactly one of ref_leaf, const_leaf, binary_op, unary_op. The node shape is selected first by its discriminating key ('op', then 'ref', else const) and, for operator nodes, by 'op' == 'neg'; only the selected definition validates the children. The 'if' guards never recurse, so validation is linear in tree size (a plain oneOf re-validated children in every branch: exponential).",
-      "if": {"type": "object", "required": ["op"]},
+      "if": {"type":"object","required":["op"]},
       "then": {
-        "if": {"properties": {"op": {"const": "neg"}}},
-        "then": {"$ref": "#/$defs/unary_op"},
-        "else": {"$ref": "#/$defs/binary_op"}
+        "if": {"properties":{"op":{"const":"neg"}}},
+        "then": {"$ref":"#/$defs/unary_op"},
+        "else": {"$ref":"#/$defs/binary_op"}
       },
       "else": {
-        "if": {"type": "object", "required": ["ref"]},
-        "then": {"$ref": "#/$defs/ref_leaf"},
-        "else": {"$ref": "#/$defs/const_leaf"}
+        "if": {"type":"object","required":["ref"]},
+        "then": {"$ref":"#/$defs/ref_leaf"},
+        "else": {"$ref":"#/$defs/const_leaf"}
       }
     },
     "ref_leaf": {
       "type": "object",
       "required": ["ref"],
       "additionalProperties": false,
-      "properties": {"ref": {"$ref": "#/$defs/cell_ref"}}
+      "properties": {"ref":{"$ref":"#/$defs/cell_ref"}}
     },
     "const_leaf": {
       "type": "object",
       "required": ["const"],
       "additionalProperties": false,
-      "properties": {"const": {"type": "number"}}
+      "properties": {"const":{"type":"number"}}
     },
     "binary_op": {
       "type": "object",
-      "required": ["op", "args"],
+      "required": ["op","args"],
       "additionalProperties": false,
       "properties": {
-        "op": {"enum": ["add", "sub", "mul", "div"]},
-        "args": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/$defs/program_node"}}
+        "op": {"enum":["add","sub","mul","div"]},
+        "args": {"type":"array","minItems":2,"maxItems":2,"items":{"$ref":"#/$defs/program_node"}}
       }
     },
     "unary_op": {
       "type": "object",
-      "required": ["op", "args"],
+      "required": ["op","args"],
       "additionalProperties": false,
       "properties": {
-        "op": {"const": "neg"},
-        "args": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"$ref": "#/$defs/program_node"}}
+        "op": {"const":"neg"},
+        "args": {"type":"array","minItems":1,"maxItems":1,"items":{"$ref":"#/$defs/program_node"}}
       }
     },
     "generation_config": {
       "type": "object",
-      "description": "Generation parameters needed to reproduce the call: exactly the object produced by ModelClient.config_record(). Closed allowlist: no other keys and no nested objects, so provider options cannot carry arbitrary payloads. A provider that needs more parameters must add them here explicitly (issue #14). Bounds mirror GenerationConfig validation in src/generation/model_client.py.",
-      "required": ["provider", "temperature", "max_tokens", "top_p", "seed"],
       "additionalProperties": false,
+      "required": ["provider", "temperature", "max_tokens", "top_p", "seed"],
       "properties": {
-        "provider": {"type": "string", "minLength": 1, "description": "'mock' marks mock/fixture candidates, which must not be mixed into natural-error evaluation."},
+        "provider": {"type": "string", "minLength": 1},
         "temperature": {"type": "number", "minimum": 0, "maximum": 2},
         "max_tokens": {"type": "integer", "minimum": 1, "maximum": 2147483647},
         "top_p": {"type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 1},
         "seed": {"type": ["integer", "null"], "minimum": 0, "maximum": 9223372036854775807}
       }
-    }
-  },
-  "examples": [
-    {
-      "schema_version": "candidate/0.1",
-      "candidate_id": "C_0001",
-      "question_id": "QA_0001",
-      "model_id": "mock-model",
-      "prompt_version": "gen_v0",
-      "raw_output": "Tăng trưởng = (500 - 400) / 400 * 100 = 25%",
-      "parsed_answer": 25,
-      "claimed_unit": "percent",
-      "claimed_scale": null,
-      "evidence_refs": [
-        {"item_code": "NET_REVENUE", "year": 2022},
-        {"item_code": "NET_REVENUE", "year": 2023}
+    },
+    "candidate_config": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "temperature",
+        "max_tokens",
+        "top_p",
+        "seed",
+        "think",
+        "num_ctx",
+        "format_mode",
+        "format_schema_hash",
+        "quantization",
+        "top_k",
+        "min_p",
+        "model_top_p",
+        "keep_alive",
+        "retry_limit",
+        "retry_delay_seconds",
+        "timeout_seconds"
       ],
-      "program": {"op": "mul", "args": [
-        {"op": "div", "args": [
-          {"op": "sub", "args": [{"ref": {"item_code": "NET_REVENUE", "year": 2023}}, {"ref": {"item_code": "NET_REVENUE", "year": 2022}}]},
-          {"ref": {"item_code": "NET_REVENUE", "year": 2022}}
-        ]},
-        {"const": 100}
-      ]},
-      "config": {"provider": "mock", "temperature": 0.0, "max_tokens": 512, "top_p": null, "seed": 0}
+      "properties": {
+        "provider": {"enum":["mock","ollama"]},
+        "temperature": {"type":"number","minimum":0,"maximum":2},
+        "max_tokens": {"type":"integer","minimum":1,"maximum":2147483647},
+        "top_p": {"type":["number","null"],"exclusiveMinimum":0,"maximum":1},
+        "seed": {"type":["integer","null"],"minimum":0,"maximum":9223372036854775807},
+        "think": {"type":"boolean"},
+        "num_ctx": {"type":"integer","minimum":2,"maximum":2147483647},
+        "format_mode": {"enum":["prompt_json","schema"]},
+        "format_schema_hash": {"anyOf":[{"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},{"type":"null"}]},
+        "quantization": {"type":["string","null"]},
+        "top_k": {"type":["integer","null"],"minimum":0},
+        "min_p": {"type":["number","null"],"minimum":0,"maximum":1},
+        "model_top_p": {"type":["number","null"],"minimum":0,"maximum":1},
+        "keep_alive": {"type":"string","minLength":1},
+        "retry_limit": {"type":"integer","minimum":0,"maximum":2},
+        "retry_delay_seconds": {"type":["number","null"],"minimum":0},
+        "timeout_seconds": {"type":["number","null"],"minimum":0},
+        "truncate": {"const":false},
+        "shift": {"const":false}
+      },
+      "description": "max_tokens is Ollama num_predict. top_k, min_p and model_top_p record advertised Modelfile defaults. top_p is the request override."
+    },
+    "backend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name","version"],
+      "properties": {"name":{"enum":["ollama","mock"]},"version":{"type":"string","minLength":1}}
+    },
+    "attempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt","started_at","latency_ms","outcome","error_class","http_status","error_body_base64"],
+      "properties": {
+        "attempt": {"type":"integer","minimum":1,"maximum":3},
+        "started_at": {"type":"string","format":"date-time"},
+        "latency_ms": {"type":"number","minimum":0},
+        "outcome": {"enum":["response","transport_error","backend_error"]},
+        "error_class": {"type":["string","null"]},
+        "http_status": {"type":["integer","null"],"minimum":100,"maximum":599},
+        "error_body_base64": {"type":["string","null"]}
+      },
+      "if": {"properties":{"outcome":{"const":"response"}}},
+      "then": {
+        "properties": {
+          "http_status": {"enum":[200,null]},
+          "error_class": {"type":"null"},
+          "error_body_base64": {"type":"null"}
+        }
+      },
+      "else": {"properties":{"error_class":{"type":"string","minLength":1}}}
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "prompt_eval_count",
+        "prompt_eval_cached_count",
+        "eval_count",
+        "total_duration",
+        "load_duration",
+        "prompt_eval_duration",
+        "eval_duration",
+        "size_vram",
+        "size",
+        "done_reason",
+        "latency_ms"
+      ],
+      "properties": {
+        "prompt_eval_count": {"type":["integer","null"],"minimum":0},
+        "prompt_eval_cached_count": {"type":["integer","null"],"minimum":0},
+        "eval_count": {"type":["integer","null"],"minimum":0},
+        "total_duration": {"type":["integer","null"],"minimum":0},
+        "load_duration": {"type":["integer","null"],"minimum":0},
+        "prompt_eval_duration": {"type":["integer","null"],"minimum":0},
+        "eval_duration": {"type":["integer","null"],"minimum":0},
+        "size_vram": {"type":["integer","null"],"minimum":0},
+        "size": {"type":["integer","null"],"minimum":0},
+        "context_length": {"type":["integer","null"],"minimum":1},
+        "done_reason": {"type":["string","null"]},
+        "latency_ms": {"type":["number","null"],"minimum":0}
+      }
+    },
+    "parse_error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code","detail"],
+      "properties": {
+        "code": {
+          "enum": [
+            "EMPTY_OUTPUT",
+            "NO_JSON_OBJECT",
+            "JSON_SYNTAX",
+            "MISSING_KEY",
+            "WRONG_TYPE",
+            "ENUM_VALUE",
+            "EXTRA_KEY",
+            "SCHEMA_CONSTRAINT",
+            "EXPR_SYNTAX",
+            "EXPR_NOT_ALLOWED",
+            "INPUT_TRUNCATED",
+            "OUTPUT_TRUNCATED"
+          ]
+        },
+        "detail": {"type":["string","null"]}
+      }
     }
-  ]
+  }
 }

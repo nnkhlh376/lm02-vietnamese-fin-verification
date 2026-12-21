@@ -1,0 +1,2 @@
+# The reviewed pilot is pinned by a SHA-256 of its original UTF-8 bytes.
+/data/inputs/qa_inputs.jsonl -text

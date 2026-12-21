@@ -43,11 +43,12 @@ import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator
+from jsonschema import ValidationError
+
+from src.generation.contracts import read_candidate
 
 __all__ = [
     "ALLOWED_OPS",
@@ -85,8 +86,6 @@ _MONEY, _PER_SHARE, _RATIO, _SCALAR, _UNKNOWN = "VND", "VND_per_share", "ratio",
 _DIMENSIONAL = (_MONEY, _PER_SHARE)
 _DIMENSIONLESS = (_RATIO, _SCALAR)
 
-_ROOT = Path(__file__).resolve().parents[2]
-_CANDIDATE_SCHEMA = _ROOT / "schemas" / "candidate_schema.json"
 _CONTEXT_KEYS = frozenset({"table_id", "ticker", "statement", "scope", "period_type", "years", "rows"})
 _ROW_KEYS = frozenset({"item_code", "item_name", "year", "value", "unit"})
 
@@ -446,22 +445,16 @@ def _find_gold_key(obj: Any, path: str = "$") -> str | None:
     return None
 
 
-@lru_cache(maxsize=1)
-def _candidate_validator() -> Draft202012Validator:
-    schema = json.loads(_CANDIDATE_SCHEMA.read_text(encoding="utf-8"))
-    return Draft202012Validator(schema)
-
-
 def _check_candidate(candidate: Any) -> None:
     if not isinstance(candidate, Mapping):
         raise InputError("candidate must be an object")
     leak = _find_gold_key(candidate)
     if leak:
         raise GoldLeakError(f"candidate carries a gold field at {leak}")
-    # candidate_schema.json is a closed allowlist at every depth, so label fields are rejected here.
-    errors = sorted(_candidate_validator().iter_errors(dict(candidate)), key=lambda e: list(e.path))
-    if errors:
-        raise InputError(f"candidate does not match candidate_schema.json: {errors[0].message}")
+    try:
+        read_candidate(dict(candidate))
+    except (ValidationError, ValueError) as error:
+        raise InputError("candidate does not match its versioned schema") from error
 
 
 def cells_from_context(visible_context: Mapping[str, Any]) -> dict[tuple[str, int], Cell]:
