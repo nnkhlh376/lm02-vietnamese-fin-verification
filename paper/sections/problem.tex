@@ -1,0 +1,57 @@
+% Owner: Linh
+% Draft v0.1 (18/12/2026). Sources: PROJECT_CONTEXT 2 (example, verdict priority), 3.1 (logical
+% table), 5 (verifier never sees gold), 6 (FAR, coverage); FORMULA_POLICY v1.3 sections 2, 3, 5, 7.
+% The four candidates of Table~\ref{tab:example} were run through P1 on #62 (18/12):
+% A ACCEPT; B REJECT WRONG_FORMULA_DENOMINATOR; C REJECT WRONG_OPERAND_ITEM; D ABSTAIN MISSING_EVIDENCE.
+% Values are hypothetical (PROJECT_CONTEXT 2), not data of a real company.
+
+\section{Problem Description}
+\label{sec:problem}
+
+\paragraph{Input.}
+A \emph{logical table} $T$ covers one company, one statement (income statement or balance sheet) and one scope over several fiscal years.
+Each cell is addressed by \code{(item\_code, year)} and holds a value, a unit and a readable item name.
+Table metadata (ticker, statement, years and scope) are part of $T$; the scope may be \code{UNKNOWN} in the source.
+A question $q$ in Vietnamese asks for one number computed from $T$.
+A generator LLM answers $q$ with a candidate $c$: a number with its unit and scale, the cells it cites, a calculation expression over cell references, and a short explanation.
+A deterministic parser turns the expression into a program without recomputing the answer, so the verifier checks the number the model wrote.
+The model may also abstain, leaving the answer empty (\code{null}).
+
+\paragraph{Output.}
+Given only $(q, T, c)$, a verifier returns \code{ACCEPT}, \code{REJECT} or \code{ABSTAIN} with reason codes.
+A candidate is \emph{valid} only if it is right for the right reasons: its number matches the gold answer within a fixed tolerance, it uses the cells the question requires, its program computes the formula the question asks for, and its unit is correct.
+The right number obtained from the wrong cells is not valid.
+\code{REJECT} is expected when an error can be shown from $T$, and \code{ABSTAIN} when $T$ lacks an essential condition, such as a required cell or the scope the question asks about, and no error can be shown.
+
+\paragraph{Constraints.}
+The verifier never sees gold answers, formulas or labels, and sees only the table given to the generator.
+A number that happens to appear in $T$ is not evidence by itself.
+We aim for a low false accept rate (FAR, the share of invalid candidates accepted) at comparable answer coverage, and report false rejections and abstentions separately.
+
+\paragraph{Scope.}
+Questions belong to four operations, defined in Section~\ref{sec:registry}: \emph{lookup} of one cell, \emph{difference} and \emph{growth} (in percent) between two years of one item, and \emph{share/margin} of one item in another within one year.
+We exclude ratios with competing definitions (e.g.\ ROE), multi-year averages and CAGR, comparisons across companies, statements of financial institutions (banks, insurers, securities firms), and text-only claims.
+We do not build OCR: published reports are used only to check table values.
+
+\paragraph{Example.}
+Table~\ref{tab:example} shows one question with four candidates and the verdict each should receive.
+Candidates B and C reproduce their own answers exactly, yet both are wrong: B divides by the wrong year, and C reaches the right number from the wrong line item.
+
+\begin{table}[t]
+  \centering\small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}llll@{}}
+    \toprule
+    \multicolumn{4}{@{}p{0.98\columnwidth}@{}}{\vi{Doanh thu thuần năm 2023 tăng bao nhiêu phần trăm so với năm 2022?} (``By what percent did net revenue grow in 2023 compared with 2022?'') \quad $T$ (billion VND): net revenue 400 (2022), 500 (2023); gross revenue 400 (2022).} \\
+    \midrule
+    & Answer & Computed as & Expected verdict \\
+    \midrule
+    A & 25\% & $(500-400)/400$ & \code{ACCEPT} \\
+    B & 20\% & $(500-400)/500$ & \code{REJECT} (formula) \\
+    C & 25\% & base from gross revenue & \code{REJECT} (operand) \\
+    D & 25\% & $T$ has no 2022 values & \code{ABSTAIN} (evidence) \\
+    \bottomrule
+  \end{tabular}
+  \caption{A question with four candidate answers (hypothetical values; programs are $\times 100$).}
+  \label{tab:example}
+\end{table}

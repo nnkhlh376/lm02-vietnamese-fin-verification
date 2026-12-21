@@ -47,7 +47,11 @@ import pandas as pd
 from src.data import generate_gold_qa as gq
 
 G2_VERSION = "gold_g2/0.1"
-G2_SPLIT = "UNASSIGNED"  # chia dev/test theo ticker làm sau (splits.yaml), không gán ở đây
+G2_SPLIT = "UNASSIGNED"  # khi không có file split
+REPO_ROOT = Path(__file__).resolve().parents[2]
+# DEV/TEST theo mã, chốt trước apply-pdf. Tính theo gốc repo, không theo cwd.
+SPLIT_FILE = REPO_ROOT / "data" / "splits" / "g2_ticker_split.json"
+NO_SPLIT = "none"  # --splits none: tắt có chủ đích, split = UNASSIGNED
 IDENTITY_REL_TOL = 1e-3  # 0,1%, như pilot
 IDENTITY_ABS_TOL = 1e6  # 1 triệu đồng, cho làm tròn ở các bảng nhỏ
 MIN_CHECKS, MAX_CHECKS = 3, 5
@@ -187,6 +191,7 @@ def tables_verified_record(table: dict, raw: pd.DataFrame) -> dict:
         "sample_pdf_checks": [],
         "corrections": [],
         "verification_level": gq.VERIFICATION_LEVEL,
+        "split": G2_SPLIT,
         "status": "KEEP",
         "status_reason": None,
         "provenance": table["provenance"],
@@ -215,12 +220,49 @@ def todo_rows(tables: list[dict], qa_gold: list[dict]) -> list[dict]:
     return rows
 
 
+def load_split(path: Path) -> dict[str, str]:
+    """Đọc file split theo mã: {"DEV": [...], "TEST": [...]} → {ticker: split}. Mã ở 2 split là lỗi."""
+    spec = json.loads(Path(path).read_text(encoding="utf-8"))
+    out: dict[str, str] = {}
+    for split in ("DEV", "TEST"):
+        for t in spec.get(split, []):
+            if t in out:
+                raise ValueError(f"Mã {t} nằm ở cả {out[t]} và {split}")
+            out[t] = split
+    return out
+
+
+def assign_split(tables: list[dict], qa_gold: list[dict], split_by_ticker: dict[str, str] | None) -> None:
+    """Gán split cho bảng và QA theo mã công ty. Thiếu mã trong file split là lỗi (không đoán)."""
+    if split_by_ticker is None:
+        return
+    missing = sorted(({tb["ticker"] for tb in tables} | {g["company"] for g in qa_gold}) - set(split_by_ticker))
+    if missing:
+        raise ValueError(f"File split thiếu mã: {missing}")
+    for tb in tables:
+        tb["split"] = split_by_ticker[tb["ticker"]]
+    for g in qa_gold:
+        g["split"] = split_by_ticker[g["company"]]
+
+
+def split_counts(qa_gold: list[dict]) -> dict:
+    """Số câu mỗi split theo phép tính."""
+    out: dict[str, dict[str, int]] = {}
+    for g in qa_gold:
+        d = out.setdefault(g["split"], {"total": 0})
+        d["total"] += 1
+        d[g["operation"]] = d.get(g["operation"], 0) + 1
+    return out
+
+
 def build(raw: pd.DataFrame, profile: pd.DataFrame, unit_audit: pd.DataFrame,
-          n_firms: int = 20, qa_per_table: int = 3, seed: int = 10) -> dict:
+          n_firms: int = 20, qa_per_table: int = 3, seed: int = 10,
+          split_by_ticker: dict[str, str] | None = None) -> dict:
     out = gq.generate(raw, profile, unit_audit, n_firms=n_firms, n_u=0, seed=seed,
                       qa_per_table=qa_per_table, id_prefix="QA_G", u_prefix="U_G",
                       version=G2_VERSION, split=G2_SPLIT)
     tables = [tables_verified_record(tb, raw) for tb in out["tables"]]
+    assign_split(tables, out["qa_gold"], split_by_ticker)
     todo = todo_rows(out["tables"], out["qa_gold"])
     report = {k: v for k, v in out["report"].items() if k not in ("n_u",)}
     report.update({
@@ -230,6 +272,7 @@ def build(raw: pd.DataFrame, profile: pd.DataFrame, unit_audit: pd.DataFrame,
         "n_pdf_cells_todo": len(todo),
         "n_pdf_files_needed_hint": f"{len({tb['ticker'] for tb in tables})} DN × 3 năm (2023–2025)",
         "pilot_tickers_included": None,
+        "split_counts": split_counts(out["qa_gold"]),
     })
     return {"tables": tables, "qa_inputs": out["qa_inputs"], "qa_gold": out["qa_gold"],
             "todo": todo, "report": report}
@@ -402,6 +445,7 @@ def apply_pdf(tables: list[dict], qa_gold: list[dict], qa_inputs: list[dict], ch
         "n_qa_kept": len(kept_gold),
         "n_qa_dropped": len(dropped),
         "qa_verification_levels": levels,
+        "split_counts": split_counts(kept_gold),
         "problems": problems,
     }
     return {"tables": tables, "qa_gold": kept_gold, "qa_inputs": kept_inputs, "dropped": dropped,
@@ -460,12 +504,23 @@ def main(argv: list[str] | None = None) -> int:
         q.add_argument("--n-firms", type=int, default=20)
         q.add_argument("--qa-per-table", type=int, default=3)
         q.add_argument("--seed", type=int, default=10)
+        q.add_argument("--splits", default=str(SPLIT_FILE),
+                       help=f"file split DEV/TEST theo mã (không thấy file thì dừng); "
+                            f"'{NO_SPLIT}' để tắt có chủ đích (split = UNASSIGNED)")
     a = ap.parse_args(argv)
     gold_dir, in_dir = a.data_dir / "gold" / "g2", a.data_dir / "inputs" / "g2"
+    if a.splits.strip().lower() == NO_SPLIT:
+        split_by_ticker = None
+    else:
+        split_path = Path(a.splits)
+        if not split_path.is_file():
+            ap.error(f"Không thấy file split: {split_path} (dùng --splits {NO_SPLIT} nếu cố ý không chia)")
+        split_by_ticker = load_split(split_path)
     raw = gq.load_snapshot(a.parquet_dir)
     profile = pd.read_csv(a.audit_dir / "data_profile.csv")
     unit_audit = pd.read_csv(a.audit_dir / "unit_audit.csv")
-    out = build(raw, profile, unit_audit, n_firms=a.n_firms, qa_per_table=a.qa_per_table, seed=a.seed)
+    out = build(raw, profile, unit_audit, n_firms=a.n_firms, qa_per_table=a.qa_per_table, seed=a.seed,
+                split_by_ticker=split_by_ticker)
 
     if a.cmd == "build":
         pilot = a.data_dir / "gold" / "pilot_report.json"
