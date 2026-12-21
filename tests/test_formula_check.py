@@ -707,3 +707,56 @@ def test_share_phrasing_outside_the_registry_stays_out_of_scope():
     ctx["rows"].append({"item_code": TA, "item_name": "TỔNG TÀI SẢN", "year": 2024, "value": 900 * B, "unit": "VND"})
     spec = parse_question("Q1", "Lãi gộp năm 2024 của XYZ chiếm bao nhiêu phần trăm tổng tài sản?", ctx)
     assert spec["status"] == "OUT_OF_SCOPE"
+
+
+# ----------------------------------------------------------------- rule 8: the match must hold on the table
+# Counterexample from the review of #62 (Long): growth + 1e-16 * (c/b)^6. On the registry's
+# synthetic draws c/b is near 1, the extra term is ~1e-15 and the registry finds growth with
+# k = 1; on a table with B = 1, C = 1000 it adds 100, so the program gives 109900%, not 99900%.
+def _ratio():
+    return op("div", C, P)
+
+
+LONG_62 = op("mul", op("add", op("div", op("sub", C, P), P),
+                      op("mul", op("div", const(100), op("mul", const(1_000_000_000), const(1_000_000_000))),
+                         op("mul", op("mul", op("mul", _ratio(), _ratio()), _ratio()),
+                            op("mul", op("mul", _ratio(), _ratio()), _ratio())))),
+             const(100))
+STEEP = {2023: 1.0, 2024: 1.0, 2025: 1000.0}  # raw VND, as in the review
+
+
+def test_a_term_that_vanishes_on_the_draws_is_caught_on_the_table():
+    ctx = p1_table(STEEP)
+    out = fcheck(GROWTH_UP, LONG_62, ctx)
+    assert out.status == FAIL and out.reason_codes == ("WRONG_FORMULA_OPERATION",)
+    assert out.details["on_table"]["program"] == pytest.approx(1099.0)
+    assert out.details["on_table"]["formula_times_k"] == pytest.approx(999.0)
+    assert p1(GROWTH_UP, LONG_62, 109900.0, ctx=ctx) == ("REJECT", ["WRONG_FORMULA_OPERATION"])
+
+
+def test_the_true_growth_on_the_same_table_passes():
+    ctx = p1_table(STEEP)
+    assert fcheck(GROWTH_UP, growth(C, P, P), ctx).status == PASS
+    assert p1(GROWTH_UP, growth(C, P, P), 99900.0, ctx=ctx) == ("ACCEPT", [])
+
+
+def test_a_term_that_is_negligible_on_the_table_too_passes():
+    # c/b = 1.25: the extra term is ~4e-16, far below rounding; the result is the growth.
+    ctx = p1_table({2023: 380 * B, 2024: 400 * B, 2025: 500 * B})
+    assert fcheck(GROWTH_UP, LONG_62, ctx).status == PASS
+
+
+@pytest.mark.parametrize(
+    "question, program, answer, unit, scale",
+    [
+        (GROWTH_DOWN, op("mul", op("sub", op("div", C, P), const(1)), const(100)), 0.0, "percent", None),
+        (GROWTH_DOWN, growth(C, P, P), 0.0, "percent", None),
+        (DIFF_DOWN, op("div", op("sub", op("mul", C, const(1000)), op("mul", P, const(1000))), const(1000)), 0.0, "VND", "billion"),
+    ],
+    ids=["ratio_minus_one", "growth", "difference_with_scale_constants"],
+)
+def test_unchanged_data_answered_zero_still_accepts(question, program, answer, unit, scale):
+    # Policy 2.1 (21/12): a result of 0 has no relative scale; rule 8 must not reject rounding.
+    ctx = p1_table({2023: 380 * B, 2024: 400 * B, 2025: 400 * B})
+    assert fcheck(question, program, ctx).status == PASS
+    assert p1(question, program, answer, unit, scale, ctx=ctx) == ("ACCEPT", [])

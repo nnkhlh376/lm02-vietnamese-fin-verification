@@ -48,21 +48,35 @@ Rules:
    (the code the Unit check gives when the answer itself is off by a scale; the verdict
    lists it once); otherwise another formula, WRONG_FORMULA_OPERATION. Without this an
    answer that copies a wrong program (growth x100 twice answered 2500%) would pass.
-8. Otherwise PASS. ``details["k"]`` is the factor between the program and the formula; the
+8. The registry compares on synthetic draws, so a term that is negligible there can still
+   matter on the real table (review of #62: growth plus ``1e-16 * (c/b)^6`` matches growth
+   with k = 1 on draws where c/b is near 1, and adds 100 to the result when c/b = 1000).
+   So the matched program is also run on the visible cells and compared with ``k`` times
+   the formula on the cells in their roles; off by more than rounding:
+   WRONG_FORMULA_OPERATION. Skipped when a cell has no value or the program cannot run on
+   the table (Evidence / the guard / Calculation report those).
+9. Otherwise PASS. ``details["k"]`` is the factor between the program and the formula; the
    Calculation check reads it to orient the candidate's result before it checks the sign of
    the answer, and to leave a scale slip of the program to this check.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from src.verifiers.calculation import SCALE_CONSTS, _finite_number
+from src.verifiers.calculation import (
+    SCALE_CONSTS,
+    _finite_number,
+    cells_from_context,
+    execute,
+)
 from src.verifiers.cells import check_inputs, result_from_codes
 from src.verifiers.check_result import NOT_APPLICABLE, CheckContext, CheckResult
 from src.verifiers.formula_registry import (
     REGISTRY,
+    Formula,
     Match,
     NotAssessable,
     evaluate,
@@ -75,6 +89,8 @@ __all__ = ["CHECK_NAME", "formula_check", "intended_roles"]
 
 CHECK_NAME = "formula"
 Cell = tuple[str, int]
+_ON_TABLE_REL_TOL = 1e-9  # as the registry's k: the executor's rounding is ~1e-16
+_RATIO_OPERATIONS = ("growth", "share_margin")  # result is a plain fraction, not VND
 
 
 def _requirements(spec: Mapping[str, Any]) -> dict[str, tuple[str | None, Any]]:
@@ -146,6 +162,35 @@ def _has_scale_constant(program: Any) -> bool:
     return False
 
 
+def _off_on_table(program: Any, formula: Formula, match: Match, visible_context: Mapping[str, Any]) -> dict[str, float] | None:
+    """Rule 8: the program and ``k`` x formula on the visible cells, if they differ; else None.
+
+    None as well when the comparison cannot be made (a cell without a value, an executor
+    error such as a zero base): other checks report those."""
+    cells = cells_from_context(visible_context)
+    result = execute(program, cells)
+    if not result.ok or result.value_base is None:
+        return None
+    values = []
+    for role in formula.roles:
+        cell = cells.get(match.assignment[role])
+        if cell is None or cell.value is None:
+            return None
+        values.append(cell.value)
+    try:
+        expected = match.k * formula.compute(*values)
+    except ZeroDivisionError:
+        return None
+    if not math.isfinite(expected):
+        return None
+    # A result of 0 (unchanged data, policy 2.1) has no relative scale: allow rounding of the
+    # operands themselves, which are VND for difference / lookup and a fraction otherwise.
+    scale = 1.0 if formula.operation in _RATIO_OPERATIONS else max(abs(v) for v in values)
+    if math.isclose(result.value_base, expected, rel_tol=_ON_TABLE_REL_TOL, abs_tol=_ON_TABLE_REL_TOL * scale):
+        return None
+    return {"program": result.value_base, "formula_times_k": expected}
+
+
 def _roles_agree(match: Match, intended: Mapping[Cell, str]) -> bool:
     return all(intended.get(cell) == role for role, cell in match.assignment.items())
 
@@ -201,6 +246,11 @@ def formula_check(ctx: CheckContext) -> CheckResult:
             # scale factor misapplied in the program (x100 twice, money x100) or, without any
             # scale constant (the same cell added 10 times), another formula.
             codes.append("WRONG_UNIT_SCALE" if _has_scale_constant(candidate["program"]) else "WRONG_FORMULA_OPERATION")
+        off = _off_on_table(program, formula, match, visible_context)  # rule 8
+        if off is not None:
+            details["on_table"] = off
+            if "WRONG_FORMULA_OPERATION" not in codes:
+                codes.append("WRONG_FORMULA_OPERATION")
         return result_from_codes(CHECK_NAME, codes, details=details)
 
     resolved = [(m, intended) for m, intended in judged if intended is not None]
