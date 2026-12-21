@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "fixture_qa_input_schema.json",
+  "title": "Hypothetical QA prompt input (provisional fixture_qa/1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["question_id","question_vi","table_id","visible_context"],
+  "properties": {
+    "question_id": {"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$"},
+    "question_vi": {"type":"string","minLength":1},
+    "table_id": {"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$"},
+    "visible_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ticker","statement","scope","years","rows"],
+      "properties": {
+        "ticker": {"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$"},
+        "statement": {"enum":["income_statement","balance_sheet","cash_flow"]},
+        "scope": {"enum":["consolidated","separate","UNKNOWN"]},
+        "years": {
+          "type": "array",
+          "items": {"type":"integer","minimum":1900,"maximum":2199},
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["item_code","item_name","year","value","unit","scale"],
+            "properties": {
+              "item_code": {"type":"string","pattern":"^[A-Za-z0-9_.:-]+$"},
+              "item_name": {"type":"string","minLength":1},
+              "year": {"type":"integer","minimum":1900,"maximum":2199},
+              "value": {"type":"number"},
+              "unit": {"enum":["VND","percent","VND_per_share","UNKNOWN"]},
+              "scale": {"enum":["unit","thousand","million","billion",null]}
+            }
+          },
+          "minItems": 1
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pilot_qa_input_schema.json",
+  "title": "Issue #14 PR #52 visible pilot input",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["question_id", "question_vi", "visible_context"],
+  "properties": {
+    "question_id": {"type": "string", "pattern": "^QA_P[0-9]{4}$"},
+    "question_vi": {"type": "string", "minLength": 1},
+    "visible_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["table_id", "ticker", "statement", "scope", "period_type", "years", "rows"],
+      "properties": {
+        "table_id": {"type": "string", "pattern": "^[A-Z0-9]+_(income_statement|balance_sheet)_2023_2025$"},
+        "ticker": {"type": "string", "pattern": "^[A-Z0-9]+$"},
+        "statement": {"enum": ["income_statement", "balance_sheet"]},
+        "scope": {"const": "UNKNOWN"},
+        "period_type": {"const": "annual"},
+        "years": {"const": [2023, 2024, 2025]},
+        "rows": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["item_code", "item_name", "year", "value", "unit"],
+            "properties": {
+              "item_code": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+              "item_name": {"type": "string", "minLength": 1},
+              "year": {"type": "integer", "enum": [2023, 2024, 2025]},
+              "value": {"type": "number"},
+              "unit": {"const": "VND"}
+            }
+          }
+        }
+      }
+    }
+  }
+}
