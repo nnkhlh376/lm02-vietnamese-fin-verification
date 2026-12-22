@@ -18,6 +18,11 @@ missing metadata is never taken as correct):
     for a scope that cannot be checked: METADATA_UNKNOWN;
   * spec scope and table scope are both known and differ: WRONG_SCOPE.
 
+  The scope's own outcome is written to ``details["scope_status"]`` (PASS, FAIL, or UNKNOWN
+  for SCOPE_UNVERIFIED and for the METADATA_UNKNOWN of scope), so the scope column of
+  ``verifier_output/1.0`` can be filled apart from the period (review of #62). A
+  METADATA_UNKNOWN on ``period_type`` alone does not make the scope UNKNOWN.
+
 Candidate periods: a cell the candidate *used* that exists in the table, of an item the spec
 requires, with a year the spec does not ask for for that item: WRONG_PERIOD (e.g. revenue
 2023 instead of 2024). Cells whose year is not in the table are EVIDENCE_NOT_FOUND and
@@ -47,9 +52,10 @@ from src.verifiers.cells import (
 )
 from src.verifiers.check_result import NOT_APPLICABLE, CheckResult
 
-__all__ = ["CHECK_NAME", "check_period"]
+__all__ = ["CHECK_NAME", "SCOPE_STATUS", "check_period"]
 
 CHECK_NAME = "period"
+SCOPE_STATUS = "scope_status"  # details key: PASS / FAIL / UNKNOWN for the scope alone
 
 _SCOPES = frozenset({"separate", "consolidated"})
 _UNKNOWN_VALUES = (None, "", "UNKNOWN")
@@ -73,10 +79,17 @@ def _scope(spec: Mapping[str, Any], context: Mapping[str, Any], codes: list[str]
         # The question asks for no scope.
         if not table_known:
             flags.append("SCOPE_UNVERIFIED")
+            details[SCOPE_STATUS] = "UNKNOWN"
+        else:
+            details[SCOPE_STATUS] = "PASS"
     elif not table_known:
         codes.append("METADATA_UNKNOWN")
+        details[SCOPE_STATUS] = "UNKNOWN"
     elif spec_scope != table_scope:
         codes.append("WRONG_SCOPE")
+        details[SCOPE_STATUS] = "FAIL"
+    else:
+        details[SCOPE_STATUS] = "PASS"
 
 
 def check_period(spec: Mapping[str, Any], candidate: Mapping[str, Any], visible_context: Mapping[str, Any]) -> CheckResult:
