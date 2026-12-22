@@ -197,9 +197,9 @@ Các lệnh trên Colab có trong notebook.
 
 ## 9. Handoff Colab
 
-Notebook `notebooks/b1_gpt_oss_colab.ipynb` đã ghim sẵn mọi tham số: `REPO_URL`, `COMMIT = 91f823ae1b6c3d3d1b83d0c219d258e7b4720837`, `PROMPT_SHA256 = sha256:cceed242…e820`, `gpt-oss:20b`, Ollama 0.40.22, `think=low`, `num_ctx` 32768, `max_tokens` 4096, timeout 900 giây, cùng hash của hai run frozen và của file input. Người chạy không cần sửa gì.
+Notebook `notebooks/b1_gpt_oss_colab.ipynb` đã ghim sẵn mọi tham số: `REPO_URL`, `COMMIT = 1732b942a3cb4e6141c211ed29e2a49199c3974b`, `PROMPT_SHA256 = sha256:cceed242…e820`, `gpt-oss:20b`, Ollama 0.40.22, `think=low`, `num_ctx` 32768, `max_tokens` 4096, timeout 900 giây, cùng hash của hai run frozen và của file input. Người chạy không cần sửa gì.
 
-**Phụ thuộc.** Nhánh này nằm trên commit B0 `78ed635` (PR #74). Kết quả DEV chỉ được dùng cho đánh giá chính thức khi nhóm đã chốt D-09 (`VERIFIER_OUTPUT_INVALID`) và cách evaluator đọc file accounting cùng file hoàn tất.
+**Phụ thuộc.** PR #74 (B0) đã merge vào main (`32058d2`), và nhánh này đã rebase lên đó; commit nguồn `1732b94` có nội dung giống hệt `91f823a` đã review. Kết quả DEV chỉ được dùng cho đánh giá chính thức khi nhóm đã chốt D-09 (`VERIFIER_OUTPUT_INVALID`) và cách evaluator đọc file accounting cùng file hoàn tất.
 
 ### Tải lên Drive (đúng 7 file, giữ nguyên cấu trúc)
 
