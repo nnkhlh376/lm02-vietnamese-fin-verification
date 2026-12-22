@@ -854,9 +854,9 @@ def test_an_answer_that_follows_the_reversed_program_is_one_error():
 
 
 def test_an_ablation_drops_its_error_class_and_no_other_check_takes_it_over():
-    # FORMULA_POLICY P9 (22/12, option (a)): a scale error is the Unit check's; with Unit
-    # off (E3-C) Calculation still leaves it to Unit, so E3-C ACCEPTs what B2 REJECTs. As on
-    # the 40 D3 candidates (DEV): 8 such cases.
+    # FORMULA_POLICY P9 (22/12, option (a)): an answer off by a scale factor is the Unit
+    # check's; with Unit off (E3-C) Calculation still leaves it to Unit, so E3-C ACCEPTs what
+    # B2 REJECTs. As on the 40 D3 candidates (DEV): 8 such cases.
     from src.verifiers.calculation import run_b2
     from src.verifiers.proposed_verifier import ABLATIONS
 
@@ -867,3 +867,30 @@ def test_an_ablation_drops_its_error_class_and_no_other_check_takes_it_over():
     e3c = P1Verifier(checks, ablation="E3-C").verify("Q1", DIFF_UP, cand, ctx)
     assert e3c["verdict"] == "ACCEPT"
     assert run_b2(cand, ctx)["verdict"] == "REJECT"
+
+
+def _ablated(ablation, question, program, answer, unit="percent", scale=None, ctx=None):
+    from src.verifiers.proposed_verifier import ABLATIONS
+
+    checks = {n: f for n, f in default_checks().items() if n not in ABLATIONS[ablation]}
+    out = P1Verifier(checks, ablation=ablation).verify("Q1", question, p1_cand(program, answer, unit, scale), ctx or p1_table(STEADY))
+    return out["verdict"], out["reason_codes"]
+
+
+def test_p9_a_check_keeps_its_own_rules_when_another_is_off():
+    # FORMULA_POLICY P9 as implemented (review of #75): nothing is added or changed by an
+    # ablation. A scale factor left in the program is the Formula check's own rule, so E3-C
+    # (Unit off) still rejects it; Calculation leaves a program off by a power of ten to
+    # Formula only when Formula ran, so E3-B (Formula off) reports it as CALC_MISMATCH.
+    twice = op("mul", growth(C, P, P), const(100))  # x100 twice: 2500 for a 25% growth
+    assert p1(GROWTH_UP, twice, 2500.0, ctx=p1_table(STEADY)) == ("REJECT", ["WRONG_UNIT_SCALE"])
+    assert _ablated("E3-C", GROWTH_UP, twice, 2500.0) == ("REJECT", ["WRONG_UNIT_SCALE"])
+    # The difference added up ten times, answered with the formula's own value (100 tỷ): no
+    # scale constant, so P1 has Formula's WRONG_FORMULA_OPERATION alone; without Formula the
+    # factor 10 is Calculation's mismatch.
+    diff = op("sub", C, P)
+    two = op("add", diff, diff)
+    eight = op("add", op("add", two, two), op("add", two, two))
+    tenfold = op("add", eight, two)  # 20 leaves, depth 5: within the executor's limits
+    assert p1(DIFF_UP, tenfold, 100.0, "VND", "billion", ctx=p1_table(STEADY)) == ("REJECT", ["WRONG_FORMULA_OPERATION"])
+    assert _ablated("E3-B", DIFF_UP, tenfold, 100.0, "VND", "billion") == ("REJECT", ["CALC_MISMATCH"])
