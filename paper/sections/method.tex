@@ -1,6 +1,8 @@
 % Owner: Linh (method idea, 3.1-3.6); Long (3.7 Implementation).
-% Source of truth: docs/FORMULA_POLICY.md v1.3 and src/verifiers/.
-% Draft v0.1 (17/12/2026): longer than the final budget (~0.9 page); cut when the paper is assembled.
+% Source of truth: docs/FORMULA_POLICY.md v1.4 (frozen, tag method-v1.0) and src/verifiers/.
+% Draft v0.2 (22/12/2026): updated to method-v1.0 (#27): on-table formula check, wrong year
+% reported by Period only, one error one code, unchanged data, ablation definition (P9),
+% frozen versions. ~1,000 words, still above the final budget (~0.9 page): cut when assembling.
 
 \section{Method}
 \label{sec:method}
@@ -11,6 +13,7 @@
 The input $(q, T, c)$ and the output are defined in Section~\ref{sec:problem}; the program in $c$ is an expression tree over cell references.
 We follow the three-way principle of FinVerify \citep{guan2026finverify}: \code{REJECT} when a violation is proven, \code{ABSTAIN} when an essential condition cannot be verified from $T$, and \code{ACCEPT} only when every applicable check passes.
 Codes combine by the precedence \code{REJECT} $>$ \code{ABSTAIN} $>$ \code{ACCEPT}, and every code found is reported.
+Each error is reported once, by the check responsible for it: a wrong year is a period error even if it also makes the formula look wrong, and an answer that copies a reversed program is an order error, not a second calculation error.
 
 We distinguish three levels of verification:
 (1)~the \emph{calculation} is right, i.e.\ the program yields the stated number;
@@ -21,7 +24,7 @@ The calculation-only baseline B2 checks level~1 only; the proposed verifier P1 c
 \subsection{Overview of P1}
 
 P1 first maps the question to a \emph{Question Specification}, then runs five deterministic checks against it: Evidence, Period/Scope, Formula, Calculation and Unit/Scale (Figure~\ref{fig:p1}).
-Every check reads only $(q, T, c)$.
+Every check reads only $(q, T, c)$; none sees gold answers or labels.
 
 \begin{figure}[t]
   \centering
@@ -78,6 +81,11 @@ If the roles differ from the specification, the error is \code{WRONG\_FORMULA\_D
 For growth and difference, $k < 0$ means base minus compare, i.e.\ \code{WRONG\_FORMULA\_ORDER}, unless the question asks for a decrease; for lookup and share/margin a negated program is \code{WRONG\_FORMULA\_OPERATION}.
 If $|k| \neq 1$, it is a scale slip (\code{WRONG\_UNIT\_SCALE}), or \code{WRONG\_FORMULA\_OPERATION} when no scale constant explains it.
 A program that matches no formula is also \code{WRONG\_FORMULA\_OPERATION}.
+
+Two refinements keep the comparison sound.
+First, roles are read from the specification; when a cell has a wrong year it has no role of its own, so it is read both chronologically and by the cell that matches the specification, and the program is accepted as the right formula if either reading agrees.
+The wrong year is then reported only by the Period check.
+Second, synthetic draws can miss a term that is negligible on them but not on the real table, so the matched program is also run on the visible cells and must equal $k$ times the formula there, up to floating-point rounding.
 As in VeriFin \citep{hall2026verifin}, the formula is fixed independently of the candidate's answer; the registry only decides which formula the question requires and whether the program computes it.
 
 \subsection{Evidence, period, calculation and unit checks}
@@ -100,7 +108,9 @@ It tracks a dimension (money, per-share, ratio) and a scale: multiplying a ratio
 Constants must be 100 or a scale factor ($10^3$, $10^6$, $10^9$); the only exception is the ``ratio $-\,1$'' form of growth.
 Any other number copied into the program is not grounded (\code{PROGRAM\_NOT\_GROUNDED}, \code{ABSTAIN}).
 The stated answer must match the result within $\pm\max(0.1, \min(h, 0.5))$ points for percentages, where $h$ is half a unit of the last digit written (used only for answers with at least two significant digits), and within $\pm 0.5\%$ relative for money.
+When the Formula check passes, the answer must also match the registry formula evaluated on the table with the same tolerance, so an extra term too small to change the formula match cannot change the accepted answer.
 P1 also checks the sign of the answer: it must agree with the result, except that a ``decrease'' question may be answered by the size of the decline; such a question requires a real decline in the data.
+When the two cells are equal, the only correct answer is 0, whatever the question's direction.
 
 \paragraph{Unit and scale.}
 The claimed unit type (money, percent, per share) must match the specification's output unit, else \code{WRONG\_UNIT\_TYPE}.
@@ -110,19 +120,24 @@ An answer off by an exact scale factor is \code{WRONG\_UNIT\_SCALE}, not a calcu
 A required base or whole equal to zero makes growth or share undefined (\code{UNDEFINED\_BASE\_ZERO}, \code{ABSTAIN}), and a candidate without a numeric answer is rejected (\code{NO\_ANSWER}).
 
 \subsection{Baselines and ablations}
+\label{sec:baselines}
 
-All verifiers read the same frozen candidate cache and the same input $(q, T, c)$.
+All verifiers read the same frozen candidate cache and the same input $(q, T, c)$, and write one shared output format joined by candidate identity.
 \textbf{B0} accepts every candidate.
-\textbf{B1} is designed as an LLM-as-a-Judge prompted in Vietnamese; it will receive the same visible table as P1, which addresses the lack of evidence given to the judge in FinVerify.
-We prefer a judge model different from the generators and fix its prompt and configuration before any evaluation.
+\textbf{B1} is an LLM-as-a-Judge prompted in Vietnamese; it receives the same visible table as P1, which addresses the lack of evidence given to the judge in FinVerify.
+Its judge model differs from the generators, and its prompt and configuration are fixed before any evaluation.
 \textbf{B2} runs the same executor and tolerance as P1 and accepts whenever the candidate's own program reproduces its answer, so a growth rate divided by the wrong year is accepted; it also compares magnitudes only and cannot detect a wrong direction.
-The ablations, run on DEV with the same cache and metrics, each remove one group of checks.
-E3-A removes Evidence and Period/Scope together, so only their combined effect is measured.
-E3-B removes Formula, and E3-C removes Unit.
+
+The ablations each remove one group of checks: E3-A removes Evidence and Period/Scope together (so only their combined effect is measured), E3-B removes Formula and E3-C removes Unit.
+Removing a group removes the detection of \emph{its} error class; the remaining checks keep their attribution and do not take it over.
+For example, Calculation still leaves an answer off by an exact scale factor to the Unit check, so E3-C can accept a scale error that B2 rejects.
+E3 therefore measures which errors each group is responsible for, not what it adds on top of the others.
+
+All rules, tolerances and versions (P1 v1.0, Question Specification v1.0, B2 v1.0) were fixed on DEV only, before any run on TEST; every output records its version.
 
 \subsection{Implementation}
 \label{sec:implementation}
 
 % TODO(Long): generator models and configuration, candidate cache and parser, B0/B1 setup,
-% how P1 is run over the cache. 3-4 sentences; details go to Experimental Setup.
+% how P1 is run over the cache (runner, #30). 3-4 sentences; details go to Experimental Setup.
 \textit{[Long: implementation paragraph.]}
