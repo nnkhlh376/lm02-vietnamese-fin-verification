@@ -62,12 +62,15 @@ from dataclasses import replace
 from typing import Any
 
 from src.verifiers.calculation import (
+    CLAIMED_SCALE,
     SCALE_CONSTS,
     _as_float,
     _finite_number,
+    answer_matches,
     cells_from_context,
     execute,
     run_b2,
+    written_answer,
 )
 from src.verifiers.cells import program_refs
 from src.verifiers.check_result import (
@@ -185,6 +188,10 @@ def calculation_check(ctx: CheckContext) -> CheckResult:
     elif b2["verdict"] != "ACCEPT":
         raise RuntimeError(f"B2 gave {b2['verdict']} {b2['reason_codes']} after a successful execution")
 
+    left = details.get("left_to_unit") or details.get("left_to_formula")
+    if not codes and not left and _off_the_formula_value(ctx, candidate, b2["details"], percent_like, details):
+        codes.append("CALC_MISMATCH")
+
     if "CALC_MISMATCH" not in codes:
         sign_code = _answer_sign_code(ctx, program_value, candidate["parsed_answer"], details)
         if sign_code:
@@ -214,6 +221,53 @@ def _only_the_base_is_zero(spec: Mapping[str, Any], program: Any, cells: Mapping
     return again.ok or again.error_code != "DIV_BY_ZERO"
 
 
+def _unchanged_data(spec: Mapping[str, Any], cells: Mapping[Any, Any]) -> bool:
+    """growth / difference whose compare and base cells (from the spec) hold the same value;
+    for growth the base must be > 0 (policy 2.1)."""
+    operation = spec.get("operation")
+    if operation not in ("growth", "difference"):
+        return False
+    values = {}
+    for req in spec.get("operand_requirements") or []:
+        if req.get("role") in ("compare", "base"):
+            cell = cells.get((req["item"]["item_code"], req["period"]["year"]))
+            if cell is None or cell.value is None:
+                return False
+            values[req["role"]] = cell.value
+    if set(values) != {"compare", "base"}:
+        return False
+    if operation == "growth" and not values["base"] > 0:
+        return False
+    return values["compare"] == values["base"]
+
+
+def _off_the_formula_value(ctx: CheckContext, candidate: Mapping[str, Any], b2: Mapping[str, Any], percent_like: bool, details: dict[str, Any]) -> bool:
+    """The answer matches the program (B2) but not the formula's own result on the table.
+
+    The Formula check compares the program with the formula on the table only up to float
+    rounding of the operands, so an extra term below it (10 VND on B = 10^15) passes there;
+    the answer is held to the formula's value with the tolerance of FORMULA_POLICY 5
+    (#62 review, 22/12). Only when the Formula check passes (so |k| = 1)."""
+    formula = ctx.results.get("formula")
+    if formula is None or formula.status != PASS:
+        return False  # a formula error is the Formula check's to report, once
+    value, k = formula.details.get("formula_on_table"), formula.details.get("k")
+    if not isinstance(value, (int, float)) or not isinstance(k, (int, float)) or abs(k) != 1:
+        return False
+    answer = candidate["parsed_answer"]
+    if b2.get("compared_in") == "percent":
+        target = value * 100 if percent_like else value
+        match, tol, _ = answer_matches("percent", target, answer, answer_text=written_answer(candidate))
+    else:
+        target = value
+        scale = CLAIMED_SCALE.get(candidate.get("claimed_scale"), 1.0)
+        match, tol, _ = answer_matches("money", target, answer, answer_scale=scale)
+    if match:
+        return False
+    details["formula_value"] = {"value": target, "tolerance": tol, "why": "the answer matches the program but not the formula on the table"}
+    return True
+
+
 def _result(codes: list[str], details: dict[str, Any]) -> CheckResult:
     if any(c in ("CALC_MISMATCH", "WRONG_FORMULA_ORDER", "NO_ANSWER") for c in codes):
         return CheckResult(CHECK_NAME, FAIL, codes, details=details)
@@ -225,9 +279,10 @@ def _result(codes: list[str], details: dict[str, Any]) -> CheckResult:
 def _answer_sign_code(ctx: CheckContext, program_value: float, answer: float, details: dict[str, Any]) -> str | None:
     """Rule 7. Returns the reason code for a wrong answer sign, or None."""
     operation, direction = ctx.spec.get("operation"), ctx.spec.get("direction")
-    if operation in ("growth", "difference") and program_value == 0 and answer != 0:
+    if answer != 0 and _unchanged_data(ctx.spec, cells_from_context(ctx.visible_context)):
         # Unchanged data (FORMULA_POLICY 2.1): only 0 is right, whatever the question asks.
-        # B2's tolerance around 0 is no scale for a change that did not happen (#62 review).
+        # Read from the two cells the question names, not from the program's value, which a
+        # tiny extra term keeps off 0; B2's tolerance around 0 is no scale either (#62 review).
         details["sign"] = "unchanged data: the change is 0 but the answer is not"
         return "CALC_MISMATCH"
     formula = ctx.results.get("formula")

@@ -789,3 +789,25 @@ def test_unchanged_data_answered_nonzero_rejects(question, answer):
 def test_unchanged_difference_answered_nonzero_rejects(answer):
     ctx = p1_table({2023: 380 * B, 2024: 400 * B, 2025: 400 * B})
     assert p1(DIFF_DOWN, op("sub", C, P), answer, "VND", "billion", ctx=ctx) == ("REJECT", ["CALC_MISMATCH"])
+
+
+def test_an_extra_term_below_float_rounding_is_caught_on_the_answer():
+    # Long, #62 review 22/12 (F1'): B = 10^15, C = B + 10. The extra 10 VND is below the
+    # float rounding of B, so the Formula check passes; the answer (20) is held to the
+    # formula's own result on the table (10) with the policy 5 tolerance.
+    big = 1e15
+    ctx = p1_table({2023: 380 * B, 2024: big, 2025: big + 10})
+    tricked = op("add", op("sub", C, P),
+                 op("mul", P, op("div", op("mul", const(100), const(100)),
+                                 op("mul", const(1_000_000_000), const(1_000_000_000)))))
+    assert fcheck(DIFF_UP, tricked, ctx).status == PASS
+    assert p1(DIFF_UP, tricked, 20.0, "VND", "unit", ctx=ctx) == ("REJECT", ["CALC_MISMATCH"])
+    assert p1(DIFF_UP, op("sub", C, P), 10.0, "VND", "unit", ctx=ctx) == ("ACCEPT", [])
+
+
+@pytest.mark.parametrize("answer, expected", [(0.05, ("REJECT", ["CALC_MISMATCH"])), (0.0, ("ACCEPT", []))])
+def test_unchanged_data_is_read_from_the_cells_not_the_program(answer, expected):
+    # Long, #62 review 22/12 (F2'): B = C = 400 with LONG_62, whose extra term keeps the
+    # program a hair off 0; the unchanged data are read from the two cells of the spec.
+    ctx = p1_table({2023: 380 * B, 2024: 400 * B, 2025: 400 * B})
+    assert p1(GROWTH_UP, LONG_62, answer, ctx=ctx) == expected

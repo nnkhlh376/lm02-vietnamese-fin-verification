@@ -54,7 +54,10 @@ Rules:
    So the matched program is also run on the visible cells and compared with ``k`` times
    the formula on the cells in their roles; off by more than rounding:
    WRONG_FORMULA_OPERATION. Skipped when a cell has no value or the program cannot run on
-   the table (Evidence / the guard / Calculation report those).
+   the table (Evidence / the guard / Calculation report those). That value is kept as
+   ``details["formula_on_table"]``: an extra term below rounding of huge operands (10 VND
+   on B = 10^15) cannot be told from rounding here, so the Calculation check also holds
+   the answer to the formula's own result with the tolerance of FORMULA_POLICY 5.
 9. Otherwise PASS. ``details["k"]`` is the factor between the program and the formula; the
    Calculation check reads it to orient the candidate's result before it checks the sign of
    the answer, and to leave a scale slip of the program to this check.
@@ -164,27 +167,28 @@ def _has_scale_constant(program: Any) -> bool:
     return False
 
 
-def _off_on_table(program: Any, formula: Formula, match: Match, visible_context: Mapping[str, Any]) -> dict[str, float] | None:
-    """Rule 8: the program and ``k`` x formula on the visible cells, if they differ; else None.
+def _on_table(program: Any, formula: Formula, match: Match, visible_context: Mapping[str, Any]) -> tuple[float | None, dict[str, float] | None]:
+    """Rule 8. Returns (``k`` x formula on the visible cells, or None if it cannot be
+    computed; the program and that value if they differ, else None).
 
     None as well when the comparison cannot be made (a cell without a value, an executor
     error such as a zero base): other checks report those."""
     cells = cells_from_context(visible_context)
-    result = execute(program, cells)
-    if not result.ok or result.value_base is None:
-        return None
     values = []
     for role in formula.roles:
         cell = cells.get(match.assignment[role])
         if cell is None or cell.value is None:
-            return None
+            return None, None
         values.append(cell.value)
     try:
         expected = match.k * formula.compute(*values)
     except ZeroDivisionError:
-        return None
+        return None, None
     if not math.isfinite(expected):
-        return None
+        return None, None
+    result = execute(program, cells)
+    if not result.ok or result.value_base is None:
+        return expected, None
     # A result of 0 (unchanged data, policy 2.1) has no relative scale: allow the float
     # rounding of the operands themselves (VND for difference / lookup, a fraction otherwise),
     # a few ulps, not a share of their size: 1e-9 of B = 10^15 VND would let 10^6 VND of an
@@ -192,8 +196,8 @@ def _off_on_table(program: Any, formula: Formula, match: Match, visible_context:
     scale = 1.0 if formula.operation in _RATIO_OPERATIONS else max(abs(v) for v in values)
     abs_tol = _ON_TABLE_ULPS * sys.float_info.epsilon * abs(match.k) * scale
     if math.isclose(result.value_base, expected, rel_tol=_ON_TABLE_REL_TOL, abs_tol=abs_tol):
-        return None
-    return {"program": result.value_base, "formula_times_k": expected}
+        return expected, None
+    return expected, {"program": result.value_base, "formula_times_k": expected}
 
 
 def _roles_agree(match: Match, intended: Mapping[Cell, str]) -> bool:
@@ -251,7 +255,11 @@ def formula_check(ctx: CheckContext) -> CheckResult:
             # scale factor misapplied in the program (x100 twice, money x100) or, without any
             # scale constant (the same cell added 10 times), another formula.
             codes.append("WRONG_UNIT_SCALE" if _has_scale_constant(candidate["program"]) else "WRONG_FORMULA_OPERATION")
-        off = _off_on_table(program, formula, match, visible_context)  # rule 8
+        value, off = _on_table(program, formula, match, visible_context)  # rule 8
+        if value is not None:
+            # The formula's own result on the table, in the program's base units: the
+            # Calculation check holds the answer to it too (#62 review, 22/12).
+            details["formula_on_table"] = value
         if off is not None:
             details["on_table"] = off
             if "WRONG_FORMULA_OPERATION" not in codes:
