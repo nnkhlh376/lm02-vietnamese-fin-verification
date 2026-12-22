@@ -1,6 +1,6 @@
 # Kết quả evaluator trên pilot D3 (issue #12)
 
-Trạng thái: 23/12/2026 · Owner: Trang · Nhãn: [`data/labels/labels_pilot.jsonl`](../data/labels/labels_pilot.jsonl) · Quy tắc: [GOLD_POLICY.md](GOLD_POLICY.md) v0.5, [FORMULA_POLICY.md](FORMULA_POLICY.md) v1.4 (method-v1.0)
+Trạng thái: 23/12/2026 · Owner: Trang · Nhãn: [`data/labels/labels_pilot.jsonl`](../data/labels/labels_pilot.jsonl) · Quy tắc: [GOLD_POLICY.md](GOLD_POLICY.md) v0.6 (nhãn gán theo v0.5; đổi duy nhất của v0.6 là P8, không đổi nhãn pilot nào), [FORMULA_POLICY.md](FORMULA_POLICY.md) v1.4 (method-v1.0)
 
 ## 1. Dữ liệu
 
@@ -18,6 +18,8 @@ Cả 20 câu đều trên bảng `SOURCE_A_ONLY`, nên mọi số liệu dưới
 - Auto-label (`src.eval.auto_label`): 11 `ACCEPT`, 29 `REJECT`. Lỗi: `CALC_MISMATCH` 19, `WRONG_UNIT_SCALE` 8, `NO_ANSWER` 2. Không có `REVIEW_REQUIRED`.
 - Audit (`src.eval.audit_sample`, seed 20261216): 31/40 nhãn, gồm 100% ca `NO_ANSWER` và mẫu ngẫu nhiên phân tầng công ty × phép toán × verdict (≥ 20%, mỗi tầng ≥ 1).
 - Cách audit: mỗi nhãn được chấm lại độc lập bằng một lần tính lại tự động từ bảng (giá trị program, so gold theo dung sai mục 5, phân loại lệch 10^k). Trang xem xét và xác nhận, đọc kỹ 4 ca biên (`QA_P0004`, `QA_P0015` của Qwen; `QA_P0005`, `QA_P0018` của Gemma). **Không nhãn nào bị sửa.** 31 nhãn này có `review_status = AUDITED`, `reviewer = Trang`; 9 nhãn còn lại giữ `AUTO`.
+- 8 ca `WRONG_UNIT_SCALE` đã được đối chiếu với `raw_output`: con số và `scale` model tự ghi trùng với giá trị parser đọc ra, nên đây là lỗi của model, không phải lỗi parser.
+- **Audit không làm mù hoàn toàn:** GOLD_POLICY mục 4 quy định người audit không xem kết quả của B1, B2, P1, nhưng kết quả P1/B2 trên 40 candidate này đã được xem trước khi audit xong. Không nhãn nào bị sửa trong audit.
 
 | Model | Đúng | Sai | `CALC_MISMATCH` | `WRONG_UNIT_SCALE` | `NO_ANSWER` |
 |---|---:|---:|---:|---:|---:|
@@ -59,4 +61,4 @@ python -m src.eval.metrics --gold data/gold/qa_gold.jsonl --labels data/labels/l
     --outputs data/cache/runs/dev_e3/{B0,B2,P1,P1-E3A,P1-E3B,P1-E3C}.jsonl --out-md metrics.md
 ```
 
-`labels_pilot.jsonl` = nhãn auto, với 31 nhãn trong phiếu audit chuyển sang `AUDITED`.
+`labels_pilot.jsonl` = nhãn auto, với 31 nhãn trong phiếu audit chuyển sang `AUDITED`. Chạy lại `auto_label` trên `main` sau GOLD_POLICY v0.6 (#79) cho cùng nhãn.
