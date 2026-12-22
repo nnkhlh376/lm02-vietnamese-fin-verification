@@ -129,9 +129,10 @@ Its judge model differs from the generators, and its prompt and configuration ar
 \textbf{B2} runs the same executor and tolerance as P1 and accepts whenever the candidate's own program reproduces its answer, so a growth rate divided by the wrong year is accepted; it also compares magnitudes only and cannot detect a wrong direction.
 
 The ablations each remove one group of checks: E3-A removes Evidence and Period/Scope together (so only their combined effect is measured), E3-B removes Formula and E3-C removes Unit.
-Removing a group removes the detection of \emph{its} error class; the remaining checks keep their attribution and do not take it over.
-For example, Calculation still leaves an answer off by an exact scale factor to the Unit check, so E3-C can accept a scale error that B2 rejects.
-E3 therefore measures which errors each group is responsible for, not what it adds on top of the others.
+An ablation only stops its checks: the remaining checks keep their own rules unchanged, and nothing is added to compensate.
+For example, Calculation always leaves an answer off by an exact scale factor to the Unit check, so E3-C can accept such an answer even though B2 rejects it; a scale factor left inside the program, however, is still caught by the Formula check.
+Likewise, without Formula (E3-B), a program off by a power of ten is reported by Calculation.
+E3 therefore measures the errors lost when a group is removed, under fixed attribution rules for the other checks.
 
 All rules, tolerances and versions (P1 v1.0, Question Specification v1.0, B2 v1.0) were fixed on DEV only, before any run on TEST; every output records its version.
 
