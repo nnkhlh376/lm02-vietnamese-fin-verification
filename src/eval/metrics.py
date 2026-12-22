@@ -221,6 +221,8 @@ def main(argv=None) -> int:
     cand_list = collect_candidates(args.candidates, args.run)
     outputs = load_verifier_outputs(args.outputs)
     if args.with_b0:
+        if any(o.verifier_id == "B0" for o in outputs):
+            ap.error("--with-b0 duplicates the B0 rows already given in --outputs; use one of them")
         outputs += b0_outputs(cand_list)
     report = evaluate(labels, {c.candidate_id: c for c in cand_list}, outputs, load_question_meta(args.gold, args.u_stress))
     md = to_markdown(report)
