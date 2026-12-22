@@ -63,6 +63,7 @@ Rules:
 from __future__ import annotations
 
 import math
+import sys
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -90,6 +91,7 @@ __all__ = ["CHECK_NAME", "formula_check", "intended_roles"]
 CHECK_NAME = "formula"
 Cell = tuple[str, int]
 _ON_TABLE_REL_TOL = 1e-9  # as the registry's k: the executor's rounding is ~1e-16
+_ON_TABLE_ULPS = 64  # rounding of a short program: epsilon x operand size, a few times over
 _RATIO_OPERATIONS = ("growth", "share_margin")  # result is a plain fraction, not VND
 
 
@@ -183,10 +185,13 @@ def _off_on_table(program: Any, formula: Formula, match: Match, visible_context:
         return None
     if not math.isfinite(expected):
         return None
-    # A result of 0 (unchanged data, policy 2.1) has no relative scale: allow rounding of the
-    # operands themselves, which are VND for difference / lookup and a fraction otherwise.
+    # A result of 0 (unchanged data, policy 2.1) has no relative scale: allow the float
+    # rounding of the operands themselves (VND for difference / lookup, a fraction otherwise),
+    # a few ulps, not a share of their size: 1e-9 of B = 10^15 VND would let 10^6 VND of an
+    # extra term through (#62 review).
     scale = 1.0 if formula.operation in _RATIO_OPERATIONS else max(abs(v) for v in values)
-    if math.isclose(result.value_base, expected, rel_tol=_ON_TABLE_REL_TOL, abs_tol=_ON_TABLE_REL_TOL * scale):
+    abs_tol = _ON_TABLE_ULPS * sys.float_info.epsilon * abs(match.k) * scale
+    if math.isclose(result.value_base, expected, rel_tol=_ON_TABLE_REL_TOL, abs_tol=abs_tol):
         return None
     return {"program": result.value_base, "formula_times_k": expected}
 

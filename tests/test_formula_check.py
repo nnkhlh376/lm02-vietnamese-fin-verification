@@ -760,3 +760,32 @@ def test_unchanged_data_answered_zero_still_accepts(question, program, answer, u
     ctx = p1_table({2023: 380 * B, 2024: 400 * B, 2025: 400 * B})
     assert fcheck(question, program, ctx).status == PASS
     assert p1(question, program, answer, unit, scale, ctx=ctx) == ("ACCEPT", [])
+
+
+def test_an_extra_term_below_a_share_of_huge_operands_is_still_caught():
+    # Long, #62 review 22/12: B = 10^15 VND, C = B + 1000. The term B * 10^-12 adds 1000 VND,
+    # within 1e-9 of the operands (10^6 VND) but far above their float rounding (~0.1 VND).
+    big = 1e15
+    ctx = p1_table({2023: 380 * B, 2024: big, 2025: big + 1000})
+    tricked = op("add", op("sub", C, P),
+                 op("mul", P, op("div", const(1000), op("mul", const(1_000_000), const(1_000_000_000)))))
+    out = fcheck(DIFF_UP, tricked, ctx)
+    assert out.status == FAIL and out.reason_codes == ("WRONG_FORMULA_OPERATION",)
+    assert out.details["on_table"]["program"] == pytest.approx(2000.0)
+    assert out.details["on_table"]["formula_times_k"] == pytest.approx(1000.0)
+    assert p1(DIFF_UP, tricked, 2000.0, "VND", "unit", ctx=ctx) == ("REJECT", ["WRONG_FORMULA_OPERATION"])
+    assert p1(DIFF_UP, op("sub", C, P), 1000.0, "VND", "unit", ctx=ctx) == ("ACCEPT", [])
+
+
+@pytest.mark.parametrize("question", [GROWTH_UP, GROWTH_DOWN])
+@pytest.mark.parametrize("answer", [0.05, -0.05])
+def test_unchanged_data_answered_nonzero_rejects(question, answer):
+    # Policy 2.1 (21/12): on unchanged data only 0 is right; B2's tolerance does not apply.
+    ctx = p1_table({2023: 380 * B, 2024: 400 * B, 2025: 400 * B})
+    assert p1(question, growth(C, P, P), answer, ctx=ctx) == ("REJECT", ["CALC_MISMATCH"])
+
+
+@pytest.mark.parametrize("answer", [5.0, -5.0, 0.001])
+def test_unchanged_difference_answered_nonzero_rejects(answer):
+    ctx = p1_table({2023: 380 * B, 2024: 400 * B, 2025: 400 * B})
+    assert p1(DIFF_DOWN, op("sub", C, P), answer, "VND", "billion", ctx=ctx) == ("REJECT", ["CALC_MISMATCH"])

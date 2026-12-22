@@ -225,6 +225,11 @@ def _result(codes: list[str], details: dict[str, Any]) -> CheckResult:
 def _answer_sign_code(ctx: CheckContext, program_value: float, answer: float, details: dict[str, Any]) -> str | None:
     """Rule 7. Returns the reason code for a wrong answer sign, or None."""
     operation, direction = ctx.spec.get("operation"), ctx.spec.get("direction")
+    if operation in ("growth", "difference") and program_value == 0 and answer != 0:
+        # Unchanged data (FORMULA_POLICY 2.1): only 0 is right, whatever the question asks.
+        # B2's tolerance around 0 is no scale for a change that did not happen (#62 review).
+        details["sign"] = "unchanged data: the change is 0 but the answer is not"
+        return "CALC_MISMATCH"
     formula = ctx.results.get("formula")
     oriented = operation in ("growth", "difference")
     if oriented and formula is None:
