@@ -1,6 +1,6 @@
 """Shared result type for the P1 checks (issue #24, used by #25 and the #15 stubs).
 
-Contract: docs/FORMULA_POLICY.md v1.1 sections 5, 6 and 7.
+Contract: docs/FORMULA_POLICY.md v1.3 sections 5, 6 and 7.
 
 Every check (Evidence, Period/Scope, Unit/Scale, ...) returns one ``CheckResult``:
 
@@ -51,7 +51,7 @@ CHECK_STATUSES = frozenset({PASS, FAIL, UNKNOWN, NOT_APPLICABLE})
 REJECT = "REJECT"
 ABSTAIN = "ABSTAIN"
 
-# FORMULA_POLICY v1.1 section 6.
+# FORMULA_POLICY v1.3 section 6 (NO_ANSWER since v1.2, #56).
 REASON_EFFECT: Mapping[str, str] = {
     "EVIDENCE_NOT_FOUND": REJECT,
     "WRONG_OPERAND_ITEM": REJECT,
@@ -62,6 +62,7 @@ REASON_EFFECT: Mapping[str, str] = {
     "WRONG_FORMULA_ORDER": REJECT,
     "CALC_MISMATCH": REJECT,
     "CALC_ERROR": REJECT,
+    "NO_ANSWER": REJECT,  # FORMULA_POLICY v1.2 (#56): no parsed finite answer
     "WRONG_UNIT_SCALE": REJECT,
     "WRONG_UNIT_TYPE": REJECT,
     "MISSING_EVIDENCE": ABSTAIN,
@@ -71,10 +72,9 @@ REASON_EFFECT: Mapping[str, str] = {
     "OUT_OF_SCOPE_OPERATION": ABSTAIN,
     "UNDEFINED_BASE_ZERO": ABSTAIN,
     "NO_PROGRAM": ABSTAIN,
-    "NO_ANSWER": REJECT,  # FORMULA_POLICY v1.2 (#56): no parsed finite answer
 }
 
-# FORMULA_POLICY v1.1 section 5. Report-only, never change the verdict.
+# FORMULA_POLICY v1.3 section 5. Report-only, never change the verdict.
 FLAGS = frozenset({"SCOPE_UNVERIFIED"})
 
 

@@ -1,7 +1,7 @@
 """Cell helpers shared by the P1 checks (issue #24).
 
 One definition of "cited", "used" and "required" cells, so the Evidence and Period checks
-cannot drift apart (FORMULA_POLICY v1.1 section 4.1, candidate_schema.json cell_ref):
+cannot drift apart (FORMULA_POLICY v1.3 section 4.1, candidate_schema.json cell_ref):
 
 - a cell is ``(item_code, year)``; ticker, statement and scope come from the table;
 - *cited* cells: ``evidence_refs`` plus the ``ref`` leaves of ``program``;
@@ -39,6 +39,7 @@ __all__ = [
     "table_cells",
     "unique",
     "used_cells",
+    "valued_cells",
 ]
 
 Cell = tuple[str, int]
@@ -98,6 +99,17 @@ def table_cells(context: Mapping[str, Any]) -> set[Cell]:
     if not isinstance(rows, list):
         raise InputError("visible_context.rows must be a list")
     return {_cell({"item_code": r.get("item_code"), "year": r.get("year")}, "visible_context.rows") for r in rows}
+
+
+def valued_cells(context: Mapping[str, Any]) -> set[Cell]:
+    """Table cells that carry a number. A row with ``value`` null names a cell but gives no
+    evidence: the table has no figure for it."""
+    cells = set()
+    for r in context.get("rows") or []:
+        value = r.get("value")
+        if type(value) in (int, float):
+            cells.add(_cell({"item_code": r.get("item_code"), "year": r.get("year")}, "visible_context.rows"))
+    return cells
 
 
 def declared_cells(candidate: Mapping[str, Any]) -> list[Cell]:

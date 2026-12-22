@@ -202,14 +202,15 @@ def test_check_does_not_read_values():
 
 
 @pytest.mark.parametrize("rec", u_records(), ids=lambda r: r["question_id"])
-def test_u_questions_no_reject_from_period(rec):
-    """A U question with an existing substitute year stays ABSTAIN (decision pending, #24)."""
+def test_u_questions_substitute_year_is_wrong_period(rec):
+    """Option (b), #56: citing only what the question needs passes; an existing substitute
+    year for the missing one is WRONG_PERIOD (REJECT), not hidden by the missing cell."""
     ctx = rec["visible_context"]
     spec = parse_question(rec["question_id"], rec["question_vi"], ctx)
     reqs = [(c, y) for c, y in ((r["item"]["item_code"], r["period"]["year"]) for r in spec["operand_requirements"])]
     substitute = [(c, y if y in ctx["years"] else next(t for t in ctx["years"] if t not in [yy for _, yy in reqs])) for c, y in reqs]
-    for cand in (candidate(rec["question_id"], refs=reqs), candidate(rec["question_id"], refs=substitute)):
-        r = check_period(spec, cand, ctx)
-        assert (r.status, r.reason_codes, r.flags) == (PASS, (), ("SCOPE_UNVERIFIED",))
-    # The substitution was seen, only not reported.
-    assert "wrong_period_not_reported" in r.details and r.details["wrong_period"]
+    r = check_period(spec, candidate(rec["question_id"], refs=reqs), ctx)
+    assert (r.status, r.reason_codes, r.flags) == (PASS, (), ("SCOPE_UNVERIFIED",))
+    r = check_period(spec, candidate(rec["question_id"], refs=substitute), ctx)
+    if substitute != reqs:
+        assert (r.status, r.reason_codes) == ("FAIL", ("WRONG_PERIOD",)) and r.details["wrong_period"]

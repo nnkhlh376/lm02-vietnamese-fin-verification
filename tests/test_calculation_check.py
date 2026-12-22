@@ -2,11 +2,13 @@
 
 Contract: FORMULA_POLICY v1.1 sections 4.1, 4.2, 5, 8. Values follow the hypothetical example
 of policy 8: net revenue 2023 = 380, 2024 = 400, 2025 = 500 (billion VND, here in VND).
-The formula check (#18) does not exist yet: end-to-end tests plug in a PASS/FAIL stand-in.
+End-to-end tests here plug in a PASS/FAIL formula stand-in to isolate the calculation side;
+the same table with the real formula check (#18) is in tests/test_formula_check.py.
 """
 
 import pytest
 
+from src.verifiers import formula_registry
 from src.verifiers.calculation_check import calculation_check, program_constants
 from src.verifiers.check_result import (
     FAIL,
@@ -98,14 +100,21 @@ def test_hard_coded_operand_is_not_grounded():
 RATIO_MINUS_1 = {"op": "mul", "args": [{"op": "sub", "args": [{"op": "div", "args": [ref(REV, 2025), ref(REV, 2024)]}, {"const": 1}]}, {"const": 100}]}
 
 
-def test_ratio_minus_one_is_not_grounded_under_policy_4_1():
+def test_ratio_minus_one_is_grounded_under_policy_v1_3():
+    r = calc(cand(RATIO_MINUS_1, 25.0))
+    assert (r.status, r.reason_codes) == (PASS, ())
+    assert calc(cand(RATIO_MINUS_1, 30.0)).reason_codes == ("CALC_MISMATCH",)
+
+
+def test_ratio_minus_one_is_not_grounded_under_v1_1_rule(monkeypatch):
+    monkeypatch.setattr(formula_registry, "GROWTH_RATIO_MINUS_ONE_ALLOWED", False)
     r = calc(cand(RATIO_MINUS_1, 25.0))
     assert (r.status, r.reason_codes) == (UNKNOWN, ("PROGRAM_NOT_GROUNDED",))
     assert r.details["ungrounded_constants"] == [1.0]
 
 
 def test_ungrounded_and_wrong_arithmetic_lists_both():
-    r = calc(cand(RATIO_MINUS_1, 30.0))
+    r = calc(cand({"op": "add", "args": [GROWTH, {"const": 7}]}, 30.0))
     assert r.status == FAIL and set(r.reason_codes) == {"PROGRAM_NOT_GROUNDED", "CALC_MISMATCH"}
 
 
@@ -117,10 +126,18 @@ def test_scale_constants_are_grounded():
 
 def test_executor_error_rejects():
     ctx = table()
-    ctx["rows"][1]["value"] = 0.0  # 2024 = 0
-    r = calc(cand(GROWTH, 25.0), ctx)
+    ctx["rows"][2]["value"] = 0.0  # 2025 = 0; the program divides by it (not the base)
+    r = calc(cand(WRONG_DENOM, 25.0), ctx)
     assert (r.status, r.reason_codes) == (FAIL, ("CALC_ERROR",))
     assert r.details["executor"]["error_code"] == "DIV_BY_ZERO"
+
+
+def test_zero_base_is_left_to_formula():
+    # policy 2.1 item 3: base 0 -> UNDEFINED_BASE_ZERO (Formula), ABSTAIN, not CALC_ERROR
+    ctx = table()
+    ctx["rows"][1]["value"] = 0.0  # 2024 = 0
+    r = calc(cand(GROWTH, 25.0), ctx)
+    assert r.status == NOT_APPLICABLE and r.details["executor"]["error_code"] == "DIV_BY_ZERO"
 
 
 def test_wrong_arithmetic_rejects():
@@ -129,8 +146,33 @@ def test_wrong_arithmetic_rejects():
 
 
 def test_no_parsed_answer_never_passes():
+    # FORMULA_POLICY v1.2 (#56): NO_ANSWER is REJECT. Under v1.1 this was NOT_APPLICABLE.
     r = calc(cand(GROWTH, None))
-    assert r.status == NOT_APPLICABLE and r.details["program_value"] == pytest.approx(25.0)
+    assert (r.status, r.reason_codes) == (FAIL, ("NO_ANSWER",)) and r.details["program_value"] == pytest.approx(25.0)
+
+
+@pytest.mark.parametrize("answer", [float("inf"), float("nan"), 10**400, -(10**400)], ids=["inf", "nan", "huge_int", "huge_negative_int"])
+def test_an_answer_that_is_not_a_finite_float_is_no_answer(answer):
+    assert calc(cand(GROWTH, answer)).reason_codes == ("NO_ANSWER",)
+
+
+def test_no_program_and_no_answer_rejects():
+    r = calc(cand(None, None))
+    assert (r.status, r.reason_codes) == (FAIL, ("NO_PROGRAM", "NO_ANSWER"))
+
+
+def test_overflow_in_percentage_points_is_calc_error():
+    ctx = table()
+    ctx["rows"] = [dict(r, value={2023: 380 * B, 2024: 1.0, 2025: 1e307}[r["year"]]) for r in ctx["rows"]]
+    r = calc(cand(GROWTH_NO_100, 25.0), ctx)
+    assert (r.status, r.reason_codes) == (FAIL, ("CALC_ERROR",)) and "program_value" not in r.details
+
+
+def test_a_constant_too_large_for_a_float_is_ungrounded_not_a_crash():
+    assert program_constants({"op": "add", "args": [ref(REV, 2025), {"const": 10**400}]}) == [float("inf")]
+    r = calc(cand({"op": "add", "args": [ref(REV, 2025), {"const": 10**400}]}, 25.0))
+    assert r.status == FAIL and set(r.reason_codes) == {"CALC_ERROR", "PROGRAM_NOT_GROUNDED"}
+    assert r.details["ungrounded_constants"] == ["too large for a float"]
 
 
 @pytest.mark.parametrize(
@@ -176,9 +218,9 @@ def verify(v, c, ctx=None, q=GROWTH_Q):
     return v.verify("Q1", q, c, ctx or table())
 
 
-def test_default_checks_now_lack_only_formula():
+def test_default_checks_without_formula_are_incomplete():
     with pytest.raises(IncompleteVerifierError, match=r"\['formula'\]"):
-        P1Verifier(default_checks())
+        P1Verifier(default_checks(formula=None))
 
 
 @pytest.mark.parametrize(
@@ -193,7 +235,7 @@ def test_default_checks_now_lack_only_formula():
     ],
 )
 def test_policy_section_8_table(name, program, answer, formula_codes, ctx_years, verdict, codes):
-    """FORMULA_POLICY 8, column P1. The formula verdict is a stand-in until #18."""
+    """FORMULA_POLICY 8, column P1, formula verdict from a stand-in (real one: test_formula_check)."""
     f = formula(FAIL, formula_codes) if formula_codes else formula()
     out = verify(p1(f), cand(program, answer), table(ctx_years))
     assert (out["verdict"], out["reason_codes"]) == (verdict, codes), out["checks"]
@@ -224,3 +266,34 @@ def test_wrong_denominator_passes_b2_side():
     """B2 cannot see a wrong denominator: calculation PASSes, only formula can reject."""
     out = verify(p1(), cand(WRONG_DENOM, 20.0))
     assert out["check_results"]["calculation"] == PASS and out["verdict"] == "ACCEPT"
+
+
+# ----------------------------------------------------------------- ablation E3-B (no Formula check)
+
+
+def e3b():
+    return P1Verifier(default_checks(formula=None), ablation="E3-B")
+
+
+@pytest.mark.parametrize(
+    "program, answer, verdict, codes",
+    [
+        (GROWTH, 25.0, "ACCEPT", []),
+        (GROWTH, -25.0, "REJECT", ["CALC_MISMATCH"]),  # review of #62 (Trang): was ACCEPT
+        (GROWTH_NO_100, -25.0, "REJECT", ["CALC_MISMATCH"]),
+    ],
+    ids=["right_sign", "increase_answered_negative", "increase_answered_negative_no_100"],
+)
+def test_e3b_holds_the_answer_sign_to_the_program(program, answer, verdict, codes):
+    out = verify(e3b(), cand(program, answer))
+    assert (out["verdict"], out["reason_codes"]) == (verdict, codes), out["checks"]
+    assert out["ablation"] == "E3-B"
+
+
+def test_e3b_does_not_check_the_direction_of_a_decrease_question():
+    # Documented limitation: without the formula, "giảm 25%" (size of the decline) cannot be
+    # told from a wrong sign, so E3-B does not check it; full P1 does (WRONG_FORMULA_ORDER).
+    q = "Doanh thu thuần năm 2025 của XYZ giảm bao nhiêu phần trăm so với năm 2024?"
+    out = verify(e3b(), cand(GROWTH, 25.0), q=q)
+    assert out["verdict"] == "ACCEPT"
+    assert "not checked" in out["checks"]["calculation"]["details"]["sign"]
