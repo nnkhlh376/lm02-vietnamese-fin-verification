@@ -1,6 +1,6 @@
 # FORMULA_POLICY: contract khoa học cho P1 (issue #1)
 
-Trạng thái: **v1.3, 17/12/2026** (v1.0 chốt 08/12; v1.1 09/12; v1.2 12/12; thay đổi xem mục 10, 11 và 12) · Owner: Linh · Căn cứ: kế hoạch v7 mục 1, 4, 5 và PROJECT_CONTEXT mục 4.3, 9.
+Trạng thái: **v1.3, 17/12/2026, làm rõ 21/12** (v1.0 chốt 08/12; v1.1 09/12; v1.2 12/12; thay đổi xem mục 10, 11 và 12) · Owner: Linh · Căn cứ: kế hoạch v7 mục 1, 4, 5 và PROJECT_CONTEXT mục 4.3, 9.
 
 Tài liệu này là contract chung để mọi người code cùng một cách hiểu:
 
@@ -49,6 +49,7 @@ Ký hiệu: `v(m, t)` là giá trị ô của chỉ tiêu `m`, kỳ `t`, trong *
      - Câu hỏi "giảm" (`direction = decrease`): dữ liệu phải thực sự giảm (`compare < base`). Khi đó chấp nhận cả đáp án có dấu (âm) lẫn độ lớn (dương). Nếu dữ liệu tăng thì mọi đáp án, âm hay dương, đều khẳng định một mức giảm không có thật: `WRONG_FORMULA_ORDER`.
      - Câu hỏi "tăng" hoặc không nói chiều: đáp án phải cùng dấu với kết quả. Ví dụ dữ liệu giảm 20% thì đáp án −20% được chấp nhận (chỉ có một cách đọc là "giảm 20%"), còn +20% là sai: `CALC_MISMATCH`.
      - Đáp án 0 hoặc kết quả 0 không xét dấu.
+     - **Ngoại lệ: dữ liệu không đổi** (`compare = base`, với `growth` thì `base > 0`) *(v1.3, làm rõ 21/12)*. Câu hỏi "giảm" có đáp án 0 được **ACCEPT**, dù dữ liệu không thực sự giảm: 0 không có dấu nên không đọc thành hướng sai, và gold (GOLD_POLICY v0.5) so `|answer|` với `|gold|` = 0 nên cũng coi là đúng; REJECT ở đây sẽ tạo false reject so với gold. Đáp án khác 0 trên dữ liệu không đổi là `CALC_MISMATCH` (REJECT), với mọi cách hỏi. Áp dụng cho cả `difference` và `growth`. Chốt với Long trong review #62.
      - Sai dấu dùng `CALC_MISMATCH`, không có code riêng: sai dấu là một dạng kết quả lệch đáp án. Lý do ghi trong `details`.
      - `lookup` và `share_margin` (vd lợi nhuận âm, biên âm): đáp án phải cùng dấu với giá trị trong bảng, sai dấu là `CALC_MISMATCH`.
      - B2 vẫn so độ lớn (mục 4.3), không áp dụng quy tắc này.
@@ -337,3 +338,4 @@ Chốt các điểm mở trong review #62 (Formula check, #18) và #56. Chưa c�
 | P3 | 6, 7, 8 | Phương án (b): thiếu bằng chứng không che lỗi REJECT độc lập. Ô có dòng nhưng `value` rỗng tính là `MISSING_EVIDENCE`. |
 | P4 | 4.2 | Ghi rõ quy tắc đổi đơn vị của executor: hằng số scale trong chương trình là đổi đơn vị, kết quả cuối phải ở đơn vị người đọc dùng, hệ số thừa là phép tính thật. |
 | P5 | 6 | `NO_ANSWER`: thêm đáp án không hữu hạn/quá lớn; không có cả chương trình lẫn đáp án thì P1 và gold REJECT, B2 ABSTAIN (góp ý của Trang trên #56). |
+| P6 | 2.1 | *(làm rõ 21/12, review #62)* Dữ liệu không đổi (`compare = base`): câu "giảm" với đáp án 0 là ACCEPT, đáp án khác 0 là `CALC_MISMATCH`. Không đổi hành vi của code, chỉ ghi rõ ca biên mà quy tắc "dữ liệu phải thực sự giảm" chưa nói tới. |

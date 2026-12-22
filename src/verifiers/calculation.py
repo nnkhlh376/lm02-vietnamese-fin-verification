@@ -1,6 +1,6 @@
 """Safe executor and baseline B2 (calculation-only), issue #6.
 
-Contract: docs/FORMULA_POLICY.md v1.1, sections 4 (executor, B2) and 5 (units, tolerance).
+Contract: docs/FORMULA_POLICY.md v1.3, sections 4 (executor, B2) and 5 (units, tolerance).
 
 The executor evaluates a candidate's program tree against the visible table only:
 - leaves are ``{"ref": {"item_code", "year"}}`` (a table cell) or ``{"const": number}``;
@@ -16,9 +16,16 @@ that is the job of P1.
 
 Units are tracked as a dimension plus a scale. The value ``v`` means ``v * scale`` in
 base units (VND, VND per share, or a plain fraction for ratios). A percent is a ratio
-with scale 0.01. Multiplying or dividing by 100, 1e3, 1e6 or 1e9 counts as a unit
-conversion. Any other constant is plain arithmetic, for example an average divided
-by 2.
+with scale 0.01. Inside the program, multiplying or dividing by 100, 1e3, 1e6 or 1e9
+moves the scale (a unit conversion), so ``(c - b) / b * 100``, ``(c - b) * 100 / b`` and
+``(c * 100 - b * 100) / b`` are all 25 percent. Any other constant is plain arithmetic,
+for example an average divided by 2.
+
+The *result* must end on a scale a reader uses (FORMULA_POLICY 4.2): a ratio as a fraction
+(scale 1) or a percent (0.01); money in VND, thousand, million or billion. A factor left
+over is arithmetic: the value is kept and read at the nearest such scale (in log10). So
+``(c - b) / b * 100 * 100`` is 2500 percent, not 25, and a money cell times 100 is 100
+times the money.
 
 Run B2 over a candidate cache:
     python -m src.verifiers.calculation --candidates CANDS.jsonl \
@@ -286,8 +293,23 @@ def _validate(program: Any) -> None:
 # --------------------------------------------------------------------------- evaluation
 
 
+_RATIO_SCALES = (1.0, 0.01)  # fraction, percent
+_MONEY_SCALES = (1.0, 1e3, 1e6, 1e9)  # unit, thousand, million, billion
+
+
 def _is_scale_const(q: _Q) -> bool:
     return q.dim == _SCALAR and any(math.isclose(q.value, k) for k in SCALE_CONSTS)
+
+
+def _final_scale(q: _Q) -> float:
+    """The scale the result is read at. A ratio ends as a fraction or a percent, money in
+    VND, thousand, million or billion; any other scale left by the program's constants is
+    arithmetic, read at the nearest allowed scale in log10. Other units keep their scale
+    (UNKNOWN cells: the Unit check abstains on them anyway)."""
+    allowed = _RATIO_SCALES if q.dim == _RATIO else _MONEY_SCALES if q.dim in _DIMENSIONAL else ()
+    if not allowed or any(math.isclose(q.scale, s) for s in allowed):
+        return q.scale
+    return min(allowed, key=lambda s: abs(math.log10(q.scale) - math.log10(s)))
 
 
 def _finite(x: float) -> float:
@@ -397,8 +419,10 @@ def execute(program: Any, cells: Mapping[tuple[str, int], Cell]) -> ExecResult:
         q = _eval(program, cells)
     except _ExecError as e:
         return _error(e.code, str(e))
+    q = _Q(q.value, q.dim, _final_scale(q))
     # A value finite at its own scale can still overflow in base units (2e299 at scale 1e9).
     # value_base is what B2 and P1 compare, so the result is NON_FINITE (FORMULA_POLICY 4.2).
+    # Checked after _final_scale: the normalized scale is the one value_base uses.
     if not math.isfinite(q.value * q.scale):
         return _error("NON_FINITE", "result is infinite in base units")
     return ExecResult(status="OK", value=q.value, unit=_unit_label(q), scale=q.scale)
