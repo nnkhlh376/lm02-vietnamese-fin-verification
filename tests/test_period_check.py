@@ -158,6 +158,29 @@ def test_scope_rules(table_scope, question, expected):
     assert (r.status, r.reason_codes, r.flags) == expected
 
 
+# The scope's own status for the scope column of verifier_output/1.0 (p1_adapter, review of #62).
+@pytest.mark.parametrize(
+    "table_scope, question, expected_status",
+    [
+        ("UNKNOWN", Q_PLAIN, "UNKNOWN"),
+        ("consolidated", Q_PLAIN, "PASS"),
+        ("consolidated", Q_CONSOLIDATED, "PASS"),
+        ("UNKNOWN", Q_CONSOLIDATED, "UNKNOWN"),
+        ("separate", Q_CONSOLIDATED, "FAIL"),
+    ],
+)
+def test_scope_status_is_reported_apart_from_the_period(table_scope, question, expected_status):
+    spec, ctx = scoped_spec(table_scope, question)
+    r = check_period(spec, candidate(program=OK_PROGRAM), ctx)
+    assert r.details["scope_status"] == expected_status
+
+
+def test_unknown_period_type_does_not_make_the_scope_unknown():
+    ctx = with_meta(context(), period_type="UNKNOWN", scope="consolidated")
+    r = check_period(growth_spec(ctx), candidate(program=OK_PROGRAM), ctx)
+    assert r.reason_codes == ("METADATA_UNKNOWN",) and r.details["scope_status"] == "PASS"
+
+
 def test_scope_flag_kept_next_to_reject_code():
     ctx = context()
     r = check_period(growth_spec(ctx), candidate(program=growth_program(REV, 2025, REV, 2023)), ctx)
