@@ -331,10 +331,12 @@ class _Labeler:
             return
         # FORMULA_POLICY v1.3 4.2: the program value as a quantity, in the standard unit
         # (percentage points or VND), whatever scale the program computed in.
-        # A reversed program (step 5) is turned around first (v1.3 2.1): the order error is
-        # already reported, so the answer is held to compare - base, as P1 does.
-        value = -q.std_value if self.reversed else q.std_value
-        res = compare_value(self.answer_value, value, self.unit, self.precision, self.use_abs)
+        res = compare_value(self.answer_value, q.std_value, self.unit, self.precision, self.use_abs)
+        if self.reversed and res != "MATCH":
+            # FORMULA_POLICY v1.4 P8, one error one code: the order error is reported at step 5,
+            # so an answer equal to the program turned around (compare - base) is no second error.
+            # An answer that copies the reversed program matches it as written.
+            res = compare_value(self.answer_value, -q.std_value, self.unit, self.precision, self.use_abs)
         if res == "MATCH":
             return
         if res == "SCALE":
