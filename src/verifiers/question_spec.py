@@ -39,7 +39,7 @@ from typing import Any
 
 __all__ = ["PARSER_VERSION", "GoldLeakError", "InputError", "build_spec", "parse_question"]
 
-PARSER_VERSION = "0.1"
+PARSER_VERSION = "1.0"  # frozen 22/12/2026 (#27, tag method-v1.0)
 
 _CONTEXT_KEYS = frozenset({"table_id", "ticker", "statement", "scope", "period_type", "years", "rows"})
 _ROW_KEYS = frozenset({"item_code", "item_name", "year", "value", "unit"})

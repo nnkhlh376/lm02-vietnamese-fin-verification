@@ -76,7 +76,7 @@ def test_full_p1_is_a_valid_shared_record():
     out = run()
     schema_validator("verifier_output").validate(out)
     json.dumps(out, allow_nan=False)
-    assert (out["schema_version"], out["verifier_id"], out["verifier_version"]) == ("verifier_output/1.0", "P1", "P1_v0.1")
+    assert (out["schema_version"], out["verifier_id"], out["verifier_version"]) == ("verifier_output/1.0", "P1", "P1_v1.0")
     assert (out["candidate_id"], out["question_id"], out["candidate_cache_key"]) == (KEY, "Q1", KEY)
     assert (out["verdict"], out["reason_codes"], out["scores"], out["llm"]) == ("ACCEPT", [], [], None)
     assert set(out["check_results"]) == set(COLUMNS)
@@ -147,7 +147,7 @@ def test_spec_not_ok_and_no_answer_still_rejects():
 )
 def test_ablations_have_their_own_id_and_columns(ablation, verifier_id, left_out):
     out = run(ablation=ablation)
-    assert out["verifier_id"] == verifier_id and out["verifier_version"] == f"P1_v0.1-{ablation}"
+    assert out["verifier_id"] == verifier_id and out["verifier_version"] == f"P1_v1.0-{ablation}"
     assert {c for c in COLUMNS if out["check_results"][c] == "NOT_APPLICABLE"} == left_out
     assert json.loads(out["trace"][-1]["detail"])["ablation"] == ablation
 

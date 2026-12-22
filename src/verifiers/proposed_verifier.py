@@ -96,13 +96,17 @@ __all__ = [
     "summarize",
 ]
 
-VERIFIER_VERSION = "P1_v0.1"
+VERIFIER_VERSION = "P1_v1.0"  # frozen 22/12/2026 (#27, tag method-v1.0)
 ACCEPT = "ACCEPT"
 
 CHECK_ORDER = ("question_spec", "formula", "evidence", "period", "calculation", "unit")
 _PLUGGED = frozenset(CHECK_ORDER) - {"question_spec"}
 
-# PROJECT_CONTEXT 6, E3 (three groups, fixed in v7). "full" is the real P1.
+# PROJECT_CONTEXT 6, E3 (three groups, fixed in v7). "full" is the real P1. An ablation only
+# stops its checks; the others keep their own rules unchanged (FORMULA_POLICY P9): Calculation
+# leaves an answer off by a scale factor to Unit even in E3-C, while Formula still reports a
+# scale factor left in the program, and without Formula (E3-B) Calculation reports a program
+# off by a power of ten itself.
 ABLATIONS: Mapping[str, frozenset[str]] = {
     "full": frozenset(),
     "E3-A": frozenset({"evidence", "period"}),

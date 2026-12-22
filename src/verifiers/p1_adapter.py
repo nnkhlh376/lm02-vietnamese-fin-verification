@@ -7,7 +7,7 @@ and the runner read B0/B1/B2/P1 the same way. P1's logic and verdict are unchang
 Mapping, as agreed with Long in the review of #62:
 
 - ``verifier_id``: ``P1`` for full P1, ``P1-E3A`` / ``P1-E3B`` / ``P1-E3C`` for an ablation.
-  ``verifier_version`` keeps P1's own version string (``P1_v0.1``, ``P1_v0.1-E3-A``).
+  ``verifier_version`` keeps P1's own version string (``P1_v1.0``, ``P1_v1.0-E3-A``).
 - ``check_results``: the seven columns of the schema. ``scope`` comes from the Period check's
   ``details["scope_status"]``; a check that did not run (spec not OK, or left out by the
   ablation) is NOT_APPLICABLE.
