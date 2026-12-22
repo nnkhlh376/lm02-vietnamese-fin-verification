@@ -51,15 +51,19 @@ VERIFIER_VERSION = "B0_v1.0"
 CHECK_NAMES = ("question_spec", "evidence", "period", "scope", "formula", "calculation", "unit")
 
 
-def verify_b0(candidate, *, verifier_version=VERIFIER_VERSION):
-    """Return the B0 ACCEPT record for one admitted candidate/1.0 record."""
+def verify_b0(candidate):
+    """Return the B0 ACCEPT record for one admitted candidate/1.0 record.
+
+    The version is fixed: every B0 output is ``B0_v1.0`` (PR #74 review), so a label can
+    never be set by the caller.
+    """
     read_candidate(candidate)
     if candidate.get("schema_version") != "candidate/1.0":
         raise ValueError("shared B0 results require a candidate/1.0 cache identity")
     result = {
         "schema_version": "verifier_output/1.0",
         "verifier_id": VERIFIER_ID,
-        "verifier_version": verifier_version,
+        "verifier_version": VERIFIER_VERSION,
         "candidate_id": candidate["candidate_id"],
         "question_id": candidate["question_id"],
         "candidate_cache_key": candidate["cache_key"],
@@ -81,7 +85,7 @@ def _parse_run(spec):
     return Path(run_dir), digest if digest.startswith("sha256:") else "sha256:" + digest
 
 
-def run_b0(run_specs, *, verifier_version=VERIFIER_VERSION):
+def run_b0(run_specs):
     """B0 records for every candidate of the given frozen runs, with a provenance summary."""
     outputs, runs, seen = [], [], set()
     for spec in run_specs:
@@ -94,10 +98,12 @@ def run_b0(run_specs, *, verifier_version=VERIFIER_VERSION):
                 f"{path}: {manifest['stats']['unattempted']} unattempted assignments; it is not a complete frozen run"
             )
         for record in records:
-            if record["candidate_id"] in seen:
-                raise ValueError(f"duplicate candidate_id {record['candidate_id']!r} across runs")
-            seen.add(record["candidate_id"])
-            outputs.append(verify_b0(record, verifier_version=verifier_version))
+            # Admit first: a malformed record is a ValidationError/ValueError, never a KeyError.
+            output = verify_b0(record)
+            if output["candidate_id"] in seen:
+                raise ValueError(f"duplicate candidate_id {output['candidate_id']!r} across runs")
+            seen.add(output["candidate_id"])
+            outputs.append(output)
         runs.append({
             "run_dir": str(path),
             "run_id": manifest["identity"]["run_id"],
@@ -108,7 +114,7 @@ def run_b0(run_specs, *, verifier_version=VERIFIER_VERSION):
         })
     summary = {
         "verifier_id": VERIFIER_ID,
-        "verifier_version": verifier_version,
+        "verifier_version": VERIFIER_VERSION,
         "runs": runs,
         "outputs": len(outputs),
         "verdicts": dict(Counter(o["verdict"] for o in outputs)),
@@ -155,13 +161,12 @@ def main(argv=None):
     ap.add_argument("--run", action="append", required=True, metavar="DIR=MANIFEST_HASH",
                     help="frozen run directory pinned by its manifest SHA-256 (repeatable)")
     ap.add_argument("--out", type=Path, required=True, help="new output .jsonl (must not exist)")
-    ap.add_argument("--verifier-version", default=VERIFIER_VERSION)
     args = ap.parse_args(argv)
     if args.out.exists():
         print(f"error: {args.out} already exists", file=sys.stderr)
         return 2
     try:
-        outputs, summary = run_b0(args.run, verifier_version=args.verifier_version)
+        outputs, summary = run_b0(args.run)
         leftover = write_outputs(args.out, outputs)
     except (OSError, ValueError, ValidationError) as exc:
         print(f"error: {exc}", file=sys.stderr)

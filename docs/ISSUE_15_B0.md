@@ -19,7 +19,7 @@ Tỉ lệ ACCEPT của B0 luôn là 100% số candidate được nhận. Đây *
 
 | Trường | Giá trị B0 |
 |---|---|
-| `verifier_id` / `verifier_version` | `B0` / `B0_v1.0` |
+| `verifier_id` / `verifier_version` | `B0` / `B0_v1.0` (cố định; không có tham số hay cờ CLI nào đổi được) |
 | `candidate_id`, `question_id`, `candidate_cache_key` | Chép từ candidate frozen |
 | `verdict`, `reason_codes` | `ACCEPT`, `[]` |
 | `check_results` | Cả bảy check `NOT_APPLICABLE`; schema bắt buộc điều này với B0 |
@@ -38,6 +38,7 @@ Cách lệnh xử lý:
 - Mỗi `--run` được nạp bằng `cache.load_frozen_run`, kiểm SHA-256 manifest đã ghim, hash từng file, attempts và số đếm.
 - Chỉ nhận **run frozen đầy đủ**, giống điều kiện "clean" của `run_generation reconcile`: run có `stop_reason` khác null hoặc `stats.unattempted` > 0 bị từ chối. Assignment có lỗi backend hoặc transport đã được ghi nhận thì không có candidate và không có bản ghi B0. Vì vậy số output có thể nhỏ hơn `assigned`; B0 không đòi `responses == assigned`.
 - Dòng cache sai cấu trúc (null, mảng, chuỗi, số, object thiếu trường định danh) bị `load_frozen_run` từ chối bằng `ValueError`. CLI trả exit 2 và không ghi output.
+- `run_b0` tự kiểm từng record bằng `verify_b0` trước khi đọc bất kỳ trường nào, kể cả `candidate_id` dùng để chặn trùng lặp. Vì vậy record thiếu trường bắt buộc luôn ra `ValidationError` và exit 2, không ra `KeyError`, kể cả khi record không đi qua `load_frozen_run`.
 - `candidate_id` trùng giữa các run bị từ chối.
 - File output phải chưa tồn tại. Toàn bộ bản ghi được serialize trước, rồi ghi vào file tạm `.<tên>.<uuid>.pending` trong cùng thư mục, flush và fsync. Sau đó file được publish bằng `os.link`, giống `RunCache.freeze`: lệnh này thất bại nếu đích đã tồn tại, kể cả khi đích vừa được tạo ngay trước đó. Cuối cùng file tạm bị xóa. Lỗi ở bất kỳ bước nào đều không để lại file output dở dang, và có thể chạy lại với cùng đường dẫn.
 - Tóm tắt provenance (run ID, model, manifest hash, số đếm) in ra stdout.

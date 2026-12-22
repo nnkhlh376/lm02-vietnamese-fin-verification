@@ -142,6 +142,24 @@ def test_b0_record_matches_verifier_output_contract(frozen_candidate):
     json.dumps(result, allow_nan=False)
 
 
+
+def test_b0_version_is_frozen(frozen_run, tmp_path, capsys):
+    # PR #74 review: official B0 outputs are always B0_v1.0; no override exists.
+    import inspect
+
+    assert "verifier_version" not in inspect.signature(verify_b0).parameters
+    assert "verifier_version" not in inspect.signature(run_b0).parameters
+    spec = f"{frozen_run[0]}={frozen_run[1]}"
+    with pytest.raises(SystemExit):
+        b0_accept_all.main(["--run", spec, "--out", str(tmp_path / "x.jsonl"), "--verifier-version", "B0_custom"])
+    assert not (tmp_path / "x.jsonl").exists()
+    capsys.readouterr()
+    out = tmp_path / "b0.jsonl"
+    assert b0_accept_all.main(["--run", spec, "--out", str(out)]) == 0
+    assert json.loads(capsys.readouterr().out)["verifier_version"] == "B0_v1.0"
+    assert {json.loads(line)["verifier_version"] for line in out.read_text(encoding="utf-8").splitlines()} == {"B0_v1.0"}
+
+
 def test_schema_refuses_b0_records_that_claim_a_check(frozen_candidate):
     result = verify_b0(frozen_candidate)
     validator = schema_validator("verifier_output")
@@ -475,6 +493,46 @@ def test_attempt_line_with_invalid_question_id_gives_a_controlled_error(frozen_r
     out = tmp_path / "out" / "b0.jsonl"
     assert b0_accept_all.main(["--run", f"{run_dir}={digest}", "--out", str(out)]) == 2
     assert capsys.readouterr().err.startswith("error: ")
+    assert not out.parent.exists() or list(out.parent.iterdir()) == []
+
+
+
+@pytest.mark.parametrize("field", ["candidate_id", "question_id"])
+def test_record_missing_an_identity_field_gives_exit_2_not_a_traceback(frozen_run, tmp_path, capsys, field):
+    # PR #74 review: run_b0 read record["candidate_id"] before schema validation.
+    def drop(blob):
+        lines = blob.split(b"\n")
+        first = json.loads(lines[0])
+        del first[field]
+        lines[0] = canonical_json(first)
+        return b"\n".join(lines)
+
+    run_dir, digest = _tampered_copy(frozen_run, tmp_path, "candidates.jsonl", drop)
+    before = {p.name: p.read_bytes() for p in run_dir.iterdir()}
+    with pytest.raises((ValueError, ValidationError)):
+        run_b0([f"{run_dir}={digest}"])
+    out = tmp_path / "out" / "b0.jsonl"
+    assert b0_accept_all.main(["--run", f"{run_dir}={digest}", "--out", str(out)]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("error: ") and "Traceback" not in err and "KeyError" not in err
+    assert not out.parent.exists() or list(out.parent.iterdir()) == []
+    assert {p.name: p.read_bytes() for p in run_dir.iterdir()} == before
+
+
+
+def test_run_b0_validates_each_record_before_reading_its_fields(frozen_run, tmp_path, capsys, monkeypatch):
+    # Independent of load_frozen_run's own checks: run_b0 must not index a record before
+    # admission, so a malformed record is a ValidationError (CLI exit 2), never a KeyError.
+    manifest, digest, records = load_frozen_run(frozen_run[0], expected_manifest_hash=frozen_run[1])
+    broken = {key: value for key, value in records[0].items() if key != "candidate_id"}
+    monkeypatch.setattr(b0_accept_all, "load_frozen_run", lambda path, expected_manifest_hash: (manifest, digest, [broken]))
+    spec = f"{frozen_run[0]}={frozen_run[1]}"
+    with pytest.raises(ValidationError):
+        run_b0([spec])
+    out = tmp_path / "out" / "b0.jsonl"
+    assert b0_accept_all.main(["--run", spec, "--out", str(out)]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("error: ") and "KeyError" not in err
     assert not out.parent.exists() or list(out.parent.iterdir()) == []
 
 
