@@ -102,7 +102,9 @@ ACCEPT = "ACCEPT"
 CHECK_ORDER = ("question_spec", "formula", "evidence", "period", "calculation", "unit")
 _PLUGGED = frozenset(CHECK_ORDER) - {"question_spec"}
 
-# PROJECT_CONTEXT 6, E3 (three groups, fixed in v7). "full" is the real P1.
+# PROJECT_CONTEXT 6, E3 (three groups, fixed in v7). "full" is the real P1. An ablation drops
+# its error class: the other checks keep their attribution and do not take it over
+# (FORMULA_POLICY P9, option (a)), e.g. a scale error is left to Unit even in E3-C.
 ABLATIONS: Mapping[str, frozenset[str]] = {
     "full": frozenset(),
     "E3-A": frozenset({"evidence", "period"}),

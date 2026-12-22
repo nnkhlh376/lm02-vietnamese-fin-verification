@@ -851,3 +851,19 @@ def test_an_answer_that_follows_the_reversed_program_is_one_error():
     ctx = p1_table(STEADY)
     assert p1(DIFF_UP, op("sub", P, C), -100.0, "VND", "billion", ctx=ctx) == ("REJECT", ["WRONG_FORMULA_ORDER"])
     assert p1(DIFF_UP, op("sub", C, P), -100.0, "VND", "billion", ctx=ctx) == ("REJECT", ["CALC_MISMATCH"])
+
+
+def test_an_ablation_drops_its_error_class_and_no_other_check_takes_it_over():
+    # FORMULA_POLICY P9 (22/12, option (a)): a scale error is the Unit check's; with Unit
+    # off (E3-C) Calculation still leaves it to Unit, so E3-C ACCEPTs what B2 REJECTs. As on
+    # the 40 D3 candidates (DEV): 8 such cases.
+    from src.verifiers.calculation import run_b2
+    from src.verifiers.proposed_verifier import ABLATIONS
+
+    ctx = p1_table(STEADY)
+    cand = p1_cand(op("sub", C, P), 100e9, "VND", "billion")  # 100 tỷ written as 100e9 tỷ
+    assert p1(DIFF_UP, op("sub", C, P), 100e9, "VND", "billion", ctx=ctx) == ("REJECT", ["WRONG_UNIT_SCALE"])
+    checks = {n: f for n, f in default_checks().items() if n not in ABLATIONS["E3-C"]}
+    e3c = P1Verifier(checks, ablation="E3-C").verify("Q1", DIFF_UP, cand, ctx)
+    assert e3c["verdict"] == "ACCEPT"
+    assert run_b2(cand, ctx)["verdict"] == "REJECT"
