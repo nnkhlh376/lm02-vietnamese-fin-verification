@@ -26,6 +26,8 @@ IDENTITY_FIELDS = (
 COMMON_FIELDS = tuple(field for field in IDENTITY_FIELDS if field not in {"question_id", "input_hash"})
 FILES = ("candidates.jsonl", "attempts.jsonl")
 CHECKS_FILE = "preflight_checks.jsonl"
+MANIFEST_FIELDS = {"manifest_version", "namespace", "identity", "config_hash", "assigned_inputs", "files", "stats"}
+MANIFEST_V2_FIELDS = {"started_at", "frozen_at", "assignment_list_hash", "outcomes", "preflight_checks"}
 NAMESPACES = {"mock", "fixture", "official", "preflight"}
 TRUSTED_NAMESPACES = {"official", "preflight"}
 SAFE_COMPONENT = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}")
@@ -245,15 +247,40 @@ def load_frozen_run(path, *, expected_manifest_hash=None):
     if expected_manifest_hash is not None and expected_manifest_hash != digest:
         raise ValueError("manifest SHA-256 mismatch")
     manifest = strict_json(manifest_blob.decode("utf-8"))
+    # Required top-level fields first, so a malformed manifest gives an admission error, not a KeyError.
+    if not isinstance(manifest, dict) or not MANIFEST_FIELDS <= manifest.keys():
+        raise ValueError("manifest must be a JSON object with the required run fields")
+    # Types before membership tests, set conversion and indexing.
+    if not (
+        isinstance(manifest["manifest_version"], str) and isinstance(manifest["namespace"], str)
+        and isinstance(manifest["files"], dict) and all(isinstance(value, str) for value in manifest["files"].values())
+        and isinstance(manifest["assigned_inputs"], list)
+        and all(
+            isinstance(item, dict) and isinstance(item.get("question_id"), str) and isinstance(item.get("input_hash"), str)
+            for item in manifest["assigned_inputs"]
+        )
+        and isinstance(manifest.get("dataset"), (dict, type(None)))
+    ):
+        raise ValueError("manifest run fields have invalid types")
     version = manifest["manifest_version"]
     if version not in {"candidate_run/1", "candidate_run/2"} or manifest["namespace"] not in NAMESPACES:
         raise ValueError("unsupported run manifest")
+    if version == "candidate_run/2" and not MANIFEST_V2_FIELDS <= manifest.keys():
+        raise ValueError("manifest must be a JSON object with the required run fields")
+    if version == "candidate_run/2" and not (
+        isinstance(manifest["preflight_checks"], dict)
+        and all(isinstance(value, bool) for value in manifest["preflight_checks"].values())
+    ):
+        raise ValueError("manifest preflight_checks must map check names to booleans")
     if expected_manifest_hash is None and (
         manifest["namespace"] in TRUSTED_NAMESPACES or (manifest.get("dataset") or {}).get("split") == "pilot"
     ):
         raise ValueError("a trusted manifest SHA-256 is required")
     identity = manifest["identity"]
-    if manifest["config_hash"] != json_hash(identity["config"]) or set(identity) != set(COMMON_FIELDS):
+    if not isinstance(identity, dict) or set(identity) != set(COMMON_FIELDS) or (
+        manifest["config_hash"] != json_hash(identity["config"])
+        or not isinstance(identity["config"], dict) or type(identity["config"].get("retry_limit")) is not int
+    ):
         raise ValueError("manifest config or identity mismatch")
     if version == "candidate_run/2" and (
         path.parts[-3:] != (manifest["namespace"], identity["dataset_version"], identity["run_id"])
@@ -283,12 +310,27 @@ def load_frozen_run(path, *, expected_manifest_hash=None):
         content[filename] = _lines(blob)
     if CHECKS_FILE in content:
         checks = content[CHECKS_FILE]
+        if not all(
+            isinstance(check, dict) and isinstance(check.get("check"), str) and isinstance(check.get("passed"), bool)
+            for check in checks
+        ):
+            raise ValueError("preflight check lines must be JSON objects with a string check and a boolean passed")
         if len(checks) != len(manifest["preflight_checks"]) or (
             {check["check"]: check["passed"] for check in checks} != manifest["preflight_checks"]
         ):
             raise ValueError("manifest preflight checks do not match recorded diagnostics")
 
     records, logs = (content[filename] for filename in FILES)
+    # Structure before field access, so a malformed line gives an admission error, not a TypeError.
+    if not all(isinstance(record, dict) and isinstance(record.get("cache_key"), str) for record in records):
+        raise ValueError("candidate lines must be JSON objects with a cache_key")
+    if not all(
+        isinstance(entry, dict) and isinstance(entry.get("cache_key"), str)
+        and isinstance(entry.get("attempts"), list)
+        and isinstance(entry.get("question_id"), str) and entry["question_id"] in assigned
+        for entry in logs
+    ):
+        raise ValueError("attempt log lines must be JSON objects with an assigned question_id, cache_key and attempts")
     by_key = {record["cache_key"]: record for record in records}
     if len(by_key) != len(records):
         raise ValueError("duplicate candidate key")
