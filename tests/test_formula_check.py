@@ -446,7 +446,7 @@ def test_e3_b_leaves_the_formula_check_out():
     checks = default_checks()
     del checks["formula"]
     out = P1Verifier(checks, ablation="E3-B").verify("Q1", GROWTH_UP, p1_cand(growth(C, P, C), 20.0), policy8_table())
-    assert out["verdict"] == "ACCEPT" and out["verifier_version"] == "P1_v0.1-E3-B"
+    assert out["verdict"] == "ACCEPT" and out["verifier_version"] == "P1_v1.0-E3-B"
 
 
 def test_cli_runs_full_p1(tmp_path):
@@ -811,3 +811,43 @@ def test_unchanged_data_is_read_from_the_cells_not_the_program(answer, expected)
     # program a hair off 0; the unchanged data are read from the two cells of the spec.
     ctx = p1_table({2023: 380 * B, 2024: 400 * B, 2025: 400 * B})
     assert p1(GROWTH_UP, LONG_62, answer, ctx=ctx) == expected
+
+
+STEADY = {2023: 380 * B, 2024: 400 * B, 2025: 500 * B}
+
+
+@pytest.mark.parametrize(
+    "question, program, answer, unit, scale",
+    [
+        (GROWTH_UP, growth(ref(REV, 2023), P, P), -5.0, "percent", None),
+        (DIFF_UP, op("sub", ref(REV, 2023), P), -20.0, "VND", "billion"),
+        (DIFF_DOWN, op("sub", ref(REV, 2023), P), -20.0, "VND", "billion"),
+    ],
+    ids=["growth", "difference", "difference_decrease"],
+)
+def test_a_wrong_compare_year_is_the_period_error_only(question, program, answer, unit, scale):
+    # #27, DEV 22/12: compare year 2023 instead of 2025 put the compare cell before the base
+    # in time; the chronological reading alone made it a denominator / order error too.
+    ctx = p1_table(STEADY)
+    assert fcheck(question, program, ctx).status == PASS
+    assert p1(question, program, answer, unit, scale, ctx=ctx) == ("REJECT", ["WRONG_PERIOD"])
+
+
+def test_both_years_shifted_is_still_the_period_error_only():
+    ctx = p1_table(STEADY)
+    program = growth(P, ref(REV, 2023), ref(REV, 2023))
+    assert fcheck(GROWTH_UP, program, ctx).status == PASS
+    assert p1(GROWTH_UP, program, 400 / 380 * 100 - 100, ctx=ctx) == ("REJECT", ["WRONG_PERIOD"])
+
+
+def test_reversed_order_on_the_spec_cells_is_still_caught():
+    ctx = p1_table(STEADY)
+    assert p1(DIFF_UP, op("sub", P, C), 100.0, "VND", "billion", ctx=ctx) == ("REJECT", ["WRONG_FORMULA_ORDER"])
+
+
+def test_an_answer_that_follows_the_reversed_program_is_one_error():
+    # #27, DEV 22/12: base - compare answered with its own negative value is the order error
+    # only; an answer of the wrong sign for the right program is still CALC_MISMATCH.
+    ctx = p1_table(STEADY)
+    assert p1(DIFF_UP, op("sub", P, C), -100.0, "VND", "billion", ctx=ctx) == ("REJECT", ["WRONG_FORMULA_ORDER"])
+    assert p1(DIFF_UP, op("sub", C, P), -100.0, "VND", "billion", ctx=ctx) == ("REJECT", ["CALC_MISMATCH"])

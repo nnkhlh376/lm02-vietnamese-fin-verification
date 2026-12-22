@@ -34,6 +34,10 @@ Rules:
 3. No program, a program with no cell, or a program the executor cannot evaluate:
    NOT_APPLICABLE (Calculation reports NO_PROGRAM, PROGRAM_NOT_GROUNDED or CALC_ERROR).
 4. The program computes no assignment of the formula: WRONG_FORMULA_OPERATION.
+4b. Roles are the spec's. With a wrong year a program cell has no spec role of its own, and
+   is read both by chronology (both years shifted) and by the cell that is exactly the
+   spec's (one year wrong); agreeing with either is the formula as asked: the wrong year is
+   Period's WRONG_PERIOD, never a formula code too (#27).
 5. It does, but the denominator role holds the wrong operand (growth ``(c - b) / c``,
    share ``whole / part``): WRONG_FORMULA_DENOMINATOR.
 6. It does with the right roles but with the sign flipped (``k < 0``):
@@ -136,6 +140,30 @@ def intended_roles(operation: str, spec: Mapping[str, Any], cells: Sequence[Cell
     return None
 
 
+def _exact_roles(operation: str, spec: Mapping[str, Any], cells: Sequence[Cell]) -> dict[Cell, str] | None:
+    """growth / difference with a wrong year: the other reading, from the cell that is
+    exactly a spec cell (its role), the other cell taking the remaining role."""
+    if operation not in ("growth", "difference"):
+        return None
+    req = _requirements(spec)
+    exact = {c: next((role for role, cell in req.items() if cell == c), None) for c in cells}
+    return _by_elimination(cells, exact, ("compare", "base"))
+
+
+def _readings(operation: str, spec: Mapping[str, Any], cells: Sequence[Cell]) -> list[dict[Cell, str]]:
+    """Rule 4b. The spec's roles for the program cells, every way they can be read. With the
+    spec's own cells there is one reading. With a wrong year (Period's WRONG_PERIOD) the
+    chronological one (both years shifted) and the exact one (one year wrong) can differ:
+    the formula is right if it agrees with either, so the wrong year is reported once, by
+    Period, and an E3-A ablation without Period does not catch it here under another code
+    (#27, DEV run 22/12)."""
+    out = []
+    for reading in (intended_roles(operation, spec, cells), _exact_roles(operation, spec, cells)):
+        if reading is not None and reading not in out:
+            out.append(reading)
+    return out
+
+
 def _guard(operation: str, spec: Mapping[str, Any], visible_context: Mapping[str, Any]) -> tuple[list[str], dict[str, Any]]:
     role = REGISTRY[operation].denominator
     value = required_denominator_value(spec, visible_context)
@@ -235,9 +263,11 @@ def formula_check(ctx: CheckContext) -> CheckResult:
         return result_from_codes(CHECK_NAME, [*codes, "WRONG_FORMULA_OPERATION"], details=details)
 
     judged = [(m, intended_roles(operation, spec, list(m.assignment.values()))) for m in found]
-    agreeing = [m for m, intended in judged if intended is not None and _roles_agree(m, intended)]
+    agreeing = [m for m in found if any(_roles_agree(m, r) for r in _readings(operation, spec, list(m.assignment.values())))]
     if agreeing:
-        match = agreeing[0]
+        # A reading under which the program is the formula as written (k = 1) is preferred:
+        # a sign flip or a power of ten is then not an artefact of a wrong year.
+        match = min(agreeing, key=lambda m: (m.k != 1, abs(m.k) != 1))
         details["roles"] = {role: list(cell) for role, cell in match.assignment.items()}
         details["k"] = match.k
         if match.k < 0 and operation in ("growth", "difference"):

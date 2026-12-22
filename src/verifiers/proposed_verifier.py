@@ -96,7 +96,7 @@ __all__ = [
     "summarize",
 ]
 
-VERIFIER_VERSION = "P1_v0.1"
+VERIFIER_VERSION = "P1_v1.0"  # frozen 22/12/2026 (#27, tag method-v1.0)
 ACCEPT = "ACCEPT"
 
 CHECK_ORDER = ("question_spec", "formula", "evidence", "period", "calculation", "unit")

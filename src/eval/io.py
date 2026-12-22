@@ -330,7 +330,7 @@ class VerifierOutput:
 
 def verifier_id_of(rec: dict) -> str:
     """Name a verifier's rows are grouped by. ``verifier_id`` if present; else
-    ``verifier_version`` (P1 writes "P1_v0.1", or "P1_v0.1-E3-A" for an ablation, so
+    ``verifier_version`` (P1 writes "P1_v1.0", or "P1_v1.0-E3-A" for an ablation, so
     ablations stay apart); else ``method`` (B2 writes "B2")."""
     for key in ("verifier_id", "verifier_version", "method"):
         value = rec.get(key)

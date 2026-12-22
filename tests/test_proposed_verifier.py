@@ -100,7 +100,7 @@ def test_case1_all_pass_accepts_main_group():
     assert out["verdict"] == "ACCEPT"
     assert out["reason_codes"] == [] and out["flags"] == [] and out["report_group"] == "MAIN"
     assert out["check_results"] == {name: PASS for name in CHECK_ORDER}
-    assert out["verifier_version"] == "P1_v0.1" and out["ablation"] == "full"
+    assert out["verifier_version"] == "P1_v1.0" and out["ablation"] == "full"
 
 
 def test_output_carries_the_candidate_cache_key():
@@ -280,7 +280,7 @@ def test_ablation_must_be_named_and_is_recorded():
     v = verifier(ablation="E3-B")
     out = run(v, cand(), scoped())
     assert out["verdict"] == "ACCEPT" and "formula" not in out["check_results"]
-    assert out["verifier_version"] == "P1_v0.1-E3-B" and out["ablation"] == "E3-B"
+    assert out["verifier_version"] == "P1_v1.0-E3-B" and out["ablation"] == "E3-B"
     with pytest.raises(ValueError):
         P1Verifier(default_checks(formula=formula_stub(), calculation=calc_stub()), ablation="E3-B")
     with pytest.raises(ValueError):
@@ -351,7 +351,7 @@ def test_cli_runs_full_p1(tmp_path):
     out = tmp_path / "o.jsonl"
     assert main(["--inputs", str(inputs), "--candidates", str(cands), "--out", str(out)]) == 0
     (row,) = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
-    assert row["verifier_version"] == "P1_v0.1" and set(row["check_results"]) == set(CHECK_ORDER)
+    assert row["verifier_version"] == "P1_v1.0" and set(row["check_results"]) == set(CHECK_ORDER)
 
 
 # ----------------------------------------------------------------- review of bc8537c
@@ -369,8 +369,8 @@ def test_spec_rate_counts_each_question_once():
 def test_summary_refuses_to_pool_full_and_ablation():
     full = run(verifier(), cand(), scoped())
     e3b = run(verifier(ablation="E3-B"), cand(), scoped())
-    assert summarize([full])["verifier_version"] == "P1_v0.1"
-    assert summarize([e3b])["verifier_version"] == "P1_v0.1-E3-B"
+    assert summarize([full])["verifier_version"] == "P1_v1.0"
+    assert summarize([e3b])["verifier_version"] == "P1_v1.0-E3-B"
     with pytest.raises(ValueError, match="mix verifier versions"):
         summarize([full, e3b])
 

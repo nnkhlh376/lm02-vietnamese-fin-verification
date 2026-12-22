@@ -1,6 +1,6 @@
 # FORMULA_POLICY: contract khoa học cho P1 (issue #1)
 
-Trạng thái: **v1.3, 17/12/2026, làm rõ 21/12** (v1.0 chốt 08/12; v1.1 09/12; v1.2 12/12; thay đổi xem mục 10, 11 và 12) · Owner: Linh · Căn cứ: kế hoạch v7 mục 1, 4, 5 và PROJECT_CONTEXT mục 4.3, 9.
+Trạng thái: **v1.4, 22/12/2026, ĐÓNG BĂNG** (tag `method-v1.0`, #27) (v1.0 chốt 08/12; v1.1 09/12; v1.2 12/12; v1.3 17/12; thay đổi xem mục 10–13) · Owner: Linh · Căn cứ: kế hoạch v7 mục 1, 4, 5 và PROJECT_CONTEXT mục 4.3, 9.
 
 Tài liệu này là contract chung để mọi người code cùng một cách hiểu:
 
@@ -339,3 +339,25 @@ Chốt các điểm mở trong review #62 (Formula check, #18) và #56. Chưa c�
 | P4 | 4.2 | Ghi rõ quy tắc đổi đơn vị của executor: hằng số scale trong chương trình là đổi đơn vị, kết quả cuối phải ở đơn vị người đọc dùng, hệ số thừa là phép tính thật. |
 | P5 | 6 | `NO_ANSWER`: thêm đáp án không hữu hạn/quá lớn; không có cả chương trình lẫn đáp án thì P1 và gold REJECT, B2 ABSTAIN (góp ý của Trang trên #56). |
 | P6 | 2.1 | *(làm rõ 21/12, review #62)* Dữ liệu không đổi (`compare = base`): câu "giảm" với đáp án 0 là ACCEPT, đáp án khác 0 là `CALC_MISMATCH`. Không đổi hành vi của code, chỉ ghi rõ ca biên mà quy tắc "dữ liệu phải thực sự giảm" chưa nói tới. |
+
+## 13. Thay đổi v1.4 và đóng băng phương pháp (22/12/2026)
+
+Sửa lỗi tìm được khi chạy P1 trên **DEV** (#27): 20 QA pilot với candidate dựng từ gold và các lỗi cố ý (sai năm, đảo ô, sai chỉ tiêu, sai scale, lệch đáp án), cùng 120 ca U của 10 mã DEV. Không chạy gì trên TEST. Cả hai thay đổi chỉ đổi **reason code**, không đổi verdict trên DEV.
+
+| Điểm | Mục | Thay đổi |
+|------|-----|----------|
+| P7 | 6 | **Sai năm chỉ là lỗi Period.** Formula check đọc vai trò ô theo hai cách: theo thứ tự thời gian (cả hai năm lệch) và theo ô trùng đúng spec (một năm sai). Công thức khớp một trong hai cách thì Formula PASS, và `WRONG_PERIOD` là mã duy nhất. Trước đây năm compare sai về trước năm base (vd 2023 thay 2025) còn bị báo thêm `WRONG_FORMULA_DENOMINATOR`/`WRONG_FORMULA_ORDER` (6/20 probe). Hệ quả: ablation E3-A (bỏ Period) không còn bắt lỗi kỳ bằng mã Formula, nên đóng góp của Period được đo đúng. Đảo thứ tự trên đúng hai ô của spec vẫn là `WRONG_FORMULA_ORDER`. |
+| P8 | 2.1, 6 | **Một lỗi, một mã.** Chương trình `base − compare` cho câu "tăng"/không nói chiều mà đáp án chép đúng giá trị (âm) của chương trình: chỉ `WRONG_FORMULA_ORDER`, không thêm `CALC_MISMATCH` (3/20 probe). Đáp án sai dấu so với một chương trình đúng vẫn là `CALC_MISMATCH`. |
+
+Cũng thuộc v1.4 (review #62, 22/12): Calculation check đối chiếu đáp án với kết quả của công thức chuẩn trên bảng (dung sai mục 5) khi Formula PASS; dữ liệu không đổi (P6) đọc từ hai ô `compare`/`base` của spec.
+
+**Version đóng băng** (ghi trong `verifier_version` của mọi output):
+
+| Thành phần | Version | Ở đâu |
+|---|---|---|
+| P1 (và E3-A/B/C) | `P1_v1.0` (`P1_v1.0-E3-A`…) | `proposed_verifier.VERIFIER_VERSION` |
+| Question Specification | `1.0` | `question_spec.PARSER_VERSION`, `spec.parser.version` |
+| B2 | `B2_v1.0` | `b2_adapter.B2_VERSION` (mặc định của `verify_b2`) |
+| FORMULA_POLICY | v1.4 | tài liệu này |
+
+Sau tag `method-v1.0`, mọi thay đổi Spec/Formula/B2 phải tăng version và ghi lý do ở đây. Không sửa sau khi đã nhìn kết quả TEST.
