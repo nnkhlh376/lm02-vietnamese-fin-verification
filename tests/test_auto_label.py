@@ -142,7 +142,7 @@ def test_increase_with_base_minus_compare_is_order_error():
              gold_formula=op("sub", ref(REV, 2025), ref(REV, 2024)))
     c = cand(raw_output="-100 tỷ", parsed_answer=-100.0, claimed_unit="VND", claimed_scale="billion",
              program=op("sub", ref(REV, 2024), ref(REV, 2025)))
-    assert errors(c, g) == ["WRONG_FORMULA_ORDER", "CALC_MISMATCH"]  # -100 is not compare - base
+    assert errors(c, g) == ["WRONG_FORMULA_ORDER"]  # FORMULA_POLICY v1.4 P8: one error, one code
 
 
 def test_growth_missing_times_100_only_scale():
@@ -309,11 +309,11 @@ def test_money_program_for_percent_answer_is_calc_mismatch():
 
 @pytest.mark.parametrize("answer, raw, expected", [
     (25.0, "25%", ["WRONG_FORMULA_ORDER"]),  # the gold answer: only the program is reversed
-    (-25.0, "-25%", ["WRONG_FORMULA_ORDER", "CALC_MISMATCH"]),  # follows the reversed program
+    (-25.0, "-25%", ["WRONG_FORMULA_ORDER"]),  # copies the reversed program: P8, one error
     (30.0, "30%", ["WRONG_FORMULA_ORDER", "CALC_MISMATCH"]),
 ])
 def test_reversed_program_is_turned_around_before_the_calc_step(answer, raw, expected):
-    """Review of #66: FORMULA_POLICY v1.3 2.1, same codes as P1."""
+    """FORMULA_POLICY v1.4 P8: the answer may follow the program or the right order; same codes as P1."""
     assert errors(cand(raw_output=raw, parsed_answer=answer, program=growth(REV, 2025, 2024, denom=2024))) == expected
 
 
@@ -322,7 +322,8 @@ def test_reversed_difference_and_share_margin():
              gold_formula=op("sub", ref(REV, 2025), ref(REV, 2024)))
     c = {"claimed_unit": "VND", "claimed_scale": "billion", "program": op("sub", ref(REV, 2024), ref(REV, 2025))}
     assert errors(cand(raw_output="100 tỷ", parsed_answer=100.0, **c), g) == ["WRONG_FORMULA_ORDER"]
-    assert errors(cand(raw_output="-100 tỷ", parsed_answer=-100.0, **c), g) == ["WRONG_FORMULA_ORDER", "CALC_MISMATCH"]
+    assert errors(cand(raw_output="-100 tỷ", parsed_answer=-100.0, **c), g) == ["WRONG_FORMULA_ORDER"]
+    assert errors(cand(raw_output="-120 tỷ", parsed_answer=-120.0, **c), g) == ["WRONG_FORMULA_ORDER", "CALC_MISMATCH"]
     # share_margin has no order: the answer is compared with the program as written
     share = op("mul", op("div", ref(DEBT, 2025), ref(TA, 2025)), const(100))
     g = gold(operation="share_margin", direction="none", gold_answer=40.0, gold_formula=share,
