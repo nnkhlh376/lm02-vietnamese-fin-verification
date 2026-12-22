@@ -194,3 +194,48 @@ Các lệnh trên Colab có trong notebook.
 - Chưa chạy inference thật, nên chưa đo được VRAM, độ trễ, tỉ lệ reply không hợp lệ hay ngân sách token thật.
 - Mọi test dùng mock. `probe_context_guard` cần Ollama thật mới kiểm được.
 - Một tiến trình chết sau khi ghi attempt nhưng trước khi gửi cũng tạo ra attempt không kết quả. Runner vẫn dừng một cách thận trọng, và nếu dùng `--record-interrupted` thì attempt đó bị tính dù chưa gửi.
+
+## 9. Handoff Colab
+
+Notebook `notebooks/b1_gpt_oss_colab.ipynb` đã ghim sẵn mọi tham số: `REPO_URL`, `COMMIT = 91f823ae1b6c3d3d1b83d0c219d258e7b4720837`, `PROMPT_SHA256 = sha256:cceed242…e820`, `gpt-oss:20b`, Ollama 0.40.22, `think=low`, `num_ctx` 32768, `max_tokens` 4096, timeout 900 giây, cùng hash của hai run frozen và của file input. Người chạy không cần sửa gì.
+
+**Phụ thuộc.** Nhánh này nằm trên commit B0 `78ed635` (PR #74). Kết quả DEV chỉ được dùng cho đánh giá chính thức khi nhóm đã chốt D-09 (`VERIFIER_OUTPUT_INVALID`) và cách evaluator đọc file accounting cùng file hoàn tất.
+
+### Tải lên Drive (đúng 7 file, giữ nguyên cấu trúc)
+
+Lấy từ `data/` của worktree chứa các run frozen của Issue #14:
+
+```
+MyDrive/lm02_private/
+├── candidates/official/pilot_pr52_01398f3184e7/
+│   ├── issue14-official-v2-qwen-02/   MANIFEST.json, candidates.jsonl, attempts.jsonl
+│   └── issue14-official-v2-gemma-01/  MANIFEST.json, candidates.jsonl, attempts.jsonl
+├── inputs/qa_inputs.jsonl
+└── b1_results/                        (notebook tự tạo)
+```
+
+Không tải gold, nhãn, dữ liệu TEST hay run `qwen-01` (run bị dừng giữa chừng). Cell 7 kiểm hash của manifest và của input, và từ chối thư mục bị làm phẳng.
+
+### Chạy
+
+1. Mở notebook từ GitHub ở nhánh `long/23-b1-llm-judge`. Chọn **Runtime → GPU L4 hoặc A100** (VRAM ≥ 16 GB).
+2. Chạy cell 1–10. Ở cell 4, nhập token GitHub nếu repo riêng tư. Ở cell 6, lần pull đầu tiên ghi digest thật vào `b1_results/model_digest.json`, và mọi lần sau phải ra đúng digest đó.
+3. **Preflight đạt** khi cell 10 không có assert nào thất bại, cụ thể:
+   - `guard == "passed"`;
+   - `truncated == 0`;
+   - `by_state == {"judged": 2}`;
+   - `fully_on_gpu`;
+   - `context_ok`;
+   - `context_length == [32768]`;
+   - `max_prompt_tokens + 4096 ≤ 32768`.
+
+   Nếu không đạt thì dừng và báo lại, không chạy DEV.
+4. Cell 11 chạy DEV với `--preflight-run-id`. Runner tự từ chối nếu preflight không đạt hoặc khác cấu hình.
+5. Cell 12 làm freeze và export. Kết quả nằm ở `b1_results/final/b1-gptoss20b-dev-01/`, kèm `*.accounting.jsonl` và `*.export.json`.
+
+### Khi mất runtime
+
+- Chạy lại từ cell 1. Cell 9 tự khôi phục snapshot mới nhất từ `b1_results/mirror`, sau đó chạy lại cell 10 hoặc 11. Reply đã nhận không bị gửi lại, và mỗi candidate được gửi tối đa 3 lần tính cả qua các lần resume.
+- Runner báo "started but has no recorded outcome": ghi lại sự việc, đặt `RECORD_INTERRUPTED = True`, chạy lại, rồi trả cờ về `False`.
+- Runner báo "behind or diverges", SHA sai hoặc digest khác: không xóa `mirror`, dừng lại và báo.
+- Export bị ngắt: chạy lại cell 12. File đã có chỉ được dùng lại khi trùng từng byte.
