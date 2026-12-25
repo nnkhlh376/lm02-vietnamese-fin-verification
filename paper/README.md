@@ -24,7 +24,7 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
 | `sections/method.tex` | Linh (3.1–3.6), Long (Implementation) | draft v0.1 done |
 | `sections/introduction.tex`, `problem.tex` | Linh | draft v0.1 done (18/12) |
 | `sections/related_work.tex`, `results.tex` | Trang | |
-| `sections/experimental_setup.tex` | Nhân (data), Long (models, config), Trang (metrics) | |
+| `sections/experimental_setup.tex` | Nhân (data), Long (models, config), Trang (metrics) | data draft v0.1 (26/12); figures in red (`\pending`) are not final |
 | `sections/limitations.tex`, `appendix.tex` | everyone | |
 | `references.bib` | everyone | prefer the official ACL Anthology BibTeX |
 
@@ -48,3 +48,9 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
 - **No results claimed.** RQ2 is stated as a hypothesis. Add one sentence with the main finding after E1 (TODO at the end of the Introduction).
 - **Open TODOs in the text:** generator models (Long, #14/#60); keep "spot checks against the published reports" only if the PDF spot check of #20/#70 is done.
 - **Length.** Introduction about 1 column, Problem about 0.9 column. With Method at 1.6 pages the main text will exceed 4 pages: cut when assembling (candidates: the contribution list, the Problem constraints paragraph, Method §4.5).
+
+## Notes on Experimental Setup, data part (26/12/2026)
+
+- **Red text** (`\pending{...}`) is not final. Counts are those of the G2 build before the PDF check; update them after `apply-pdf` (#20), the growth to at least 150 QA (#28) and the rebuilt U set (#21), then remove the macro. `grep -rn pending paper/sections` must be empty before submission.
+- **Also check when the QA set grows:** "20 companies", "ten templates", "three per table", "all 480 tests pass".
+- "Generators and configuration" (Long) and "Labels and metrics" (Trang) are placeholders with pointers to their sources.

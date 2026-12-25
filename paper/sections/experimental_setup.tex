@@ -1,7 +1,86 @@
-% Owner: Nhân (dữ liệu) + Long (model/config) + Trang (metrics)
-% Dữ liệu, xử lý, chia DEV/TEST theo doanh nghiệp, baseline, thiết lập, độ đo (FAR, FRR, Accepted Precision, Coverage); B1 là LLM-as-a-judge nên mô tả rõ quy trình và tiêu chí.
+% Owner: Nhân (Data) + Long (Generators and configuration) + Trang (Labels and metrics)
+% Draft v0.1 of the data part (26/12/2026, #33). Sources: data/audit/D2_source_decision.md,
+% D4_audit_note.md, docs/G2_PDF_SPOTCHECK.md, data/README.md, src/data/{generate_gold_qa,g2_gold,
+% build_u_stress}.py, data/splits/g2_ticker_split.json, G2 build report (gold_g2/0.1).
+%
+% \pending{...} (red) marks every figure or claim that is NOT final: it waits for the PDF check
+% (#20), the growth to >=150 QA (#28) or the U set rebuilt after apply-pdf (#21). Values shown are
+% those of the G2 build BEFORE the PDF check. Replace them from pdf_spotcheck_report.json
+% (split_counts, excluded_tables, n_cells_checked, n_corrections) and u_report.json, then drop the
+% macro. No \pending may remain in the submitted PDF: `grep -rn pending paper/sections`.
+\providecommand{\pending}[1]{\textcolor{red}{#1}}
 
 \section{Experimental Setup}
 \label{sec:setup}
 
-\textit{[Data (source A \citep{thanhnp2025vnfs}), audit, gold QA, splits; generators; metrics.]}
+\subsection{Data}
+\label{sec:data}
+
+\paragraph{Source and tables.}
+We use a public dataset of annual statements of 693 companies listed on two Vietnamese exchanges (HSX and HNX) \citep{thanhnp2025vnfs}.
+It aggregates many companies per file and gives neither the reporting scope nor a link to the original reports, so we treat its values as candidates to be checked, not as ground truth.
+From the non-financial companies with complete 2023--2025 data we draw 20 in a fixed pseudo-random order, skipping any that fails basic consistency checks or yields too few questions.
+Each company gives two logical tables over the three years, an income statement (22~items) and a balance sheet (118~items).
+We exclude earnings per share (inconsistent units in the source), EBIT and EBITDA (computed by the provider), and items tied to one reporting regime.
+Costs are stored as negative numbers in the source, while the reports print them as positive; we keep the source sign.
+
+\paragraph{Questions and gold answers.}
+Vietnamese questions are generated from ten templates covering the four operations, three per table.
+The gold answer, formula and evidence cells come from a separate script that shares no code with the verifiers, which a continuous-integration check enforces.
+Each answer is computed in two ways, directly and by evaluating the gold formula on the table, and the two must agree.
+Difference and growth questions state the true direction of change (\vi{tăng} or \vi{giảm}).
+Questions on one table can share operands, so they are not independent samples.
+
+\paragraph{Verification.}
+Tables are checked in two layers.
+First, four accounting identities per statement, e.g.\ total assets equal current plus non-current assets, are tested in every year; all 480 tests pass.
+The provider may have derived some totals itself, so this does not show that a value matches the report.
+\pending{Second, values are compared with the published PDF reports, and the page, unit, scope and fiscal year end are logged.
+On DEV we check 3--5 cells per table; on TEST we check every gold evidence cell, split between two annotators who resolve disagreements together.}
+A value matches if it differs by at most one printed unit or 0.05\%.
+A table with an unexplained mismatch, mixed scopes or a changing fiscal year end is removed with its questions.
+\pending{[Cells checked, corrected, and tables removed: after the PDF check.]}
+
+\paragraph{Splits.}
+We split by company, so no company appears in both sets (Table~\ref{tab:data}).
+DEV holds the ten companies of our pilot, used to develop prompts and rules; TEST holds the other ten.
+The split was fixed before the PDF check, and no model or verifier is run on TEST before the method and configurations are frozen.
+
+\paragraph{Missing-evidence set (U).}
+To test abstention, we derive up to two cases from each question.
+One hides an operand cell and every cell from which it could be recovered through identities in the table; the other hides the operand's whole year.
+The answer can then no longer be proven, so the expected verdict is \code{ABSTAIN} unless the candidate contains an independent error.
+U is reported separately from the main results.
+
+\begin{table}[t]
+  \centering\small
+  \begin{tabular}{lrrr}
+    \toprule
+    & DEV & TEST & Total \\
+    \midrule
+    Companies & 10 & 10 & 20 \\
+    Logical tables & \pending{20} & \pending{20} & \pending{40} \\
+    Questions & \pending{60} & \pending{60} & \pending{120} \\
+    \quad lookup & \pending{12} & \pending{12} & \pending{24} \\
+    \quad difference & \pending{12} & \pending{12} & \pending{24} \\
+    \quad growth & \pending{13} & \pending{12} & \pending{25} \\
+    \quad share/margin & \pending{23} & \pending{24} & \pending{47} \\
+    Distinct evidence cells & \pending{87} & \pending{88} & \pending{175} \\
+    U cases & \pending{120} & \pending{120} & \pending{240} \\
+    \bottomrule
+  \end{tabular}
+  \caption{Dataset by split. \pending{Counts before the PDF check.}}
+  \label{tab:data}
+\end{table}
+
+\subsection{Generators and configuration}
+\label{sec:generators}
+% TODO(Long): models and digests, prompt version, decoding parameters, cache, B1 judge.
+% Sources: docs/GENERATION_POLICY.md, #14, #23 (PR #78).
+\textit{[Long: generator models, prompt, configuration, candidate cache.]}
+
+\subsection{Labels and metrics}
+\label{sec:metrics}
+% TODO(Trang): candidate labels and audit, FAR, FRR, Accepted Precision, Coverage, ABSTAIN rate,
+% bootstrap. Source: docs/GOLD_POLICY.md sections 3, 4 and 6.
+\textit{[Trang: candidate labels, audit, FAR, FRR, Accepted Precision, Coverage, bootstrap.]}
