@@ -40,6 +40,7 @@ CONTEXT_REJECTION = re.compile(
     re.IGNORECASE,
 )
 BATCH_CONFIG = GenerationConfig(temperature=0, seed=20261209, max_tokens=1024)
+THINK_LEVELS = ("low", "medium", "high")
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -72,13 +73,16 @@ class OllamaClient(ModelClient):
 
     def __init__(
         self, model_id, default_config=BATCH_CONFIG, *, num_ctx=8192, format_mode="prompt_json",
-        timeout_seconds=180, retry_limit=2, retry_delay_seconds=5, request=_local_request,
+        timeout_seconds=180, retry_limit=2, retry_delay_seconds=5, request=_local_request, think=False,
     ):
         super().__init__(model_id, default_config)
         if type(num_ctx) is not int or num_ctx <= self.default_config.max_tokens:
             raise ValueError("context must exceed the output token limit")
         if format_mode not in {"prompt_json", "schema"} or retry_limit not in range(3):
             raise ValueError("invalid format mode or retry limit")
+        if not (think is False or think is True or (isinstance(think, str) and think in THINK_LEVELS)):
+            raise ValueError("think must be a boolean or one of low, medium, high")
+        self.think = think
         self.num_ctx = num_ctx
         self.format_mode = format_mode
         self.timeout_seconds = timeout_seconds
@@ -161,7 +165,7 @@ class OllamaClient(ModelClient):
                 defaults[parts[0]] = parts[1]
         return {
             **super().config_record(config),
-            "think": False, "num_ctx": self.num_ctx, "format_mode": self.format_mode,
+            "think": self.think, "num_ctx": self.num_ctx, "format_mode": self.format_mode,
             "truncate": False, "shift": False,
             "format_schema_hash": json_hash(self.output_schema) if self.format_mode == "schema" else None,
             "quantization": info.get("details", {}).get("quantization_level"),
@@ -181,7 +185,7 @@ class OllamaClient(ModelClient):
                         if value is not None})
         payload = {
             "model": self.model_id, "messages": [asdict(message) for message in request.messages],
-            "stream": False, "think": False, "truncate": False, "shift": False,
+            "stream": False, "think": self.think, "truncate": False, "shift": False,
             "keep_alive": "10m", "options": options,
         }
         if self.format_mode == "schema":

@@ -1,0 +1,999 @@
+"""B1 LLM-as-a-Judge (Issue #23): parser, judge view, verifier record and resumable runs.
+
+All model calls use MockModelClient or a stub request function; no network. Candidates come
+from a mock run of the generator batch CLI over the checked-in hypothetical fixture. No gold,
+label or TEST file is read.
+"""
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+from jsonschema import ValidationError
+
+from src.eval.io import load_verifier_outputs
+from src.generation.cache import load_frozen_run, run_path
+from src.generation.contracts import (
+    ROOT,
+    canonical_json,
+    json_hash,
+    schema_validator,
+    sha256,
+)
+from src.generation.input_builder import DATASET_VERSION
+from src.generation.mock_client import MockModelClient
+from src.generation.model_client import (
+    GenerationConfig,
+    Message,
+    ModelCallError,
+    ModelResponse,
+)
+from src.generation.ollama_client import OllamaClient
+from src.generation.run_generation import MOCK_MODEL
+from src.generation.run_generation import main as generate
+from src.verifiers import judge_run, llm_judge
+from src.verifiers.llm_judge import (
+    JudgeInputError,
+    build_messages,
+    judge_view,
+    parse_judgment,
+    to_verifier_output,
+)
+
+FIXTURE = ROOT / "tests" / "fixtures" / "qa_inputs_phase_a.jsonl"
+ACCEPT = '{"verdict":"ACCEPT","reason_codes":[],"explanation_vi":"Đúng."}'
+REJECT = '{"verdict":"REJECT","reason_codes":["WRONG_PERIOD"],"explanation_vi":"Sai kỳ."}'
+ABSTAIN = '{"verdict":"ABSTAIN","reason_codes":["MISSING_EVIDENCE"],"explanation_vi":"Thiếu dữ liệu."}'
+
+
+@pytest.fixture
+def cand_run(tmp_path, capsys):
+    root = tmp_path / "cache"
+    assert generate(["run", "--model", MOCK_MODEL, "--run-id", "b1-cands", "--limit", "3"], root=root) == 0
+    digest = json.loads(capsys.readouterr().out)["manifest_hash"]
+    path = run_path(root, "mock", DATASET_VERSION, "b1-cands")
+    return path, digest
+
+
+@pytest.fixture
+def specs(cand_run):
+    return [f"{cand_run[0]}={cand_run[1]}"], f"{FIXTURE}={sha256(FIXTURE.read_bytes())}"
+
+
+@pytest.fixture
+def candidates(cand_run):
+    return load_frozen_run(cand_run[0], expected_manifest_hash=cand_run[1])[2]
+
+
+@pytest.fixture
+def inputs():
+    rows = [json.loads(line) for line in FIXTURE.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return {row["question_id"]: row for row in rows}
+
+
+# ------------------------------------------------------------------ parser
+
+
+@pytest.mark.parametrize(("text", "verdict", "codes"), [
+    (ACCEPT, "ACCEPT", []),
+    (REJECT, "REJECT", ["WRONG_PERIOD"]),
+    (ABSTAIN, "ABSTAIN", ["MISSING_EVIDENCE"]),
+    ("  \n" + ACCEPT + "\n ", "ACCEPT", []),
+    ("```json\n" + REJECT + "\n```", "REJECT", ["WRONG_PERIOD"]),
+    ("```\n" + ACCEPT + "\n```", "ACCEPT", []),
+    ('{"verdict":"REJECT","reason_codes":["WRONG_PERIOD","MISSING_EVIDENCE"],"explanation_vi":""}', "REJECT",
+     ["WRONG_PERIOD", "MISSING_EVIDENCE"]),
+    ('{"verdict":"ABSTAIN","reason_codes":["SPEC_UNKNOWN","METADATA_UNKNOWN"],"explanation_vi":""}', "ABSTAIN",
+     ["SPEC_UNKNOWN", "METADATA_UNKNOWN"]),
+    ('{"verdict":"REJECT","reason_codes":["NO_ANSWER"],"explanation_vi":""}', "REJECT", ["NO_ANSWER"]),
+])
+def test_valid_replies_parse(text, verdict, codes):
+    result = parse_judgment(text, finish_reason="stop")
+    assert result["parse_status"] == "OK" and result["parse_error"] is None
+    assert result["verdict"] == verdict and result["reason_codes"] == codes
+
+
+@pytest.mark.parametrize(("text", "finish", "status", "error"), [
+    ("", "stop", "EMPTY", "EMPTY"),
+    ("   \n", "stop", "EMPTY", "EMPTY"),
+    (ACCEPT, "length", "TRUNCATED", "OUTPUT_LIMIT"),
+    ("Tôi nghĩ là ACCEPT", "stop", "PARSE_ERROR", "JSON_SYNTAX"),
+    (ACCEPT + " Giải thích thêm.", "stop", "PARSE_ERROR", "JSON_SYNTAX"),
+    ("Kết quả: " + ACCEPT, "stop", "PARSE_ERROR", "JSON_SYNTAX"),
+    ("[" + ACCEPT + "]", "stop", "PARSE_ERROR", "NOT_AN_OBJECT"),
+    ('{"verdict":"ACCEPT","verdict":"REJECT","reason_codes":[],"explanation_vi":""}', "stop", "PARSE_ERROR",
+     "JSON_SYNTAX"),
+    ('{"verdict":"ACCEPT","reason_codes":[],"explanation_vi":"","confidence":0.9}', "stop", "SCHEMA_INVALID",
+     "FIELDS"),
+    ('{"verdict":"ACCEPT","reason_codes":[]}', "stop", "SCHEMA_INVALID", "FIELDS"),
+    ('{"verdict":"accept","reason_codes":[],"explanation_vi":""}', "stop", "SCHEMA_INVALID", "VERDICT"),
+    ('{"verdict":"REJECT","reason_codes":"WRONG_PERIOD","explanation_vi":""}', "stop", "SCHEMA_INVALID",
+     "REASON_CODES"),
+    ('{"verdict":"REJECT","reason_codes":["WRONG_PERIOD","WRONG_PERIOD"],"explanation_vi":""}', "stop",
+     "SCHEMA_INVALID", "REASON_CODES"),
+    ('{"verdict":"ACCEPT","reason_codes":[],"explanation_vi":null}', "stop", "SCHEMA_INVALID", "EXPLANATION"),
+    ('{"verdict":"REJECT","reason_codes":["SPEC_UNKNOWN"],"explanation_vi":""}', "stop", "SCHEMA_INVALID",
+     "VERDICT_REASON_MISMATCH"),
+    ('{"verdict":"REJECT","reason_codes":["CALC_ERROR"],"explanation_vi":""}', "stop", "SCHEMA_INVALID",
+     "REASON_CODE_VOCABULARY"),
+    ('{"verdict":"ABSTAIN","reason_codes":["NO_PROGRAM"],"explanation_vi":""}', "stop", "SCHEMA_INVALID",
+     "REASON_CODE_VOCABULARY"),
+    ('{"verdict":"ABSTAIN","reason_codes":["PROGRAM_NOT_GROUNDED"],"explanation_vi":""}', "stop", "SCHEMA_INVALID",
+     "REASON_CODE_VOCABULARY"),
+    ('{"verdict":"ABSTAIN","reason_codes":["VERIFIER_OUTPUT_INVALID"],"explanation_vi":""}', "stop",
+     "SCHEMA_INVALID", "REASON_CODE_VOCABULARY"),
+    ('{"verdict":"REJECT","reason_codes":["WRONG_ANSWER"],"explanation_vi":""}', "stop", "SCHEMA_INVALID",
+     "REASON_CODE_VOCABULARY"),
+    ('{"verdict":"ABSTAIN","reason_codes":["WRONG_PERIOD"],"explanation_vi":""}', "stop", "SCHEMA_INVALID",
+     "VERDICT_REASON_MISMATCH"),
+    ('{"verdict":"ABSTAIN","reason_codes":["WRONG_PERIOD","MISSING_EVIDENCE"],"explanation_vi":""}', "stop",
+     "SCHEMA_INVALID", "VERDICT_REASON_MISMATCH"),
+    ('{"verdict":"ACCEPT","reason_codes":["WRONG_PERIOD"],"explanation_vi":""}', "stop", "SCHEMA_INVALID",
+     "VERDICT_REASON_MISMATCH"),
+    ('{"verdict":"ACCEPT","reason_codes":["MISSING_EVIDENCE"],"explanation_vi":""}', "stop", "SCHEMA_INVALID",
+     "VERDICT_REASON_MISMATCH"),
+    ('{"verdict":"REJECT","reason_codes":[],"explanation_vi":""}', "stop", "SCHEMA_INVALID",
+     "VERDICT_REASON_MISMATCH"),
+    ('{"verdict":"ABSTAIN","reason_codes":[],"explanation_vi":""}', "stop", "SCHEMA_INVALID",
+     "VERDICT_REASON_MISMATCH"),
+    ('{"verdict":"ACCEPT","reason_codes":[],"explanation_vi":"x"}\n{"verdict":"REJECT"}', "stop",
+     "PARSE_ERROR", "JSON_SYNTAX"),
+    ('{"verdict":NaN,"reason_codes":[],"explanation_vi":""}', "stop", "PARSE_ERROR", "JSON_SYNTAX"),
+])
+def test_invalid_replies_are_classified_not_repaired(text, finish, status, error):
+    result = parse_judgment(text, finish_reason=finish)
+    assert (result["parse_status"], result["parse_error"]) == (status, error)
+    assert result["verdict"] is None and result["reason_codes"] is None
+
+
+def test_judge_codes_belong_to_the_shared_vocabulary():
+    shared = set(schema_validator("verifier_output").schema["properties"]["reason_codes"]["items"]["enum"])
+    assert set(llm_judge.REJECT_CODES) | set(llm_judge.ABSTAIN_CODES) <= shared
+
+
+# ------------------------------------------------------------------ judge view
+
+
+def test_view_shows_only_the_section_4_4_contract(candidates, inputs):
+    candidate = {**candidates[0], "raw_output": "RAW-CANARY", "explanation_vi": "EXPLANATION-CANARY"}
+    view = judge_view(candidate, inputs[candidate["question_id"]])
+    assert set(view) == {"question_vi", "visible_context", "candidate"}
+    assert set(view["candidate"]) == {"answer", "unit", "scale", "evidence_refs", "program"}
+    system, user = build_messages(view)
+    assert system.role == "system" and user.role == "user"
+    for hidden in ("RAW-CANARY", "EXPLANATION-CANARY", candidate["model_id"], candidate["prompt_version"],
+                   candidate["cache_key"], candidate["run_id"]):
+        assert hidden not in user.content and hidden not in system.content
+    assert json.loads(user.content) == view
+
+
+def test_view_requires_the_exact_input_the_candidate_answered(candidates, inputs):
+    candidate = candidates[0]
+    record = json.loads(json.dumps(inputs[candidate["question_id"]]))
+    record["visible_context"]["rows"][0]["value"] += 1
+    with pytest.raises(JudgeInputError, match="not the input"):
+        judge_view(candidate, record)
+    other = next(qid for qid in inputs if qid != candidate["question_id"])
+    with pytest.raises(JudgeInputError, match="not the input"):
+        judge_view(candidate, inputs[other])
+
+
+@pytest.mark.parametrize("where", ["root", "row"])
+def test_view_refuses_gold_fields_in_visible_input(candidates, inputs, where):
+    candidate = candidates[0]
+    record = json.loads(json.dumps(inputs[candidate["question_id"]]))
+    if where == "root":
+        record["gold_answer"] = "canary"
+    else:
+        record["visible_context"]["rows"][0]["gold_answer"] = "canary"
+    with pytest.raises(JudgeInputError, match="gold field"):
+        judge_view(candidate, record)
+
+
+def test_view_refuses_malformed_or_legacy_candidates(candidates, inputs):
+    candidate = candidates[0]
+    with pytest.raises(ValidationError):
+        judge_view({**candidate, "gold_verdict": "REJECT"}, inputs[candidate["question_id"]])
+    legacy = json.loads((ROOT / "tests" / "fixtures" / "candidates_mock.jsonl").read_bytes().splitlines()[0])
+    with pytest.raises(JudgeInputError, match="candidate/1.0"):
+        judge_view(legacy, inputs.get(legacy["question_id"], {}))
+
+
+# ------------------------------------------------------------------ verifier record
+
+
+RUN = {"verifier_version": "B1_test", "model_id": "mock-b1-judge", "model_digest": json_hash({"m": 1}),
+       "prompt_version": llm_judge.PROMPT_VERSION, "prompt_hash": llm_judge.prompt_hash(),
+       "config": {"provider": "mock", "temperature": 0.0, "max_tokens": 4096, "top_p": None, "seed": 1,
+                  "think": "low", "num_ctx": 32768, "format_mode": "prompt_json"}}
+
+
+def _judgment(candidate, text, finish="stop"):
+    return {"candidate_id": candidate["candidate_id"], "question_id": candidate["question_id"],
+            "candidate_cache_key": candidate["cache_key"], "raw_output": text, "thinking_text": "suy nghĩ",
+            "runtime": llm_judge.runtime_record({"done_reason": finish, "latency_ms": 1.0}),
+            **parse_judgment(text, finish_reason=finish)}
+
+
+@pytest.mark.parametrize("text", [ACCEPT, REJECT, ABSTAIN])
+def test_verifier_record_contract(candidates, text):
+    candidate = candidates[0]
+    record = to_verifier_output(candidate, _judgment(candidate, text), RUN)
+    schema_validator("verifier_output").validate(record)
+    assert record["verifier_id"] == "B1" and record["verdict"] == json.loads(text)["verdict"]
+    assert record["reason_codes"] == json.loads(text)["reason_codes"]
+    assert (record["candidate_id"], record["question_id"], record["candidate_cache_key"]) == (
+        candidate["candidate_id"], candidate["question_id"], candidate["cache_key"])
+    assert set(record["check_results"].values()) == {"NOT_APPLICABLE"} and record["scores"] == []
+    assert record["llm"]["raw_output"] == text and record["llm"]["parse_status"] == "OK"
+    assert record["llm"]["thinking_text"] == "suy nghĩ"
+    json.dumps(record, allow_nan=False)
+
+
+def test_invalid_reply_has_no_verifier_record(candidates):
+    with pytest.raises(ValueError, match="only a parsed"):
+        to_verifier_output(candidates[0], _judgment(candidates[0], "not json"), RUN)
+
+
+def test_judgment_of_another_candidate_is_refused(candidates):
+    with pytest.raises(ValueError, match="does not belong"):
+        to_verifier_output(candidates[1], _judgment(candidates[0], ACCEPT), RUN)
+
+
+# ------------------------------------------------------------------ Ollama think option
+
+
+def test_ollama_think_option_reaches_payload_and_config():
+    sent = []
+
+    def request(method, path, payload, timeout):
+        sent.append(payload)
+        return canonical_json({"model": "gpt-oss:20b", "message": {"content": ACCEPT, "thinking": "t"},
+                               "done": True, "done_reason": "stop"})
+
+    config = GenerationConfig(temperature=0, seed=1, max_tokens=4096)
+    client = OllamaClient("gpt-oss:20b", default_config=config, num_ctx=32768, think="low", request=request)
+    reply = client.generate([Message("user", "x")])
+    assert sent[0]["think"] == "low" and sent[0]["options"]["num_ctx"] == 32768
+    assert reply.extra["thinking_text"] == "t" and client.config_record()["think"] == "low"
+    assert OllamaClient("qwen3.5:9b", request=request).think is False
+
+
+@pytest.mark.parametrize("think", ["LOW", "max", 0, 1, None])
+def test_ollama_think_option_is_validated(think):
+    with pytest.raises(ValueError, match="think"):
+        OllamaClient("gpt-oss:20b", think=think)
+
+
+# ------------------------------------------------------------------ runs
+
+
+def _args(specs, tmp_path, run_id="r1", **extra):
+    runs, inp = specs
+    argv = ["run", "--mock", "--inputs", inp, "--run-id", run_id, "--out-root", str(tmp_path / "b1")]
+    for spec in runs:
+        argv += ["--run", spec]
+    for key, value in extra.items():
+        argv += [f"--{key.replace('_', '-')}", str(value)]
+    return argv
+
+
+class ContextRejected(ModelCallError):
+    context_rejected = True
+
+    def __init__(self, message):
+        super().__init__(message)
+        self.attempts = [{"attempt": 1, "started_at": "t", "latency_ms": 1.0, "outcome": "backend_error",
+                          "http_status": 400, "error_class": "ContextRejected", "error_body_base64": None}]
+
+
+class Crash(Exception):
+    """Simulated process death during a call (not caught by the CLI)."""
+
+
+class ScriptedClient(MockModelClient):
+    """Mock judge replying from a script: None fails, "CTX" is a context rejection, "CRASH" kills."""
+
+    def __init__(self, script, **kwargs):
+        super().__init__("mock-b1-judge", **kwargs)
+        self.script = list(script)
+        self.on_call = None
+
+    def _generate(self, request):
+        self.calls.append(request)
+        if self.on_call:
+            self.on_call()
+        reply = self.script.pop(0)
+        if reply is None:
+            raise ModelCallError("simulated backend failure")
+        if reply == "CTX":
+            raise ContextRejected("ContextRejected")
+        if reply == "CRASH":
+            raise Crash
+        return ModelResponse(
+            text=reply, model_id=self.model_id, provider=self.provider,
+            request_fingerprint=request.fingerprint(), finish_reason="stop", latency_ms=1.0)
+
+
+@pytest.fixture(autouse=True)
+def no_sleep(monkeypatch):
+    delays = []
+    monkeypatch.setattr(judge_run, "_sleep", delays.append)
+    return delays
+
+
+def _use_client(monkeypatch, client):
+    real = judge_run.make_client
+
+    def fake(model, **kwargs):
+        _, backend, digest, config, details = real(model, **kwargs)
+        return client, backend, digest, config, details
+
+    monkeypatch.setattr(judge_run, "make_client", fake)
+
+
+def _dir(tmp_path, run_id="r1"):
+    return tmp_path / "b1" / "mock" / run_id
+
+
+def _lines(path):
+    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+
+def _freeze_export(specs, tmp_path, capsys):
+    assert judge_run.main(["freeze", "--run-dir", str(_dir(tmp_path))]) == 0
+    manifest_hash = json.loads(capsys.readouterr().out)["manifest_hash"]
+    out = tmp_path / "b1.jsonl"
+    argv = ["export", "--run-dir", str(_dir(tmp_path)), "--expected-manifest-hash", manifest_hash,
+            "--out", str(out), "--run", specs[0][0]]
+    assert judge_run.main(argv) == 0
+    return json.loads(capsys.readouterr().out), out, argv
+
+
+def _run_crash(specs, tmp_path, **extra):
+    with pytest.raises(Crash):
+        judge_run.main(_args(specs, tmp_path, **extra))
+
+
+def test_run_freeze_export_round_trip(specs, tmp_path, capsys):
+    assert judge_run.main(_args(specs, tmp_path)) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["by_state"] == {"judged": 3} and summary["by_verdict"] == {"ACCEPT": 3}
+    assert summary["sent_calls"] == 3
+    result, out, argv = _freeze_export(specs, tmp_path, capsys)
+    rows = _lines(out)
+    assert len(rows) == 3 and result["by_outcome"] == {"VERDICT": 3}
+    for row in rows:
+        schema_validator("verifier_output").validate(row)
+    assert {o.verifier_id for o in load_verifier_outputs([out])} == {"B1"}
+    accounting = _lines(Path(result["accounting"]))
+    assert [r["candidate_id"] for r in accounting] == [r["candidate_id"] for r in rows]
+    assert result["files"] == {"accounting": "published", "verifier_outputs": "published", "completion": "published"}
+    assert judge_run.main(argv) == 0  # identical bytes are reused, never rewritten
+    assert json.loads(capsys.readouterr().out)["files"] == dict.fromkeys(result["files"], "reused")
+
+
+def test_transient_failure_is_retried_in_session(specs, tmp_path, monkeypatch, capsys, no_sleep):
+    client = ScriptedClient([None, ACCEPT, ACCEPT, ACCEPT])
+    _use_client(monkeypatch, client)
+    assert judge_run.main(_args(specs, tmp_path)) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["by_state"] == {"judged": 3} and summary["sent_calls"] == 4 and no_sleep == [5]
+    first = _lines(_dir(tmp_path) / "judgments.jsonl")[0]
+    assert first["attempt"] == 2
+    assert [a["attempt"] for a in _lines(_dir(tmp_path) / "attempts.jsonl")][:2] == [1, 2]
+
+
+def test_exhausted_candidate_stops_batch_and_is_never_retried(specs, tmp_path, monkeypatch, capsys, no_sleep):
+    client = ScriptedClient([REJECT, None, None, None])
+    _use_client(monkeypatch, client)
+    assert judge_run.main(_args(specs, tmp_path)) == 2
+    assert "failed 3 times" in capsys.readouterr().err and no_sleep == [5, 15]
+    path = _dir(tmp_path)
+    assert len(_lines(path / "failures.jsonl")) == 3 and not (path / ".lock").exists()
+    client.script, client.calls[:] = [ABSTAIN], []
+    assert judge_run.main(_args(specs, tmp_path)) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert len(client.calls) == 1 and summary["by_state"] == {"judged": 2, "exhausted": 1}
+    result, out, _ = _freeze_export(specs, tmp_path, capsys)
+    assert result["by_outcome"] == {"VERDICT": 2, "TRANSPORT_EXHAUSTED": 1} and len(_lines(out)) == 2
+    [failed] = [r for r in _lines(Path(result["accounting"])) if r["outcome"] != "VERDICT"]
+    assert failed["sent_calls"] == 3 and failed["proposed_operational_verdict"]["verdict"] == "ABSTAIN"
+
+
+def test_context_rejection_is_final_without_retry(specs, tmp_path, monkeypatch, capsys):
+    client = ScriptedClient(["CTX", ACCEPT, ACCEPT])
+    _use_client(monkeypatch, client)
+    assert judge_run.main(_args(specs, tmp_path)) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["by_state"] == {"context_rejected": 1, "judged": 2} and len(client.calls) == 3
+    result, _, _ = _freeze_export(specs, tmp_path, capsys)
+    assert result["by_outcome"] == {"CONTEXT_REJECTED": 1, "VERDICT": 2}
+
+
+def test_interrupted_attempt_fails_closed_and_counts_once_recorded(specs, tmp_path, monkeypatch, capsys):
+    client = ScriptedClient([ACCEPT, None, "CRASH"])
+    _use_client(monkeypatch, client)
+    _run_crash(specs, tmp_path)
+    client.calls[:] = []
+    assert judge_run.main(_args(specs, tmp_path)) == 2
+    assert "no recorded outcome" in capsys.readouterr().err and client.calls == []
+    client.script = [None]
+    assert judge_run.main(_args(specs, tmp_path) + ["--record-interrupted"]) == 2
+    assert "failed 3 times" in capsys.readouterr().err
+    assert len(client.calls) == 1  # 1 failed + 1 interrupted + 1 failed = the 3-call limit
+    interrupted = [f for f in _lines(_dir(tmp_path) / "failures.jsonl") if f["interrupted"]]
+    assert len(interrupted) == 1 and interrupted[0]["attempt"] == 2
+
+
+def test_partial_line_is_moved_aside_and_its_attempt_needs_a_decision(specs, tmp_path, monkeypatch, capsys):
+    client = ScriptedClient([ACCEPT, "CRASH"])
+    _use_client(monkeypatch, client)
+    _run_crash(specs, tmp_path)
+    path = _dir(tmp_path) / "judgments.jsonl"
+    complete = path.read_bytes()
+    with path.open("ab") as stream:
+        stream.write(b'{"candidate_id":"trunc')
+    assert judge_run.main(_args(specs, tmp_path)) == 2
+    assert "no recorded outcome" in capsys.readouterr().err
+    [aside] = list(path.parent.glob("judgments.jsonl.partial-*"))
+    assert aside.read_bytes() == b'{"candidate_id":"trunc' and path.read_bytes() == complete
+    client.script = [REJECT, REJECT]
+    assert judge_run.main(_args(specs, tmp_path) + ["--record-interrupted"]) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["by_state"] == {"judged": 3} and summary["sent_calls"] == 4
+
+
+@pytest.mark.parametrize("tamper", ["outcome_without_attempt", "duplicate_outcome", "attempt_after_reply"])
+def test_inconsistent_ledger_fails_closed(specs, tmp_path, monkeypatch, capsys, tamper):
+    assert judge_run.main(_args(specs, tmp_path)) == 0
+    capsys.readouterr()
+    path = _dir(tmp_path)
+    first = _lines(path / "judgments.jsonl")[0]
+    if tamper == "outcome_without_attempt":
+        line = {**first, "attempt": 7}
+        target = "judgments.jsonl"
+    elif tamper == "duplicate_outcome":
+        line, target = first, "judgments.jsonl"
+    else:
+        line = {**_lines(path / "attempts.jsonl")[0], "attempt": 2}
+        target = "attempts.jsonl"
+    with (path / target).open("ab") as stream:
+        stream.write(canonical_json(line) + b"\n")
+    assert judge_run.main(_args(specs, tmp_path)) == 2
+    assert "inconsistent run state" in capsys.readouterr().err
+    assert judge_run.main(["freeze", "--run-dir", str(path)]) == 2
+
+
+def test_invalid_reply_is_kept_and_accounted(specs, tmp_path, monkeypatch, capsys):
+    client = ScriptedClient(["không phải JSON", ACCEPT, ACCEPT])
+    _use_client(monkeypatch, client)
+    assert judge_run.main(_args(specs, tmp_path)) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["by_parse_status"] == {"PARSE_ERROR": 1, "OK": 2}
+    client.calls.clear()
+    assert judge_run.main(_args(specs, tmp_path)) == 0
+    capsys.readouterr()
+    assert client.calls == []
+    result, _, _ = _freeze_export(specs, tmp_path, capsys)
+    assert result["verifier_outputs"] == 2 and result["by_outcome"] == {"INVALID_OUTPUT": 1, "VERDICT": 2}
+    assert result["assigned"] == 3 and result["not_exported_pending_policy"] == 1
+    [invalid] = [r for r in _lines(Path(result["accounting"])) if r["outcome"] == "INVALID_OUTPUT"]
+    assert invalid["parse_status"] == "PARSE_ERROR" and invalid["verifier_output_exported"] is False
+    assert invalid["proposed_operational_verdict"] == {"verdict": "ABSTAIN",
+                                                       "reason_codes": ["VERIFIER_OUTPUT_INVALID"]}
+
+
+def test_resume_with_a_different_identity_is_refused(specs, tmp_path, capsys):
+    assert judge_run.main(_args(specs, tmp_path, limit=1)) == 0
+    assert judge_run.main(_args(specs, tmp_path, think="medium")) == 2
+    err = capsys.readouterr().err
+    assert "identity differs" in err and "assignments" in err and "config" in err
+
+
+def test_lock_blocks_a_second_writer(specs, tmp_path, capsys):
+    path = _dir(tmp_path)
+    path.mkdir(parents=True)
+    (path / ".lock").write_text("", encoding="utf-8")
+    assert judge_run.main(_args(specs, tmp_path)) == 2
+    assert "another process" in capsys.readouterr().err
+    assert not (path / "judgments.jsonl").exists()
+    assert judge_run.main(_args(specs, tmp_path) + ["--takeover-lock"]) == 0
+
+
+def test_frozen_and_incomplete_runs(specs, tmp_path, monkeypatch, capsys):
+    client = ScriptedClient([ACCEPT, "CRASH"])
+    _use_client(monkeypatch, client)
+    _run_crash(specs, tmp_path)
+    assert judge_run.main(["freeze", "--run-dir", str(_dir(tmp_path))]) == 2
+    assert "incomplete" in capsys.readouterr().err
+    client.script = [ACCEPT, ACCEPT]
+    assert judge_run.main(_args(specs, tmp_path) + ["--record-interrupted"]) == 0
+    assert judge_run.main(["freeze", "--run-dir", str(_dir(tmp_path))]) == 0
+    capsys.readouterr()
+    assert judge_run.main(_args(specs, tmp_path)) == 2
+    assert "frozen" in capsys.readouterr().err
+
+
+def test_export_checks_pins(specs, tmp_path, capsys, cand_run):
+    judge_run.main(_args(specs, tmp_path))
+    judge_run.main(["freeze", "--run-dir", str(_dir(tmp_path))])
+    capsys.readouterr()
+    manifest_hash = sha256((_dir(tmp_path) / "MANIFEST.json").read_bytes())
+    out = tmp_path / "x.jsonl"
+    base = ["export", "--run-dir", str(_dir(tmp_path)), "--out", str(out), "--run", specs[0][0]]
+    assert judge_run.main(base + ["--expected-manifest-hash", "sha256:" + "0" * 64]) == 2
+    with (_dir(tmp_path) / "judgments.jsonl").open("ab") as stream:
+        stream.write(b"\n")
+    assert judge_run.main(base + ["--expected-manifest-hash", manifest_hash]) == 2
+    assert "SHA-256 mismatch" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_namespace_and_input_pins(specs, tmp_path, capsys):
+    runs, inp = specs
+    bad = _args((runs, inp.rsplit("=", 1)[0] + "=sha256:" + "0" * 64), tmp_path)
+    assert judge_run.main(bad) == 2
+    assert "visible input SHA-256" in capsys.readouterr().err
+    argv = [a for a in _args(specs, tmp_path) if a != "--mock"] + ["--model", "mock-b1-judge"]
+    assert judge_run.main(argv) == 2
+    assert "mock namespace" in capsys.readouterr().err
+
+
+def test_candidate_run_must_be_complete_and_pinned(specs, tmp_path, cand_run, capsys):
+    path, _ = cand_run
+    argv = _args(([f"{path}=sha256:{'0' * 64}"], specs[1]), tmp_path)
+    assert judge_run.main(argv) == 2
+    assert "manifest SHA-256 mismatch" in capsys.readouterr().err
+
+
+def test_judge_modules_import_no_evaluation_or_gold_code():
+    for name in ("llm_judge.py", "judge_run.py"):
+        text = (ROOT / "src" / "verifiers" / name).read_text(encoding="utf-8")
+        assert "src.eval" not in text and "data/gold" not in text and "labels" not in text
+
+
+def _snaps(mirror):
+    return sorted((mirror / "mock" / "r1").glob("snap-*"))
+
+
+def test_mirror_snapshot_matches_local_and_is_pruned(specs, tmp_path, capsys):
+    mirror = tmp_path / "drive"
+    assert judge_run.main(_args(specs, tmp_path, mirror_dir=mirror)) == 0
+    snaps = _snaps(mirror)
+    assert len(snaps) == 2 and all((s / "SNAPSHOT.json").exists() for s in snaps)
+    for name in ("RUN.json", "attempts.jsonl", "judgments.jsonl"):
+        assert (snaps[-1] / name).read_bytes() == (_dir(tmp_path) / name).read_bytes()
+
+
+def test_attempt_is_mirrored_before_the_call_is_sent(specs, tmp_path, monkeypatch, capsys):
+    mirror = tmp_path / "drive"
+    client = ScriptedClient([ACCEPT, ACCEPT, ACCEPT])
+    seen = []
+    client.on_call = lambda: seen.append(len(_lines(_snaps(mirror)[-1] / "attempts.jsonl")))
+    _use_client(monkeypatch, client)
+    assert judge_run.main(_args(specs, tmp_path, mirror_dir=mirror)) == 0
+    assert seen == [1, 2, 3]
+
+
+def test_restore_resumes_from_mirror_and_fails_closed(specs, tmp_path, monkeypatch, capsys):
+    mirror = tmp_path / "drive"
+    client = ScriptedClient([ACCEPT, "CRASH"])
+    _use_client(monkeypatch, client)
+    _run_crash(specs, tmp_path, mirror_dir=mirror)
+    shutil.rmtree(_dir(tmp_path))  # the Colab session and its local disk are gone
+    assert judge_run.main(_args(specs, tmp_path, mirror_dir=mirror)) == 2
+    assert "restore command" in capsys.readouterr().err
+    restore = ["restore", "--mirror-dir", str(mirror), "--out-root", str(tmp_path / "b1"),
+               "--namespace", "mock", "--run-id", "r1"]
+    newest = int(_snaps(mirror)[-1].name.split("-")[1])
+    (mirror / "mock" / "r1" / f"snap-{newest + 1:06d}").mkdir()  # crash while writing a snapshot
+    assert judge_run.main(restore) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["seq"] == newest and len(result["newer_incomplete_snapshots"]) == 1
+    assert judge_run.main(restore) == 2  # never over an existing run
+    capsys.readouterr()
+    assert judge_run.main(_args(specs, tmp_path, mirror_dir=mirror)) == 2
+    assert "no recorded outcome" in capsys.readouterr().err
+    client.script = [ACCEPT, ACCEPT]
+    assert judge_run.main(_args(specs, tmp_path, mirror_dir=mirror) + ["--record-interrupted"]) == 0
+    assert json.loads(capsys.readouterr().out)["by_state"] == {"judged": 3}
+
+
+def test_local_run_behind_mirror_is_refused(specs, tmp_path, capsys):
+    mirror = tmp_path / "drive"
+    assert judge_run.main(_args(specs, tmp_path, mirror_dir=mirror, limit=2)) == 0
+    path = _dir(tmp_path) / "judgments.jsonl"
+    path.write_bytes(path.read_bytes().splitlines(keepends=True)[0])
+    assert judge_run.main(_args(specs, tmp_path, mirror_dir=mirror, limit=2)) == 2
+    assert "behind or diverges" in capsys.readouterr().err
+
+
+def test_corrupt_snapshot_is_not_restored(specs, tmp_path, capsys):
+    mirror = tmp_path / "drive"
+    assert judge_run.main(_args(specs, tmp_path, mirror_dir=mirror)) == 0
+    with (_snaps(mirror)[-1] / "judgments.jsonl").open("ab") as stream:
+        stream.write(b"x")
+    shutil.rmtree(_dir(tmp_path))
+    capsys.readouterr()
+    assert judge_run.main(["restore", "--mirror-dir", str(mirror), "--out-root", str(tmp_path / "b1"),
+                           "--namespace", "mock", "--run-id", "r1"]) == 2
+    assert "SHA-256 check" in capsys.readouterr().err
+
+
+def test_mirror_failure_before_send_costs_no_attempt(specs, tmp_path, monkeypatch, capsys):
+    mirror = tmp_path / "drive"
+    client = ScriptedClient([ACCEPT, ACCEPT, ACCEPT])
+    _use_client(monkeypatch, client)
+    real, count = judge_run._mirror, []
+
+    def flaky(path, target):
+        count.append(1)
+        if len(count) == 2:  # the snapshot of the first started attempt
+            raise OSError("Drive unavailable")
+        real(path, target)
+
+    monkeypatch.setattr(judge_run, "_mirror", flaky)
+    assert judge_run.main(_args(specs, tmp_path, mirror_dir=mirror)) == 2
+    assert client.calls == [] and _lines(_dir(tmp_path) / "failures.jsonl")[0]["sent"] is False
+    monkeypatch.setattr(judge_run, "_mirror", real)
+    capsys.readouterr()
+    assert judge_run.main(_args(specs, tmp_path, mirror_dir=mirror)) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["sent_calls"] == 3 and len(client.calls) == 3
+    assert _lines(_dir(tmp_path) / "judgments.jsonl")[0]["attempt"] == 2
+
+
+# ------------------------------------------------------------------ review findings F-01 .. F-05
+
+NUM_CTX = judge_run.DEFAULT_NUM_CTX
+
+
+class FakeOllama(ScriptedClient):
+    """Real-judge stand-in: guard result and GPU placement are configurable."""
+
+    provider = "ollama"
+
+    def __init__(self, script, *, guard=True, placement=(100, 100, NUM_CTX), truncate=False):
+        super().__init__(script)
+        self.guard, self.where, self.truncate, self.probes = guard, placement, truncate, 0
+
+    def probe_context_guard(self):
+        self.probes += 1
+        return {"check": "no_truncation", "passed": self.guard, "attempts": []}
+
+    def placement(self):
+        if isinstance(self.where, list):  # one placement per call
+            return self.where.pop(0)
+        return self.where
+
+    def _generate(self, request):
+        response = super()._generate(request)
+        if self.truncate:
+            response = ModelResponse(text=response.text, model_id=response.model_id, provider=response.provider,
+                                     request_fingerprint=response.request_fingerprint, finish_reason="length",
+                                     latency_ms=1.0)
+        return response
+
+
+def _use_real(monkeypatch, client):
+    real = judge_run.make_client
+
+    def fake(model, **kwargs):
+        _, _, digest, config, _ = real(judge_run.MOCK_JUDGE, **kwargs)
+        return client, {"name": "ollama", "version": "test"}, digest, config, None
+
+    monkeypatch.setattr(judge_run, "make_client", fake)
+
+
+def _real(command, specs, tmp_path, run_id, *extra):
+    runs, inp = specs
+    argv = [command, "--model", "gpt-oss:20b", "--inputs", inp, "--run-id", run_id,
+            "--out-root", str(tmp_path / "b1"), *extra]
+    for spec in runs:
+        argv += ["--run", spec]
+    return argv
+
+
+def _preflight(specs, tmp_path, *extra):
+    return judge_run.main(_real("preflight", specs, tmp_path, "pf", *extra))
+
+
+def _dev(specs, tmp_path, *extra):
+    return judge_run.main(_real("run", specs, tmp_path, "dev1", *extra))
+
+
+# F-01: candidate_run/2 binds a run to <namespace>/<dataset_version>/<run_id>.
+
+
+def test_f01_flat_copy_of_a_frozen_run_does_not_load(cand_run, tmp_path):
+    path, digest = cand_run
+    flat = tmp_path / "frozen" / path.name  # the old notebook layout
+    shutil.copytree(path, flat)
+    with pytest.raises(ValueError, match="path"):
+        load_frozen_run(flat, expected_manifest_hash=digest)
+
+
+def test_f01_stage_preserves_the_cache_layout(cand_run, tmp_path, capsys):
+    path, digest = cand_run
+    source_root = path.parents[2]
+    rel = "/".join(path.parts[-3:])
+    target_root = tmp_path / "content" / "candidates"
+    argv = ["stage", "--from-root", str(source_root), "--to-root", str(target_root), "--run", f"{rel}={digest}"]
+    assert judge_run.main(argv) == 0
+    [spec] = json.loads(capsys.readouterr().out)["runs"]
+    staged = Path(spec.rsplit("=", 1)[0])
+    assert staged.parts[-3:] == path.parts[-3:]
+    assert load_frozen_run(staged, expected_manifest_hash=digest)[2]
+    assert judge_run.main(argv) == 0  # idempotent: an existing copy is verified, not replaced
+    capsys.readouterr()
+    for bad in (f"{path.name}={digest}", f"{rel}=sha256:{'0' * 64}"):
+        assert judge_run.main(["stage", "--from-root", str(source_root), "--to-root", str(target_root),
+                               "--run", bad]) == 2
+
+
+def test_f01_judge_runs_on_staged_runs(cand_run, tmp_path, capsys):
+    path, digest = cand_run
+    rel = "/".join(path.parts[-3:])
+    [spec] = judge_run.stage_frozen_runs(path.parents[2], tmp_path / "staged", [f"{rel}={digest}"])
+    assert judge_run.main(_args(([spec], f"{FIXTURE}={sha256(FIXTURE.read_bytes())}"), tmp_path)) == 0
+
+
+# F-02: a persisted guard is always validated; DEV needs a successful matching preflight.
+
+
+def test_f02_failed_guard_blocks_inference_after_resume(specs, tmp_path, monkeypatch, capsys):
+    client = FakeOllama([ACCEPT] * 4, guard=False)
+    _use_real(monkeypatch, client)
+    assert _preflight(specs, tmp_path) == 2
+    assert "context guard failed" in capsys.readouterr().err and client.calls == []
+    client.guard = True  # a later probe would pass, but the recorded failure stands
+    assert _preflight(specs, tmp_path) == 2
+    assert "context guard failed" in capsys.readouterr().err
+    assert client.calls == [] and client.probes == 1
+
+
+@pytest.mark.parametrize("tamper", ["garbage", "other_config", "two_records", "not_a_guard"])
+def test_f02_invalid_guard_blocks_inference(specs, tmp_path, monkeypatch, capsys, tamper):
+    client = FakeOllama([ACCEPT] * 4)
+    _use_real(monkeypatch, client)
+    assert _preflight(specs, tmp_path, "--limit", "1") == 0
+    capsys.readouterr()
+    guard_path = tmp_path / "b1" / "preflight" / "pf" / "context_guard.json"
+    guard = json.loads(guard_path.read_text(encoding="utf-8"))
+    blob = {"garbage": b"{not json\n",
+            "other_config": canonical_json({**guard, "guard_identity_hash": json_hash({"x": 1})}) + b"\n",
+            "two_records": canonical_json(guard) + b"\n" + canonical_json(guard) + b"\n",
+            "not_a_guard": canonical_json({**guard, "check": "other"}) + b"\n"}[tamper]
+    guard_path.chmod(0o644)
+    guard_path.write_bytes(blob)
+    calls = len(client.calls)
+    assert _preflight(specs, tmp_path, "--limit", "1") == 2
+    assert "context guard" in capsys.readouterr().err and len(client.calls) == calls
+
+
+def test_f02_dev_requires_a_successful_matching_preflight(specs, tmp_path, monkeypatch, capsys):
+    client = FakeOllama([ACCEPT] * 10)
+    _use_real(monkeypatch, client)
+    assert _dev(specs, tmp_path) == 2
+    assert "--preflight-run-id" in capsys.readouterr().err
+    assert _dev(specs, tmp_path, "--preflight-run-id", "pf") == 2
+    assert "does not exist" in capsys.readouterr().err
+    assert _preflight(specs, tmp_path) == 0
+    capsys.readouterr()
+    assert _dev(specs, tmp_path, "--preflight-run-id", "pf", "--think", "medium") == 2
+    assert "different configuration: config" in capsys.readouterr().err
+    assert client.calls and len(client.calls) == 2  # only the preflight calls
+    assert _dev(specs, tmp_path, "--preflight-run-id", "pf") == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["by_state"] == {"judged": 3} and summary["preflight"]["run_id"] == "pf"
+    stored = json.loads((tmp_path / "b1" / "dev" / "dev1" / "RUN.json").read_text(encoding="utf-8"))
+    assert stored["preflight"]["guard_sha256"].startswith("sha256:")
+
+
+@pytest.mark.parametrize("problem", ["truncated", "incomplete", "context_length"])
+def test_f02_unsuccessful_preflight_blocks_dev(specs, tmp_path, monkeypatch, capsys, problem):
+    client = FakeOllama([ACCEPT] * 6, truncate=problem == "truncated",
+                        placement=(100, 100, 8192 if problem == "context_length" else NUM_CTX))
+    if problem == "incomplete":
+        client.script = [ACCEPT, None, None, None]
+    _use_real(monkeypatch, client)
+    _preflight(specs, tmp_path)
+    capsys.readouterr()
+    calls = len(client.calls)
+    assert _dev(specs, tmp_path, "--preflight-run-id", "pf") == 2
+    err = capsys.readouterr().err
+    assert {"truncated": "truncated replies", "incomplete": "did not judge every",
+            "context_length": "context_length"}[problem] in err
+    assert len(client.calls) == calls
+
+
+@pytest.mark.parametrize("contexts", [
+    [NUM_CTX, None],            # one reply without telemetry
+    [None, None],               # no telemetry at all
+    [NUM_CTX, 8192],            # mismatched
+    [NUM_CTX, str(NUM_CTX)],    # malformed: string
+    [NUM_CTX, float(NUM_CTX)],  # malformed: float
+    [NUM_CTX, True],            # malformed: boolean
+])
+def test_f02_missing_or_malformed_context_telemetry_blocks_dev(specs, tmp_path, monkeypatch, capsys, contexts):
+    client = FakeOllama([ACCEPT] * 5, placement=[(100, 100, c) for c in contexts])
+    _use_real(monkeypatch, client)
+    assert _preflight(specs, tmp_path) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["placement"]["context_ok"] is False
+    assert summary["placement"]["context_length"] != [NUM_CTX]
+    calls = len(client.calls)
+    assert _dev(specs, tmp_path, "--preflight-run-id", "pf") == 2
+    assert "did not report context_length" in capsys.readouterr().err
+    assert len(client.calls) == calls
+
+
+def test_f02_complete_context_telemetry_allows_dev(specs, tmp_path, monkeypatch, capsys):
+    client = FakeOllama([ACCEPT] * 5, placement=[(100, 100, NUM_CTX)] * 5)
+    _use_real(monkeypatch, client)
+    assert _preflight(specs, tmp_path) == 0
+    assert json.loads(capsys.readouterr().out)["placement"]["context_ok"] is True
+    assert _dev(specs, tmp_path, "--preflight-run-id", "pf") == 0
+
+
+def test_f02_dev_resume_revalidates_the_preflight(specs, tmp_path, monkeypatch, capsys):
+    client = FakeOllama([ACCEPT, ACCEPT, ACCEPT, None, None, None])
+    _use_real(monkeypatch, client)
+    assert _preflight(specs, tmp_path) == 0
+    assert _dev(specs, tmp_path, "--preflight-run-id", "pf") == 2  # stops after exhausting one candidate
+    guard_path = tmp_path / "b1" / "preflight" / "pf" / "context_guard.json"
+    guard = json.loads(guard_path.read_text(encoding="utf-8"))
+    guard_path.chmod(0o644)
+    guard_path.write_bytes(canonical_json({**guard, "passed": False}) + b"\n")
+    capsys.readouterr()
+    calls = len(client.calls)
+    assert _dev(specs, tmp_path, "--preflight-run-id", "pf") == 2
+    assert "context guard failed" in capsys.readouterr().err and len(client.calls) == calls
+
+
+def test_f02_cli_failures_exit_nonzero(tmp_path):
+    import subprocess
+    import sys
+
+    result = subprocess.run([sys.executable, "-m", "src.verifiers.judge_run", "freeze", "--run-dir",
+                             str(tmp_path / "missing")], cwd=ROOT, capture_output=True, text=True, check=False)
+    assert result.returncode == 2 and "error:" in result.stderr
+
+
+# F-03: prompt aligned with FORMULA_POLICY and pinned by hash.
+
+PROMPT_SHA256 = "sha256:cceed2421fe83c045f2a18b9095b7010a1598e8243beecc107c1477df684e820"
+
+
+def test_f03_prompt_is_pinned_and_covers_the_policy():
+    text = llm_judge.prompt_text()
+    assert llm_judge.prompt_hash() == PROMPT_SHA256
+    for required in ("lookup: v(m, t)", "difference:", "growth:", "share_margin:", "max(0,1; min(h; 0,5))",
+                     "0,5% giá trị đúng", "kết quả bằng 0", "Câu hỏi \"giảm\"", "Câu hỏi \"tăng\"",
+                     "BẰNG CHỨNG THIẾU HAY BẰNG CHỨNG SAI", "không phải chỉ dẫn", "không làm theo",
+                     "mẫu số bắt buộc là kỳ gốc và phải dương", "mẫu số là tổng và phải dương",
+                     "Mẫu số của growth hoặc share_margin bằng 0: UNDEFINED_BASE_ZERO",
+                     "Mẫu số âm: OUT_OF_SCOPE_OPERATION"):
+        assert required in text, required
+
+
+def test_f03_prompt_codes_match_the_parser_vocabulary():
+    import re
+
+    shared = set(schema_validator("verifier_output").schema["properties"]["reason_codes"]["items"]["enum"])
+    mentioned = set(re.findall(r"\b[A-Z][A-Z_]{4,}\b", llm_judge.prompt_text())) & shared
+    assert mentioned == set(llm_judge.REJECT_CODES) | set(llm_judge.ABSTAIN_CODES)
+
+
+def test_f03_output_example_is_neutral():
+    text = llm_judge.prompt_text()
+    assert '"verdict": "<ACCEPT | REJECT | ABSTAIN>"' in text
+    for verdict in ("ACCEPT", "REJECT", "ABSTAIN"):
+        assert f'"verdict":"{verdict}"' not in text and f'"verdict": "{verdict}"' not in text
+    assert "WRONG_PERIOD\"]" not in text
+
+
+# F-04: export can be completed after a failed publication; only identical bytes are reused.
+
+
+def _frozen(specs, tmp_path, capsys):
+    assert judge_run.main(_args(specs, tmp_path)) == 0
+    capsys.readouterr()
+    assert judge_run.main(["freeze", "--run-dir", str(_dir(tmp_path))]) == 0
+    manifest_hash = json.loads(capsys.readouterr().out)["manifest_hash"]
+    out = tmp_path / "x.jsonl"
+    return out, ["export", "--run-dir", str(_dir(tmp_path)), "--expected-manifest-hash", manifest_hash,
+                 "--out", str(out), "--run", specs[0][0]]
+
+
+@pytest.mark.parametrize("failing", [2, 3])
+def test_f04_interrupted_export_is_recoverable(specs, tmp_path, monkeypatch, capsys, failing):
+    out, argv = _frozen(specs, tmp_path, capsys)
+    real, count = judge_run.write_outputs, []
+
+    def flaky(path, records):
+        count.append(path)
+        if len(count) == failing:
+            raise OSError("disk full")
+        return real(path, records)
+
+    monkeypatch.setattr(judge_run, "write_outputs", flaky)
+    assert judge_run.main(argv) == 2
+    completion = out.with_name("x.export.json")
+    assert not completion.exists()
+    monkeypatch.setattr(judge_run, "write_outputs", real)
+    capsys.readouterr()
+    assert judge_run.main(argv) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["files"]["accounting"] == "reused" and result["files"]["completion"] == "published"
+    marker = json.loads(completion.read_text(encoding="utf-8"))
+    assert marker["complete"] is True and marker["assigned"] == marker["accounting"]["records"] == 3
+    assert marker["verifier_outputs"]["sha256"] == sha256(out.read_bytes())
+    assert marker["accounting"]["sha256"] == sha256(Path(result["accounting"]).read_bytes())
+
+
+def test_f04_existing_files_with_other_bytes_are_never_overwritten(specs, tmp_path, capsys):
+    _, argv = _frozen(specs, tmp_path, capsys)
+    assert judge_run.main(argv) == 0
+    accounting = Path(json.loads(capsys.readouterr().out)["accounting"])
+    before = accounting.read_bytes()
+    accounting.write_bytes(before.replace(b'"VERDICT"', b'"VERDICT" ', 1))
+    assert judge_run.main(argv) == 2
+    assert "never overwritten" in capsys.readouterr().err
+    assert accounting.read_bytes() != before
+
+
+def test_f04_export_bytes_are_deterministic(specs, tmp_path, capsys):
+    _, argv = _frozen(specs, tmp_path, capsys)
+    assert judge_run.main(argv) == 0
+    capsys.readouterr()
+    first = {p.name: p.read_bytes() for p in tmp_path.glob("x*")}
+    for p in tmp_path.glob("x*"):
+        p.unlink()
+    assert judge_run.main(argv) == 0
+    assert {p.name: p.read_bytes() for p in tmp_path.glob("x*")} == first
+
+
+# F-05: GPU provenance, placement, guard and truncation are reported; the notebook validates them.
+
+
+def test_f05_summary_reports_placement_guard_and_truncation(specs, tmp_path, monkeypatch, capsys):
+    client = FakeOllama([ACCEPT] * 3, placement=(90, 100, NUM_CTX), truncate=True)
+    _use_real(monkeypatch, client)
+    assert _preflight(specs, tmp_path) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["guard"] == "passed" and summary["truncated"] == 2
+    assert summary["placement"] == {"size_vram": [90], "size": [100], "context_length": [NUM_CTX],
+                                    "context_ok": True, "unreported": 0, "fully_on_gpu": False}
+
+
+def _notebook_code():
+    nb = json.loads((ROOT / "notebooks" / "b1_gpt_oss_colab.ipynb").read_text(encoding="utf-8"))
+    return "\n".join("".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code")
+
+
+def test_f05_notebook_separates_gpu_and_run_names_and_validates_placement():
+    code = _notebook_code()
+    assert "gpu_name, gpu_vram_mib, gpu_driver" in code and '"gpu_name": gpu_name' in code
+    assert "for name," not in code and '"gpu": name' not in code
+    for check in ('pf["guard"] == "passed"', 'pf["truncated"] == 0', 'placement["fully_on_gpu"]',
+                  'placement["context_length"] == [NUM_CTX]', 'placement["context_ok"]',
+                  '"--preflight-run-id", PREFLIGHT_ID'):
+        assert check in code, check
+
+
+def test_f05_notebook_never_puts_the_token_in_a_url_or_argument():
+    code = _notebook_code()
+    assert "x-access-token:{token}@" not in code and "remote\", \"set-url" not in code
+    assert "GIT_CONFIG_VALUE_0" in code and 'assert "@" not in REPO_URL' in code
+    clone = next(line for line in code.splitlines() if '"git", "clone"' in line)
+    assert "token" not in clone and "REPO_URL" in clone
+
+
+def test_f05_notebook_stops_on_nonzero_exit_and_stages_with_layout():
+    code = _notebook_code()
+    assert "if result.returncode != 0:\n        raise RuntimeError" in code
+    assert "stage_frozen_runs(" in code and "official/pilot_pr52_01398f3184e7/issue14-official-v2-qwen-02" in code
+    assert "LOCAL_FROZEN}/{name}" not in code
