@@ -4,3 +4,16 @@
 \section{Reason codes}
 \label{app:codes}
 \textit{[Full reason-code table from FORMULA\_POLICY section 6.]}
+
+% Owner: Nhân (#33). Split: data/splits/g2_ticker_split.json; hashes: data/audit/source_manifest.csv.
+\section{Data sources}
+\label{app:data}
+\paragraph{Dataset.}
+Revision v1.0.0 of \citet{thanhnp2025vnfs}; the SHA-256 hash of each source file is recorded in our repository.\footnote{\url{https://github.com/nnkhlh376/lm02-vietnamese-fin-verification}}
+\paragraph{Companies (ticker symbols).}
+DEV: ADC, CAG, FRT, HAH, HCC, NAP, PGN, PVC, SMC, TDP, THT, VRE.
+TEST: CMX, CX8, DGW, HCT, HDC, HHS, HII, HJS, KHP, KKC, LCG, NRC, PGT, SHI, TOT, TTT.
+Removed in the PDF check: CAP (DEV), BKC and VFG (TEST).
+\paragraph{Published reports.}
+The link and page of every checked cell are listed in \nolinkurl{data/gold/g2/pdf_spotcheck_done.csv} in the repository.
+Gold answers for TEST are not published there; only their SHA-256 hashes are.
