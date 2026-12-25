@@ -1,0 +1,42 @@
+{
+  "n_tables": 40,
+  "n_tables_kept": 38,
+  "n_tables_pdf_spot_checked": 18,
+  "excluded_tables": {
+    "CAP_income_statement_2023_2025": "PDF_MISMATCH:CAP_income_statement_2023_2025#1,CAP_income_statement_2023_2025#4",
+    "CAP_balance_sheet_2023_2025": "PDF_MISMATCH:CAP_balance_sheet_2023_2025#1,CAP_balance_sheet_2023_2025#2,CAP_balance_sheet_2023_2025#3,CAP_balance_sheet_2023_2025#4"
+  },
+  "n_cells_checked": 87,
+  "cell_status": {
+    "MISMATCH": 6,
+    "MATCH": 81
+  },
+  "n_corrections": 0,
+  "n_qa_kept": 114,
+  "n_qa_dropped": 6,
+  "qa_verification_levels": {
+    "PDF_VERIFIED_EVIDENCE": 54,
+    "SOURCE_A_ONLY": 60
+  },
+  "split_counts": {
+    "DEV": {
+      "total": 54,
+      "share_margin": 21,
+      "difference": 11,
+      "growth": 11,
+      "lookup": 11
+    },
+    "TEST": {
+      "total": 60,
+      "growth": 12,
+      "share_margin": 24,
+      "difference": 12,
+      "lookup": 12
+    }
+  },
+  "problems": [],
+  "split_file": {
+    "path": "data/splits/g2_ticker_split.json",
+    "sha256": "979d009392432722d67c05dec259a4ed9a69b294553dd712b5f393fc4bce4cc9"
+  }
+}

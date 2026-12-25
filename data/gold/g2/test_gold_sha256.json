@@ -1,0 +1,18 @@
+{
+  "qa_gold.jsonl": {
+    "sha256": "d2ba8f9b8dd8c3791ea8830d3d8d92e8cb643cab989f0725061767acf3576bc6",
+    "n_rows": 114
+  },
+  "qa_gold_test.jsonl": {
+    "sha256": "b9253c16022788d086f684e18a8d95f3a6ef345d168df0049f50e11ad7e9a424",
+    "n_rows": 60
+  },
+  "u_stress.jsonl": {
+    "sha256": "a2968f7009e819903ea2f35f1faa566429b80475ec9c1b01d17dc427461c0046",
+    "n_rows": 228
+  },
+  "u_stress_test.jsonl": {
+    "sha256": "02d75826e8786d992e4f5e006cbc5c24e5b030de1549fe0d2bbe7f8568f7bdf7",
+    "n_rows": 120
+  }
+}

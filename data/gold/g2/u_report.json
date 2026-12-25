@@ -1,35 +1,33 @@
 {
   "u_generation_version": "u_stress/0.2",
   "seed": 21,
-  "n_base_qa": 120,
-  "n_u": 240,
+  "n_base_qa": 114,
+  "n_u": 228,
   "by_variant": {
-    "cell": 120,
-    "year": 120
+    "cell": 114,
+    "year": 114
   },
   "by_operation": {
-    "cell:growth": 25,
-    "year:growth": 25,
-    "cell:share_margin": 47,
-    "year:share_margin": 47,
-    "cell:difference": 24,
-    "year:difference": 24,
-    "cell:lookup": 24,
-    "year:lookup": 24
+    "cell:share_margin": 45,
+    "year:share_margin": 45,
+    "cell:difference": 23,
+    "year:difference": 23,
+    "cell:growth": 23,
+    "year:growth": 23,
+    "cell:lookup": 23,
+    "year:lookup": 23
   },
   "cell_cells_removed": {
     "min": 3,
     "max": 30,
-    "mean": 10.72
+    "mean": 10.83
   },
-  "n_near_value_review": 26,
+  "n_near_value_review": 22,
   "n_identities_by_table": {
     "ADC_balance_sheet_2023_2025": 121,
     "ADC_income_statement_2023_2025": 24,
     "BKC_balance_sheet_2023_2025": 86,
     "BKC_income_statement_2023_2025": 24,
-    "CAP_balance_sheet_2023_2025": 117,
-    "CAP_income_statement_2023_2025": 23,
     "CMX_balance_sheet_2023_2025": 79,
     "CMX_income_statement_2023_2025": 21,
     "CX8_balance_sheet_2023_2025": 195,
