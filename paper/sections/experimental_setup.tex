@@ -1,13 +1,12 @@
 % Owner: Nhân (Data) + Long (Generators and configuration) + Trang (Labels and metrics)
-% Draft v0.1 of the data part (26/12/2026, #33). Sources: data/audit/D2_source_decision.md,
-% D4_audit_note.md, docs/G2_PDF_SPOTCHECK.md, data/README.md, src/data/{generate_gold_qa,g2_gold,
-% build_u_stress}.py, data/splits/g2_ticker_split.json, G2 build report (gold_g2/0.1).
+% Draft v0.2 of the data part (26/12/2026, #33). Sources: data/audit/D2_source_decision.md,
+% D4_audit_note.md, docs/G2_PDF_SPOTCHECK.md, src/data/{generate_gold_qa,g2_gold,build_u_stress}.py.
+% Counts: PR #83 (f6ab925): data/splits/g2_ticker_split.json v1.1, data/gold/g2/{g2_report,
+% pdf_spotcheck_report,u_report}.json; checked cells per split: pdf_spotcheck_done.csv, kept tables.
 %
-% \pending{...} (red) marks every figure or claim that is NOT final: it waits for the PDF check
-% (#20), the growth to >=150 QA (#28) or the U set rebuilt after apply-pdf (#21). Values shown are
-% those of the G2 build BEFORE the PDF check. Replace them from pdf_spotcheck_report.json
-% (split_counts, excluded_tables, n_cells_checked, n_corrections) and u_report.json, then drop the
-% macro. No \pending may remain in the submitted PDF: `grep -rn pending paper/sections`.
+% \pending{...} (red) marks text that is NOT final. Open: who checked the PDF values. All 270 were read
+% by Claude and no person has re-checked them (checked_by). If a person changes any cell, recount.
+% No \pending may remain in the submitted PDF: `grep -rn pending paper/sections`.
 \providecommand{\pending}[1]{\textcolor{red}{#1}}
 
 \section{Experimental Setup}
@@ -19,7 +18,7 @@
 \paragraph{Source and tables.}
 We use a public dataset of annual statements of 693 companies listed on two Vietnamese exchanges (HSX and HNX) \citep{thanhnp2025vnfs}.
 It aggregates many companies per file and gives neither the reporting scope nor a link to the original reports, so we treat its values as candidates to be checked, not as ground truth.
-From the non-financial companies with complete 2023--2025 data we draw 20 in a fixed pseudo-random order, skipping any that fails basic consistency checks or yields too few questions.
+From the non-financial companies with complete 2023--2025 data we draw 31 in a fixed pseudo-random order, skipping any that fails basic consistency checks or yields too few questions, and one whose report covers show a change of scope.
 Each company gives two logical tables over the three years, an income statement (22~items) and a balance sheet (118~items).
 We exclude earnings per share (inconsistent units in the source), EBIT and EBITDA (computed by the provider), and items tied to one reporting regime.
 Costs are stored as negative numbers in the source, while the reports print them as positive; we keep the source sign.
@@ -33,18 +32,18 @@ Questions on one table can share operands, so they are not independent samples.
 
 \paragraph{Verification.}
 Tables are checked in two layers.
-First, four accounting identities per statement, e.g.\ total assets equal current plus non-current assets, are tested in every year; all 480 tests pass.
+First, four accounting identities per statement, e.g.\ total assets equal current plus non-current assets, are tested in every year; all 744 tests pass.
 The provider may have derived some totals itself, so this does not show that a value matches the report.
-\pending{Second, values are compared with the published PDF reports, and the page, unit, scope and fiscal year end are logged.
-On DEV we check 3--5 cells per table; on TEST we check every gold evidence cell, split between two annotators who resolve disagreements together.}
+Second, every gold evidence cell is compared with the audited annual report in PDF, and the page, unit, scope and fiscal year end are logged.
+\pending{The report values were read by an LLM assistant (Claude) and have not yet been re-checked by a person.}
 A value matches if it differs by at most one printed unit or 0.05\%.
-A table with an unexplained mismatch, mixed scopes or a changing fiscal year end is removed with its questions.
-\pending{[Cells checked, corrected, and tables removed: after the PDF check.]}
+Of 270 cells, 264 match; the six mismatches all belong to one company, whose fiscal year ends on 30~September.
+We remove this company and two others whose reports switch between separate and consolidated scope, with their 18 questions, so every remaining question rests on matching evidence.
 
 \paragraph{Splits.}
 We split by company, so no company appears in both sets (Table~\ref{tab:data}).
-DEV holds the ten companies of our pilot, used to develop prompts and rules; TEST holds the other ten.
-The split was fixed before the PDF check, and no model or verifier is run on TEST before the method and configurations are frozen.
+DEV includes the companies of our pilot, used to develop prompts and rules.
+Each company was assigned to a split before its values were compared with the reports, and no model or verifier is run on TEST before the method and configurations are frozen.
 
 \paragraph{Missing-evidence set (U).}
 To test abstention, we derive up to two cases from each question.
@@ -58,18 +57,18 @@ U is reported separately from the main results.
     \toprule
     & DEV & TEST & Total \\
     \midrule
-    Companies & 10 & 10 & 20 \\
-    Logical tables & \pending{20} & \pending{20} & \pending{40} \\
-    Questions & \pending{60} & \pending{60} & \pending{120} \\
-    \quad lookup & \pending{12} & \pending{12} & \pending{24} \\
-    \quad difference & \pending{12} & \pending{12} & \pending{24} \\
-    \quad growth & \pending{13} & \pending{12} & \pending{25} \\
-    \quad share/margin & \pending{23} & \pending{24} & \pending{47} \\
-    Distinct evidence cells & \pending{87} & \pending{88} & \pending{175} \\
-    U cases & \pending{120} & \pending{120} & \pending{240} \\
+    Companies & 12 & 16 & 28 \\
+    Logical tables & 24 & 32 & 56 \\
+    Questions & 72 & 96 & 168 \\
+    \quad lookup & 14 & 21 & 35 \\
+    \quad difference & 15 & 19 & 34 \\
+    \quad growth & 15 & 18 & 33 \\
+    \quad share/margin & 28 & 38 & 66 \\
+    PDF-checked cells & 105 & 141 & 246 \\
+    U cases & 144 & 192 & 336 \\
     \bottomrule
   \end{tabular}
-  \caption{Dataset by split. \pending{Counts before the PDF check.}}
+  \caption{Dataset by split, after removing three companies in the PDF check.}
   \label{tab:data}
 \end{table}
 
