@@ -138,10 +138,11 @@ def test_the_same_run_twice_is_a_duplicate(tmp_path, frozen, inputs_file, capsys
 
 
 def test_the_repository_split_has_no_ticker_twice():
-    from src.verifiers.runner import load_split
+    from src.verifiers.runner import SPLIT_FILE, load_split
 
     split = load_split()
-    assert sorted(set(split.values())) == ["DEV", "TEST"] and len(split) == 20
+    spec = json.loads(SPLIT_FILE.read_text(encoding="utf-8"))
+    assert sorted(set(split.values())) == ["DEV", "TEST"] and len(split) == len(spec["DEV"]) + len(spec["TEST"])
 
 
 def test_an_input_file_with_gold_fields_is_refused(tmp_path):

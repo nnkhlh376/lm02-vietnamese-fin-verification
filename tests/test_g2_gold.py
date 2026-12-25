@@ -310,9 +310,10 @@ def test_main_build_then_apply(tmp_path, fixture_data):
 def test_split_file_is_by_ticker_and_dev_is_pilot():
     spec = json.loads((ROOT / "data" / "splits" / "g2_ticker_split.json").read_text(encoding="utf-8"))
     by = g2.load_split(ROOT / "data" / "splits" / "g2_ticker_split.json")
-    assert len(spec["DEV"]) == len(spec["TEST"]) == 10 and len(by) == 20
+    assert len(by) == len(spec["DEV"]) + len(spec["TEST"]) == spec["n_firms"]
     pilot = json.loads((ROOT / "data" / "gold" / "pilot_report.json").read_text(encoding="utf-8"))["tickers"]
-    assert sorted(spec["DEV"]) == sorted(pilot)
+    assert set(pilot) <= set(spec["DEV"])  # 10 DN pilot luôn ở DEV
+    assert not set(spec["excluded_before_split"]) & set(by)
 
 
 def test_load_split_rejects_ticker_in_both(tmp_path):
@@ -366,7 +367,7 @@ def test_test_tickers_are_not_pilot():
     """TEST là 10 DN G2 ngoài pilot. Đủ 20 mã G2 chỉ kiểm được trên dữ liệu thật: build dừng nếu thiếu mã."""
     spec = json.loads(g2.SPLIT_FILE.read_text(encoding="utf-8"))
     pilot = json.loads((ROOT / "data" / "gold" / "pilot_report.json").read_text(encoding="utf-8"))["tickers"]
-    assert len(set(spec["TEST"])) == 10 and not set(spec["TEST"]) & set(pilot)
+    assert len(set(spec["TEST"])) >= 10 and not set(spec["TEST"]) & set(pilot)
 
 
 @pytest.mark.parametrize("spec,msg", [
@@ -409,3 +410,29 @@ def test_split_inputs_per_split_files(tmp_path, fixture_data):
 def test_report_has_no_unassigned_split_field(fixture_data):
     o = g2.build(*fixture_data, n_firms=8)
     assert "split" not in o["report"]
+
+
+def test_exclude_ticker_keeps_earlier_firms_and_pulls_next(fixture_data):
+    base = g2.build(*fixture_data, n_firms=4)
+    order = []
+    for q in base["qa_gold"]:
+        if q["company"] not in order:
+            order.append(q["company"])
+    ex = g2.build(*fixture_data, n_firms=4, exclude_tickers=(order[2],))
+    ex_order = []
+    for q in ex["qa_gold"]:
+        if q["company"] not in ex_order:
+            ex_order.append(q["company"])
+    assert ex_order[:2] == order[:2] and order[2] not in ex_order and len(ex_order) == 4
+    n_keep = sum(q["company"] in order[:2] for q in base["qa_gold"])
+    assert ex["qa_gold"][:n_keep] == base["qa_gold"][:n_keep]  # cùng question_id, cùng nội dung
+
+
+def test_split_meta(tmp_path):
+    f = tmp_path / "s.json"
+    f.write_text(json.dumps({"DEV": ["A"], "TEST": ["B"], "n_firms": 2,
+                             "excluded_before_split": {"C": "đổi phạm vi"}}), encoding="utf-8")
+    assert g2.load_split_meta(f) == {"n_firms": 2, "excluded": {"C": "đổi phạm vi"}}
+    f.write_text(json.dumps({"DEV": ["A"], "TEST": ["B"], "excluded_before_split": {"A": "x"}}), encoding="utf-8")
+    with pytest.raises(ValueError, match="vừa bị loại"):
+        g2.load_split_meta(f)

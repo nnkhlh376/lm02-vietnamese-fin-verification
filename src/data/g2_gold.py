@@ -223,7 +223,7 @@ def todo_rows(tables: list[dict], qa_gold: list[dict]) -> list[dict]:
 
 
 SPLIT_KEYS = ("DEV", "TEST")
-SPLIT_META_KEYS = ("version", "decided", "rule")
+SPLIT_META_KEYS = ("version", "decided", "rule", "n_firms", "excluded_before_split", "changes")
 
 
 def load_split(path: Path) -> dict[str, str]:
@@ -246,6 +246,18 @@ def load_split(path: Path) -> dict[str, str]:
                 raise ValueError(f"Mã {t} nằm ở cả {out[t]} và {split}")
             out[t] = split
     return out
+
+
+def load_split_meta(path: Path) -> dict:
+    """n_firms và mã loại trước khi chia (chỉ xét trang bìa: đổi phạm vi/niên độ) ghi trong file split."""
+    spec = json.loads(Path(path).read_text(encoding="utf-8"))
+    excluded = spec.get("excluded_before_split", {})
+    if not isinstance(excluded, dict):
+        raise TypeError("excluded_before_split phải là {mã: lý do}")
+    both = sorted(set(excluded) & set(load_split(path)))
+    if both:
+        raise ValueError(f"Mã vừa bị loại vừa có split: {both}")
+    return {"n_firms": spec.get("n_firms"), "excluded": excluded}
 
 
 def assign_split(tables: list[dict], qa_gold: list[dict], split_by_ticker: dict[str, str] | None) -> None:
@@ -297,7 +309,12 @@ def split_counts(qa_gold: list[dict]) -> dict:
 
 def build(raw: pd.DataFrame, profile: pd.DataFrame, unit_audit: pd.DataFrame,
           n_firms: int = 20, qa_per_table: int = 3, seed: int = 10,
-          split_by_ticker: dict[str, str] | None = None) -> dict:
+          split_by_ticker: dict[str, str] | None = None, exclude_tickers=()) -> dict:
+    """``exclude_tickers``: mã bỏ khỏi danh sách ứng viên trước khi sinh (DN sau trong thứ tự seed thế chỗ).
+
+    Mã đứng trước mã bị loại giữ nguyên câu hỏi và question_id."""
+    if exclude_tickers:
+        raw = raw[~raw["ticker"].isin(set(exclude_tickers))]
     out = gq.generate(raw, profile, unit_audit, n_firms=n_firms, n_u=0, seed=seed,
                       qa_per_table=qa_per_table, id_prefix="QA_G", u_prefix="U_G",
                       version=G2_VERSION, split=G2_SPLIT)
@@ -544,7 +561,8 @@ def main(argv: list[str] | None = None) -> int:
         q.add_argument("--parquet-dir", type=Path, required=True)
         q.add_argument("--audit-dir", type=Path, default=Path("data/audit"))
         q.add_argument("--data-dir", type=Path, default=Path("data"))
-        q.add_argument("--n-firms", type=int, default=20)
+        q.add_argument("--n-firms", type=int, default=None,
+                       help="mặc định: n_firms trong file split, không có thì 20")
         q.add_argument("--qa-per-table", type=int, default=3)
         q.add_argument("--seed", type=int, default=10)
         q.add_argument("--splits", default=str(SPLIT_FILE),
@@ -556,6 +574,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(counts, ensure_ascii=False))
         return 0
     gold_dir, in_dir = a.data_dir / "gold" / "g2", a.data_dir / "inputs" / "g2"
+    meta = {"n_firms": None, "excluded": {}}
     if a.splits.strip().lower() == NO_SPLIT:
         split_by_ticker = None
     else:
@@ -563,11 +582,14 @@ def main(argv: list[str] | None = None) -> int:
         if not split_path.is_file():
             ap.error(f"Không thấy file split: {split_path} (dùng --splits {NO_SPLIT} nếu cố ý không chia)")
         split_by_ticker = load_split(split_path)
+        meta = load_split_meta(split_path)
     raw = gq.load_snapshot(a.parquet_dir)
     profile = pd.read_csv(a.audit_dir / "data_profile.csv")
     unit_audit = pd.read_csv(a.audit_dir / "unit_audit.csv")
-    out = build(raw, profile, unit_audit, n_firms=a.n_firms, qa_per_table=a.qa_per_table, seed=a.seed,
-                split_by_ticker=split_by_ticker)
+    n_firms = a.n_firms or meta["n_firms"] or 20
+    out = build(raw, profile, unit_audit, n_firms=n_firms, qa_per_table=a.qa_per_table, seed=a.seed,
+                split_by_ticker=split_by_ticker, exclude_tickers=tuple(meta["excluded"]))
+    out["report"]["excluded_before_split"] = meta["excluded"]
     out["report"]["split_file"] = None if split_by_ticker is None else {
         "path": str(split_path), "sha256": hashlib.sha256(split_path.read_bytes()).hexdigest()}
 
