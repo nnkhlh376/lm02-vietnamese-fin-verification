@@ -26,10 +26,11 @@ Nếu phiếu có dòng nhập sai, `apply-pdf` in danh sách `problems`, trả 
 | `gold/g2/pdf_spotcheck_todo.csv` | phiếu kiểm PDF trống | reviewer |
 | `gold/g2/g2_report.json`, `pdf_spotcheck_report.json`, `qa_dropped.jsonl` | tóm tắt, QA bị loại | mọi người |
 
-**Trạng thái phiếu và gold (26/12/2026):** số PDF của phần DEV do Claude đọc từ báo cáo tải về (cột `checked_by`), **chưa có người kiểm lại**.
-Hai bảng CAP bị loại vì lệch niên độ (30/9 so với số nguồn A theo năm dương lịch). Repo công khai nên gold TEST không commit:
-repo chỉ có `qa_gold_dev.jsonl`, `u_stress_dev.jsonl` và SHA-256 của bản đầy đủ + phần TEST trong `test_gold_sha256.json`;
-`pdf_spotcheck_done.csv` cũng chỉ giữ dòng DEV (cột `used_by_qa` của dòng TEST chỉ ra ô đáp án).
+**Trạng thái phiếu và gold (26/12/2026, split v1.1, 31 DN):** đủ 270 ô, 264 khớp, 6 lệch (đều của CAP). Còn 168 QA (DEV 72, TEST 96) và 336 ca U.
+Số PDF của cả DEV và TEST do Claude đọc từ báo cáo tải về (cột `checked_by`), **chưa có người kiểm lại**.
+Loại 6 bảng: CAP (niên độ 30/9 so với số nguồn A theo năm dương lịch), BKC và VFG (đổi giữa BCTC riêng và hợp nhất).
+Repo công khai nên gold TEST không commit: repo chỉ có `qa_gold_dev.jsonl`, `u_stress_dev.jsonl` và SHA-256 của bản đầy đủ + phần TEST
+trong `test_gold_sha256.json`; `pdf_spotcheck_done.csv` để trống cột `used_by_qa` ở dòng TEST vì cột này chỉ ra ô đáp án (`apply-pdf` không dùng cột đó).
 
 Bộ pilot 20 QA (`data/gold/qa_gold.jsonl`, mã `QA_P…`) giữ nguyên; G2 dùng mã `QA_G…`, version `gold_g2/0.1`.
 10 DN pilot nằm trong 20 DN của G2 (cùng seed).

@@ -4,3 +4,15 @@
 {"question_id": "QA_G0004", "table_id": "CAP_balance_sheet_2023_2025", "reason": "PDF_MISMATCH:CAP_balance_sheet_2023_2025#1,CAP_balance_sheet_2023_2025#2,CAP_balance_sheet_2023_2025#3,CAP_balance_sheet_2023_2025#4"}
 {"question_id": "QA_G0005", "table_id": "CAP_balance_sheet_2023_2025", "reason": "PDF_MISMATCH:CAP_balance_sheet_2023_2025#1,CAP_balance_sheet_2023_2025#2,CAP_balance_sheet_2023_2025#3,CAP_balance_sheet_2023_2025#4"}
 {"question_id": "QA_G0006", "table_id": "CAP_balance_sheet_2023_2025", "reason": "PDF_MISMATCH:CAP_balance_sheet_2023_2025#1,CAP_balance_sheet_2023_2025#2,CAP_balance_sheet_2023_2025#3,CAP_balance_sheet_2023_2025#4"}
+{"question_id": "QA_G0061", "table_id": "VFG_income_statement_2023_2025", "reason": "MIXED_SCOPE_IN_PDF_CHECKS"}
+{"question_id": "QA_G0062", "table_id": "VFG_income_statement_2023_2025", "reason": "MIXED_SCOPE_IN_PDF_CHECKS"}
+{"question_id": "QA_G0063", "table_id": "VFG_income_statement_2023_2025", "reason": "MIXED_SCOPE_IN_PDF_CHECKS"}
+{"question_id": "QA_G0064", "table_id": "VFG_balance_sheet_2023_2025", "reason": "MIXED_SCOPE_IN_PDF_CHECKS"}
+{"question_id": "QA_G0065", "table_id": "VFG_balance_sheet_2023_2025", "reason": "MIXED_SCOPE_IN_PDF_CHECKS"}
+{"question_id": "QA_G0066", "table_id": "VFG_balance_sheet_2023_2025", "reason": "MIXED_SCOPE_IN_PDF_CHECKS"}
+{"question_id": "QA_G0091", "table_id": "BKC_income_statement_2023_2025", "reason": "MIXED_SCOPE_IN_PDF_CHECKS"}
+{"question_id": "QA_G0092", "table_id": "BKC_income_statement_2023_2025", "reason": "MIXED_SCOPE_IN_PDF_CHECKS"}
+{"question_id": "QA_G0093", "table_id": "BKC_income_statement_2023_2025", "reason": "MIXED_SCOPE_IN_PDF_CHECKS"}
+{"question_id": "QA_G0094", "table_id": "BKC_balance_sheet_2023_2025", "reason": "MIXED_SCOPE_IN_PDF_CHECKS"}
+{"question_id": "QA_G0095", "table_id": "BKC_balance_sheet_2023_2025", "reason": "MIXED_SCOPE_IN_PDF_CHECKS"}
+{"question_id": "QA_G0096", "table_id": "BKC_balance_sheet_2023_2025", "reason": "MIXED_SCOPE_IN_PDF_CHECKS"}
