@@ -38,7 +38,7 @@ dựng lại **sau** `apply-pdf` và nhận split từ câu QA gốc.
 
 ## 2. Điền phiếu kiểm PDF
 
-Mỗi bảng có 3–5 ô, ưu tiên ô bằng chứng của QA (cột `used_by_qa`). `pdf_line_hint` là mã số dòng
+Mỗi bảng có ít nhất 3 ô và **mọi** ô bằng chứng của QA (cột `used_by_qa`), nên vài bảng có 6 ô: TEST cần kiểm 100% ô bằng chứng (kế hoạch v7 mục 3.1). `split-inputs` / `apply-pdf` ghi thêm `qa_inputs_dev.jsonl`, `qa_inputs_test.jsonl`; với U: `python -m src.data.g2_gold split-inputs --inputs data/inputs/g2/u_inputs.jsonl --gold data/gold/g2/u_stress.jsonl`. `pdf_line_hint` là mã số dòng
 trên mẫu TT200 (B01-DN, B02-DN). Các chỉ tiêu trong phiếu có dấu giống PDF (không thuộc nhóm `FLIPPED` của D4).
 
 | Cột | Cách điền |

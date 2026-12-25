@@ -148,18 +148,27 @@ def test_identity_fail_detected(fixture_data):
 
 
 # ------------------------------------------------------------ phiếu kiểm PDF
-def test_spot_cells_3_to_5_and_cover_evidence(out):
+def test_spot_cells_cover_all_evidence(out):
+    """≥3 ô/bảng và mọi ô bằng chứng đều có trong phiếu (TEST cần 100%, kế hoạch v7 mục 3.1)."""
     per: dict[str, list[dict]] = {}
     for r in out["todo"]:
         per.setdefault(r["table_id"], []).append(r)
     assert set(per) == {tb["table_id"] for tb in out["tables"]}
-    assert all(3 <= len(v) <= 5 for v in per.values())
-    first_evidence = {}
+    assert all(len(v) >= 3 for v in per.values())
+    cells = {(r["table_id"], r["item_code"], r["year"]) for r in out["todo"]}
     for q in out["qa_gold"]:
-        e = q["gold_evidence_ids"][0]
-        first_evidence.setdefault(q["table_id"], (e["item_code"], e["year"]))
-    for tid, (item, y) in first_evidence.items():
-        assert any(r["item_code"] == item and r["year"] == y for r in per[tid])
+        for e in q["gold_evidence_ids"]:
+            assert (q["table_id"], e["item_code"], e["year"]) in cells
+
+
+def test_evidence_beyond_five_is_appended():
+    """Bảng dùng 6 ô bằng chứng: 5 ô đầu giữ thứ tự cũ, ô thứ 6 nối vào cuối."""
+    tb = {"table_id": "T", "statement": "balance_sheet", "years": [2023, 2024, 2025],
+          "rows": [{"item_code": c, "year": y} for c in ("a", "b", "c") for y in (2023, 2024, 2025)]}
+    qa = [{"table_id": "T", "gold_evidence_ids": [{"item_code": c, "year": y} for c, y in pair]}
+          for pair in ((("a", 2023), ("a", 2024)), (("b", 2023), ("b", 2025)), (("c", 2024), ("c", 2025)))]
+    cells = g2.pick_spot_cells(tb, qa)
+    assert cells == [("a", 2023), ("a", 2024), ("b", 2023), ("b", 2025), ("c", 2024), ("c", 2025)]
 
 
 @pytest.mark.parametrize("s,v", [("1.234.567", 1234567), ("(1.234)", -1234), ("1,234,567", 1234567),
@@ -348,7 +357,7 @@ def test_default_split_file_is_repo_relative():
 def test_assign_split_checks_qa_companies(fixture_data):
     o = g2.build(*fixture_data, n_firms=8)
     by = {tb["ticker"]: "DEV" for tb in o["tables"]}
-    o["qa_gold"][0]["company"] = "LACK"
+    o["qa_gold"][0] = {**o["qa_gold"][0], "company": "LACK"}
     with pytest.raises(ValueError, match="LACK"):
         g2.assign_split(o["tables"], o["qa_gold"], by)
 
@@ -358,3 +367,45 @@ def test_test_tickers_are_not_pilot():
     spec = json.loads(g2.SPLIT_FILE.read_text(encoding="utf-8"))
     pilot = json.loads((ROOT / "data" / "gold" / "pilot_report.json").read_text(encoding="utf-8"))["tickers"]
     assert len(set(spec["TEST"])) == 10 and not set(spec["TEST"]) & set(pilot)
+
+
+@pytest.mark.parametrize("spec,msg", [
+    ({"DEV": ["A"], "TEST": ["B"], "VAL": ["C"]}, "khóa lạ"),
+    ({"dev": ["A"], "TEST": ["B"]}, "khóa lạ"),
+    ({"DEV": ["A"]}, "thiếu khóa TEST"),
+    ({"DEV": ["A", "A"], "TEST": ["B"]}, "ghi hai lần trong DEV"),
+])
+def test_load_split_strict(tmp_path, spec, msg):
+    f = tmp_path / "s.json"
+    f.write_text(json.dumps(spec), encoding="utf-8")
+    with pytest.raises(ValueError, match=msg):
+        g2.load_split(f)
+
+
+def test_assign_split_rejects_extra_ticker(fixture_data):
+    o = g2.build(*fixture_data, n_firms=8)
+    by = {tb["ticker"]: "DEV" for tb in o["tables"]} | {"EXTRA": "TEST"}
+    with pytest.raises(ValueError, match="thừa mã"):
+        g2.assign_split(o["tables"], o["qa_gold"], by)
+
+
+def test_split_inputs_per_split_files(tmp_path, fixture_data):
+    tickers = [f"FIX{c}" for c in "ABCDEFGH"]
+    by = {t: ("DEV" if i % 2 else "TEST") for i, t in enumerate(tickers)}
+    o = g2.build(*fixture_data, n_firms=8, split_by_ticker=by)
+    path = tmp_path / "qa_inputs.jsonl"
+    counts = g2.write_split_inputs(path, o["qa_inputs"], o["qa_gold"])
+    assert counts == {"DEV": 24, "TEST": 24}
+    dev = g2.read_jsonl(tmp_path / "qa_inputs_dev.jsonl")
+    gold = {q["question_id"]: q for q in o["qa_gold"]}
+    assert all(gold[q["question_id"]]["split"] == "DEV" for q in dev)
+    assert "split" not in (tmp_path / "qa_inputs_dev.jsonl").read_text(encoding="utf-8")
+    # U: khóa case_id
+    u_gold = [{"case_id": "U1", "split": "TEST"}, {"case_id": "U2", "split": "DEV"}]
+    u_in = [{"question_id": "U1"}, {"question_id": "U2"}]
+    assert g2.write_split_inputs(tmp_path / "u_inputs.jsonl", u_in, u_gold) == {"TEST": 1, "DEV": 1}
+
+
+def test_report_has_no_unassigned_split_field(fixture_data):
+    o = g2.build(*fixture_data, n_firms=8)
+    assert "split" not in o["report"]
