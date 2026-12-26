@@ -1,8 +1,10 @@
 % Owner: Linh
-% Draft v0.1 (18/12/2026). Sources: PROJECT_CONTEXT 2 (example, verdict priority), 3.1 (logical
-% table), 5 (verifier never sees gold), 6 (FAR, coverage); FORMULA_POLICY v1.3 sections 2, 3, 5, 7.
-% The four candidates of Table~\ref{tab:example} were run through P1 on #62 (18/12):
-% A ACCEPT; B REJECT WRONG_FORMULA_DENOMINATOR; C REJECT WRONG_OPERAND_ITEM; D ABSTAIN MISSING_EVIDENCE.
+% Draft v0.2 (26/12/2026), updated to method-v1.0 (#27). Sources: PROJECT_CONTEXT 2 (example,
+% verdict priority), 3.1 (logical table), 5 (verifier never sees gold), 6 (FAR, coverage);
+% FORMULA_POLICY v1.4 sections 2, 3, 5, 6 (NO_ANSWER), 7; GOLD_POLICY (U set).
+% The four candidates of Table~\ref{tab:example} were re-run on 26/12 with P1_v1.0 and B2_v1.0:
+% P1: A ACCEPT; B REJECT WRONG_FORMULA_DENOMINATOR; C REJECT WRONG_OPERAND_ITEM; D ABSTAIN MISSING_EVIDENCE.
+% B2: A, B, C ACCEPT; D REJECT CALC_ERROR (its cells are not in T).
 % Values are hypothetical (PROJECT_CONTEXT 2), not data of a real company.
 
 \section{Problem Description}
@@ -15,13 +17,14 @@ Table metadata (ticker, statement, years and scope) are part of $T$; the scope m
 A question $q$ in Vietnamese asks for one number computed from $T$.
 A generator LLM answers $q$ with a candidate $c$: a number with its unit and scale, the cells it cites, a calculation expression over cell references, and a short explanation.
 A deterministic parser turns the expression into a program without recomputing the answer, so the verifier checks the number the model wrote.
-The model may also abstain, leaving the answer empty (\code{null}).
+The model may also abstain, leaving the answer empty (\code{null}); a candidate without a number is never valid, and verifiers reject it (\code{NO\_ANSWER}).
 
 \paragraph{Output.}
 Given only $(q, T, c)$, a verifier returns \code{ACCEPT}, \code{REJECT} or \code{ABSTAIN} with reason codes.
 A candidate is \emph{valid} only if it is right for the right reasons: its number matches the gold answer within a fixed tolerance, it uses the cells the question requires, its program computes the formula the question asks for, and its unit is correct.
 The right number obtained from the wrong cells is not valid.
 \code{REJECT} is expected when an error can be shown from $T$, and \code{ABSTAIN} when $T$ lacks an essential condition, such as a required cell or the scope the question asks about, and no error can be shown.
+In a stress set where a required cell is removed from $T$, no candidate can therefore be accepted.
 
 \paragraph{Constraints.}
 The verifier never sees gold answers, formulas or labels, and sees only the table given to the generator.
