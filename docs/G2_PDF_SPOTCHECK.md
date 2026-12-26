@@ -72,3 +72,39 @@ Dòng chưa điền `pdf_value_as_printed` coi là chưa kiểm.
 - Identity checks (dấu theo D4: chi phí lưu âm): `IS_GROSS`, `IS_OPER`, `IS_PBT`, `IS_PAT`, `BS_ASSETS`,
   `BS_BALANCE`, `BS_SOURCES`, `BS_LIAB`; mỗi năm `PASS`/`FAIL`/`NOT_APPLICABLE` (thiếu dòng), dung sai 0,1%.
 - Khớp đẳng thức hay khớp 3–5 ô **không** chứng minh cả bảng đúng (PROJECT_CONTEXT mục 3.4).
+
+## 4. Dựng lại gold TEST trên máy (để chấm điểm)
+
+Repo không có đáp án TEST, chỉ có hash trong `data/gold/g2/test_gold_sha256.json`.
+Ai có snapshot nguồn A (`data/raw/source_a`, cùng SHA với D2) đều dựng lại được đúng từng byte từ các file đã commit:
+
+```bash
+# 1. QA gold đầy đủ (DEV + TEST); ghi đè data/gold/g2/, nên chạy trên bản clone sạch
+python -m src.data.g2_gold apply-pdf --parquet-dir data/raw/source_a \
+    --checks data/gold/g2/pdf_spotcheck_done.csv
+
+# 2. Tập U từ gold vừa dựng (ghi ra thư mục riêng cho khỏi lẫn với file đã commit)
+python -m src.data.build_u_stress --qa-gold data/gold/g2/qa_gold.jsonl \
+    --tables data/gold/g2/tables_verified.jsonl --out-dir /tmp/g2_u
+
+# 3. Tách phần TEST và so hash với file đã commit
+python - <<'PY'
+import hashlib, json
+want = json.load(open("data/gold/g2/test_gold_sha256.json"))
+for src, name in [("data/gold/g2/qa_gold.jsonl", "qa_gold_test.jsonl"),
+                  ("/tmp/g2_u/gold/u_stress.jsonl", "u_stress_test.jsonl")]:
+    lines = open(src, encoding="utf-8").readlines()
+    full = "".join(lines).encode()
+    test = [l for l in lines if json.loads(l)["split"] == "TEST"]
+    open(f"/tmp/{name}", "w", encoding="utf-8").writelines(test)
+    got = hashlib.sha256("".join(test).encode()).hexdigest()
+    full_name = src.rsplit("/", 1)[1]
+    print(name, len(test), "OK" if got == want[name]["sha256"] else "SAI",
+          "| full", "OK" if hashlib.sha256(full).hexdigest() == want[full_name]["sha256"] else "SAI")
+PY
+```
+
+Kết quả đúng là `qa_gold_test.jsonl 96 OK | full OK` và `u_stress_test.jsonl 192 OK | full OK`; hai file TEST nằm ở `/tmp/`.
+Nếu ra `SAI`, kiểm lại SHA của snapshot và lưu ý phải giữ đúng xuống dòng LF (git trên Windows với `core.autocrlf=true` có thể đổi file).
+Bước 1 cũng sửa `split_file.path` trong `pdf_spotcheck_report.json` thành đường dẫn trên máy; đừng commit thay đổi đó.
+Đã thử 26/12/2026 trên commit `f6ab925`: cả bốn hash khớp.
