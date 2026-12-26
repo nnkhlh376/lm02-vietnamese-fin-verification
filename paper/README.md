@@ -22,7 +22,7 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
 |---|---|---|
 | `sections/abstract.tex`, `introduction.tex`, `problem.tex`, `conclusion.tex` | Linh | problem, RQs, contributions, conclusion; course items 8 and 9 are at the end of `conclusion.tex` |
 | `sections/method.tex` | Linh (3.1–3.6), Long (Implementation) | draft v0.1 done |
-| `sections/introduction.tex`, `problem.tex` | Linh | draft v0.1 done (18/12) |
+| `sections/introduction.tex`, `problem.tex` | Linh | draft v0.2 (26/12) |
 | `sections/related_work.tex`, `results.tex` | Trang | |
 | `sections/experimental_setup.tex` | Nhân (data), Long (models, config), Trang (metrics) | |
 | `sections/limitations.tex`, `appendix.tex` | everyone | |
@@ -48,3 +48,17 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
 - **No results claimed.** RQ2 is stated as a hypothesis. Add one sentence with the main finding after E1 (TODO at the end of the Introduction).
 - **Open TODOs in the text:** generator models (Long, #14/#60); keep "spot checks against the published reports" only if the PDF spot check of #20/#70 is done.
 - **Length.** Introduction about 1 column, Problem about 0.9 column. With Method at 1.6 pages the main text will exceed 4 pages: cut when assembling (candidates: the contribution list, the Problem constraints paragraph, Method §4.5).
+
+## Notes on Introduction and Problem v0.2 (26/12/2026)
+
+- **Checked against the code.** Table 1 was re-run with P1_v1.0 and B2_v1.0. P1: A ACCEPT, B REJECT `WRONG_FORMULA_DENOMINATOR`, C REJECT `WRONG_OPERAND_ITEM`, D ABSTAIN `MISSING_EVIDENCE`. B2 accepts A, B and C, as the Introduction states.
+- **Changes from v0.1:**
+  - P1 is introduced as following FinVerify's verdicts and checks (PROJECT_CONTEXT §0 items 12–13).
+  - B1 sees the same table.
+  - The ablation runs on DEV (plan v7 §5.2).
+  - The data contribution gives the counts of #83: 168 QA, 28 companies, split by company.
+  - The Problem section states that a null answer is rejected (`NO_ANSWER`) and that the U set never yields ACCEPT.
+- **Open TODOs:**
+  - Who read the PDF values (#83).
+  - The generator names for the DEV/TEST runs (Long).
+  - The main finding after E1.
