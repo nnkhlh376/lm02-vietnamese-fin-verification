@@ -1,7 +1,50 @@
 {
-  "version": "g2_split/1.0",
+  "version": "g2_split/1.1",
   "decided": "2026-12-18, review PR #70: chia theo mã công ty; 10 DN pilot = DEV, 10 DN còn lại = TEST",
   "rule": "Một mã chỉ thuộc một split. Không chạy gì trên TEST trước khi chốt; không tuning trên TEST.",
-  "DEV": ["ADC", "CAP", "FRT", "HAH", "PGN", "PVC", "SMC", "TDP", "THT", "VRE"],
-  "TEST": ["BKC", "CMX", "CX8", "HCT", "HII", "LCG", "PGT", "TOT", "TTT", "VFG"]
+  "changes": [
+    "2026-12-25 (anh Ba, #28 ≥150 QA): thêm HDC NRC KHP HHS KKC SHI vào TEST, HCC vào DEV.",
+    "2026-12-25: TV2 (dự kiến DEV) bị loại trước khi chia vì đổi phạm vi báo cáo (2023, 2024 riêng; 2025 hợp nhất), chỉ xét trang bìa.",
+    "2026-12-25: thay TV2 và thêm dự phòng bằng 4 DN kế tiếp theo thứ tự seed, chỉ xét trang bìa (cùng phạm vi 3 năm, niên độ 31/12): HJS, DGW vào TEST; CAG, NAP vào DEV.",
+    "Đã loại sau kiểm PDF (vẫn giữ trong split): CAP (niên độ 30/9), BKC và VFG (đổi phạm vi giữa các năm)."
+  ],
+  "n_firms": 31,
+  "excluded_before_split": {
+    "TV2": "đổi phạm vi báo cáo: 2023, 2024 riêng; 2025 hợp nhất (trang bìa)"
+  },
+  "DEV": [
+    "ADC",
+    "CAP",
+    "FRT",
+    "HAH",
+    "PGN",
+    "PVC",
+    "SMC",
+    "TDP",
+    "THT",
+    "VRE",
+    "HCC",
+    "CAG",
+    "NAP"
+  ],
+  "TEST": [
+    "BKC",
+    "CMX",
+    "CX8",
+    "HCT",
+    "HII",
+    "LCG",
+    "PGT",
+    "TOT",
+    "TTT",
+    "VFG",
+    "HDC",
+    "NRC",
+    "KHP",
+    "HHS",
+    "KKC",
+    "SHI",
+    "HJS",
+    "DGW"
+  ]
 }

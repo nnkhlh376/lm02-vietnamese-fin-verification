@@ -37,6 +37,7 @@ from __future__ import annotations
 import argparse
 import copy
 import csv
+import hashlib
 import json
 import math
 import re
@@ -139,7 +140,7 @@ def identity_summary(checks: list[dict]) -> dict:
 
 # ---------------------------------------------------------------- chọn ô kiểm PDF
 def pick_spot_cells(table: dict, qa_gold: list[dict]) -> list[tuple[str, int]]:
-    """3–5 ô/bảng: ô bằng chứng của QA trước (theo thứ tự QA), rồi bù bằng chỉ tiêu bắt buộc khác năm."""
+    """Mọi ô bằng chứng của QA (theo thứ tự QA), rồi bù tới ``MIN_CHECKS`` bằng chỉ tiêu bắt buộc khác năm."""
     cells: list[tuple[str, int]] = []
     for g in qa_gold:
         if g["table_id"] != table["table_id"]:
@@ -148,7 +149,8 @@ def pick_spot_cells(table: dict, qa_gold: list[dict]) -> list[tuple[str, int]]:
             c = (e["item_code"], e["year"])
             if c not in cells:
                 cells.append(c)
-    cells = cells[:MAX_CHECKS]
+    # Mọi ô bằng chứng đều vào phiếu (TEST cần kiểm 100% ô bằng chứng, kế hoạch v7 mục 3.1), nên một bảng
+    # có thể vượt MAX_CHECKS khi các câu hỏi dùng tới 6 ô. Thứ tự giữ nguyên nên check_id cũ không đổi.
     have = {(r["item_code"], r["year"]) for r in table["rows"]}
     req = gq.REQUIRED_ITEMS[table["statement"]]
     # bù tới MIN_CHECKS, ưu tiên năm và chỉ tiêu chưa có trong danh sách
@@ -220,29 +222,79 @@ def todo_rows(tables: list[dict], qa_gold: list[dict]) -> list[dict]:
     return rows
 
 
+SPLIT_KEYS = ("DEV", "TEST")
+SPLIT_META_KEYS = ("version", "decided", "rule", "n_firms", "excluded_before_split", "changes")
+
+
 def load_split(path: Path) -> dict[str, str]:
-    """Đọc file split theo mã: {"DEV": [...], "TEST": [...]} → {ticker: split}. Mã ở 2 split là lỗi."""
+    """Đọc file split theo mã: {"DEV": [...], "TEST": [...]} → {ticker: split}.
+
+    Chỉ nhận đúng khóa DEV, TEST (viết hoa) cùng vài khóa ghi chú; khóa lạ, mã trùng là lỗi.
+    """
     spec = json.loads(Path(path).read_text(encoding="utf-8"))
+    unknown = sorted(set(spec) - set(SPLIT_KEYS) - set(SPLIT_META_KEYS))
+    if unknown:
+        raise ValueError(f"File split có khóa lạ: {unknown} (chỉ nhận {list(SPLIT_KEYS)})")
     out: dict[str, str] = {}
-    for split in ("DEV", "TEST"):
-        for t in spec.get(split, []):
+    for split in SPLIT_KEYS:
+        if split not in spec:
+            raise ValueError(f"File split thiếu khóa {split}")
+        for t in spec[split]:
+            if out.get(t) == split:
+                raise ValueError(f"Mã {t} ghi hai lần trong {split}")
             if t in out:
                 raise ValueError(f"Mã {t} nằm ở cả {out[t]} và {split}")
             out[t] = split
     return out
 
 
+def load_split_meta(path: Path) -> dict:
+    """n_firms và mã loại trước khi chia (chỉ xét trang bìa: đổi phạm vi/niên độ) ghi trong file split."""
+    spec = json.loads(Path(path).read_text(encoding="utf-8"))
+    excluded = spec.get("excluded_before_split", {})
+    if not isinstance(excluded, dict):
+        raise TypeError("excluded_before_split phải là {mã: lý do}")
+    both = sorted(set(excluded) & set(load_split(path)))
+    if both:
+        raise ValueError(f"Mã vừa bị loại vừa có split: {both}")
+    return {"n_firms": spec.get("n_firms"), "excluded": excluded}
+
+
 def assign_split(tables: list[dict], qa_gold: list[dict], split_by_ticker: dict[str, str] | None) -> None:
-    """Gán split cho bảng và QA theo mã công ty. Thiếu mã trong file split là lỗi (không đoán)."""
+    """Gán split cho bảng và QA theo mã công ty. Tập mã trong file phải bằng đúng tập mã G2."""
     if split_by_ticker is None:
         return
-    missing = sorted(({tb["ticker"] for tb in tables} | {g["company"] for g in qa_gold}) - set(split_by_ticker))
+    g2_tickers = {tb["ticker"] for tb in tables} | {g["company"] for g in qa_gold}
+    missing = sorted(g2_tickers - set(split_by_ticker))
     if missing:
         raise ValueError(f"File split thiếu mã: {missing}")
+    extra = sorted(set(split_by_ticker) - g2_tickers)
+    if extra:
+        raise ValueError(f"File split thừa mã (không có trong G2): {extra}")
     for tb in tables:
         tb["split"] = split_by_ticker[tb["ticker"]]
     for g in qa_gold:
         g["split"] = split_by_ticker[g["company"]]
+
+
+def split_inputs(inputs: list[dict], gold: list[dict]) -> dict[str, list[dict]]:
+    """Tách file input (QA hoặc U) theo split của gold tương ứng; input không mang khóa split."""
+    split_of = {g.get("question_id", g.get("case_id")): g["split"] for g in gold}
+    out: dict[str, list[dict]] = {}
+    for q in inputs:
+        out.setdefault(split_of[q["question_id"]], []).append(q)
+    return out
+
+
+def write_split_inputs(path: Path, inputs: list[dict], gold: list[dict]) -> dict[str, int]:
+    """Ghi <tên>_dev.jsonl, <tên>_test.jsonl cạnh ``path``. Trả số dòng mỗi file."""
+    counts = {}
+    for split, rows in split_inputs(inputs, gold).items():
+        if split not in SPLIT_KEYS:
+            continue
+        gq.write_jsonl(path.with_name(f"{path.stem}_{split.lower()}{path.suffix}"), rows)
+        counts[split] = len(rows)
+    return counts
 
 
 def split_counts(qa_gold: list[dict]) -> dict:
@@ -257,14 +309,19 @@ def split_counts(qa_gold: list[dict]) -> dict:
 
 def build(raw: pd.DataFrame, profile: pd.DataFrame, unit_audit: pd.DataFrame,
           n_firms: int = 20, qa_per_table: int = 3, seed: int = 10,
-          split_by_ticker: dict[str, str] | None = None) -> dict:
+          split_by_ticker: dict[str, str] | None = None, exclude_tickers=()) -> dict:
+    """``exclude_tickers``: mã bỏ khỏi danh sách ứng viên trước khi sinh (DN sau trong thứ tự seed thế chỗ).
+
+    Mã đứng trước mã bị loại giữ nguyên câu hỏi và question_id."""
+    if exclude_tickers:
+        raw = raw[~raw["ticker"].isin(set(exclude_tickers))]
     out = gq.generate(raw, profile, unit_audit, n_firms=n_firms, n_u=0, seed=seed,
                       qa_per_table=qa_per_table, id_prefix="QA_G", u_prefix="U_G",
                       version=G2_VERSION, split=G2_SPLIT)
     tables = [tables_verified_record(tb, raw) for tb in out["tables"]]
     assign_split(tables, out["qa_gold"], split_by_ticker)
     todo = todo_rows(out["tables"], out["qa_gold"])
-    report = {k: v for k, v in out["report"].items() if k not in ("n_u",)}
+    report = {k: v for k, v in out["report"].items() if k not in ("n_u", "split")}
     report.update({
         "qa_per_table": qa_per_table,
         "identity_checks": identity_summary([c for tb in tables for c in tb["identity_checks"]]),
@@ -495,20 +552,29 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="G2 gold: ≥100 QA + identity + PDF spot-check (issue #20)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build", help="sinh bảng, QA, identity checks và phiếu kiểm PDF")
+    si = sub.add_parser("split-inputs", help="tách file input (QA hoặc U) thành _dev/_test theo gold")
+    si.add_argument("--inputs", type=Path, required=True)
+    si.add_argument("--gold", type=Path, required=True, help="qa_gold.jsonl hoặc u_stress.jsonl tương ứng")
     p = sub.add_parser("apply-pdf", help="dựng lại từ snapshot rồi áp phiếu PDF (chạy lại bao nhiêu lần cũng được)")
     p.add_argument("--checks", type=Path, required=True, help="phiếu kiểm PDF đã điền (CSV)")
     for q in (b, p):
         q.add_argument("--parquet-dir", type=Path, required=True)
         q.add_argument("--audit-dir", type=Path, default=Path("data/audit"))
         q.add_argument("--data-dir", type=Path, default=Path("data"))
-        q.add_argument("--n-firms", type=int, default=20)
+        q.add_argument("--n-firms", type=int, default=None,
+                       help="mặc định: n_firms trong file split, không có thì 20")
         q.add_argument("--qa-per-table", type=int, default=3)
         q.add_argument("--seed", type=int, default=10)
         q.add_argument("--splits", default=str(SPLIT_FILE),
                        help=f"file split DEV/TEST theo mã (không thấy file thì dừng); "
                             f"'{NO_SPLIT}' để tắt có chủ đích (split = UNASSIGNED)")
     a = ap.parse_args(argv)
+    if a.cmd == "split-inputs":
+        counts = write_split_inputs(a.inputs, read_jsonl(a.inputs), read_jsonl(a.gold))
+        print(json.dumps(counts, ensure_ascii=False))
+        return 0
     gold_dir, in_dir = a.data_dir / "gold" / "g2", a.data_dir / "inputs" / "g2"
+    meta = {"n_firms": None, "excluded": {}}
     if a.splits.strip().lower() == NO_SPLIT:
         split_by_ticker = None
     else:
@@ -516,11 +582,16 @@ def main(argv: list[str] | None = None) -> int:
         if not split_path.is_file():
             ap.error(f"Không thấy file split: {split_path} (dùng --splits {NO_SPLIT} nếu cố ý không chia)")
         split_by_ticker = load_split(split_path)
+        meta = load_split_meta(split_path)
     raw = gq.load_snapshot(a.parquet_dir)
     profile = pd.read_csv(a.audit_dir / "data_profile.csv")
     unit_audit = pd.read_csv(a.audit_dir / "unit_audit.csv")
-    out = build(raw, profile, unit_audit, n_firms=a.n_firms, qa_per_table=a.qa_per_table, seed=a.seed,
-                split_by_ticker=split_by_ticker)
+    n_firms = a.n_firms or meta["n_firms"] or 20
+    out = build(raw, profile, unit_audit, n_firms=n_firms, qa_per_table=a.qa_per_table, seed=a.seed,
+                split_by_ticker=split_by_ticker, exclude_tickers=tuple(meta["excluded"]))
+    out["report"]["excluded_before_split"] = meta["excluded"]
+    out["report"]["split_file"] = None if split_by_ticker is None else {
+        "path": str(split_path), "sha256": hashlib.sha256(split_path.read_bytes()).hexdigest()}
 
     if a.cmd == "build":
         pilot = a.data_dir / "gold" / "pilot_report.json"
@@ -530,6 +601,7 @@ def main(argv: list[str] | None = None) -> int:
         gq.write_jsonl(gold_dir / "tables_verified.jsonl", out["tables"])
         gq.write_jsonl(gold_dir / "qa_gold.jsonl", out["qa_gold"])
         gq.write_jsonl(in_dir / "qa_inputs.jsonl", out["qa_inputs"])
+        write_split_inputs(in_dir / "qa_inputs.jsonl", out["qa_inputs"], out["qa_gold"])
         write_csv(gold_dir / "pdf_spotcheck_todo.csv", out["todo"], TODO_COLUMNS)
         (gold_dir / "g2_report.json").write_text(
             json.dumps(out["report"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -543,7 +615,9 @@ def main(argv: list[str] | None = None) -> int:
     gq.write_jsonl(gold_dir / "tables_verified.jsonl", res["tables"])
     gq.write_jsonl(gold_dir / "qa_gold.jsonl", res["qa_gold"])
     gq.write_jsonl(in_dir / "qa_inputs.jsonl", res["qa_inputs"])
+    write_split_inputs(in_dir / "qa_inputs.jsonl", res["qa_inputs"], res["qa_gold"])
     gq.write_jsonl(gold_dir / "qa_dropped.jsonl", res["dropped"])
+    res["summary"]["split_file"] = out["report"]["split_file"]
     (gold_dir / "pdf_spotcheck_report.json").write_text(
         json.dumps(res["summary"], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(res["summary"], ensure_ascii=False, indent=2))
