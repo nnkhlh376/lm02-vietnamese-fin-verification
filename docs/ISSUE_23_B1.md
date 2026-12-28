@@ -167,7 +167,7 @@ Trạng thái của mỗi candidate được dựng lại từ ba file log:
 
 `export` cần một run đã freeze và nhận đầy đủ các run candidate đã ghim. Nó ghi ba file theo thứ tự:
 
-1. **`verifier_output/1.0`** cho các reply `OK`. Schema không đổi.
+1. **`verifier_output/1.1`** (D-09): đúng **một bản ghi cho mỗi candidate được giao**. Schema: `schemas/verifier_output_schema_v1.1.json`; schema 1.0 không đổi.
 
    | Trường | Giá trị |
    |---|---|
@@ -175,18 +175,20 @@ Trạng thái của mỗi candidate được dựng lại từ ba file log:
    | `check_results` | Cả bảy check `NOT_APPLICABLE` |
    | `scores` | `[]` |
    | `llm` | model, digest, prompt, config, `raw_output`, `thinking_text`, `parse_status`, runtime |
-   | `trace` | `explanation_vi` |
+   | `trace` | `explanation_vi`, hoặc lý do của lỗi vận hành |
 
-2. **Accounting** (`<out>.accounting.jsonl`, định dạng `b1_accounting/1`): đúng **một dòng cho mỗi candidate được giao**.
+   Reply không hợp lệ hoặc không có reply thì ghi `ABSTAIN` với mã duy nhất `VERIFIER_OUTPUT_INVALID`. Khi không có reply, `parse_status` là `NO_REPLY`.
+
+2. **Accounting** (`<out>.accounting.jsonl`, định dạng `b1_accounting/2`): đúng **một dòng cho mỗi candidate được giao**.
    - `outcome` là một trong `VERDICT`, `INVALID_OUTPUT`, `TRANSPORT_EXHAUSTED`, `CONTEXT_REJECTED`.
-   - Các trường khác: `sent_calls`, `parse_status`, `verifier_output_exported`, và `proposed_operational_verdict` (`ABSTAIN` + `VERIFIER_OUTPUT_INVALID` cho mọi outcome khác `VERDICT`).
-   - Export dừng nếu accounting không phủ đủ các candidate được giao.
+   - Các trường khác: `sent_calls`, `parse_status`, `parse_error`. Accounting chỉ để đối chiếu, không phải nguồn verdict; evaluator từ chối nhận file này.
+   - Export dừng trừ khi assignment, accounting và verifier output có cùng tập candidate, mỗi candidate đúng một lần.
 
-3. **File hoàn tất** (`<out stem>.export.json`, định dạng `b1_export/1`), ghi cuối cùng. File gồm `complete: true`, `dataset`, `split`, hash manifest của judge run, các run candidate, và tên, SHA-256, số bản ghi của hai file trên. Bên dùng kết quả phải kiểm file này.
+3. **File hoàn tất** (`<out stem>.export.json`, định dạng `b1_export/2`), ghi cuối cùng. File gồm `complete: true`, `dataset`, `split`, hash manifest của judge run, các run candidate, và tên, SHA-256, số bản ghi của hai file trên, và `operational_failures`. Evaluator bắt buộc có file này cạnh file verifier output.
 
 Mỗi file được publish nguyên tử và không bao giờ bị ghi đè. Nội dung là tất định: `created_at` lấy `frozen_at` của manifest. Nhờ vậy, nếu export bị ngắt giữa chừng thì chạy lại sẽ dùng lại file đã có **khi và chỉ khi trùng từng byte**, rồi ghi tiếp phần còn thiếu. File đã có mà khác nội dung thì export dừng.
 
-Như vậy reply không hợp lệ và lỗi vận chuyển **không bị loại âm thầm**: chúng luôn xuất hiện trong accounting cho tới khi contract dùng chung được duyệt.
+Như vậy reply không hợp lệ và lỗi vận chuyển **không bị loại âm thầm**: chúng có bản ghi verifier output, nằm trong mẫu số của metric, và được evaluator báo riêng.
 
 ## 6. Lệnh
 
@@ -207,8 +209,8 @@ Các lệnh trên Colab có trong notebook.
 
 ## 7. Quyết định và việc còn mở
 
-1. **D-09 (Linh đồng ý ngày 26/12).** Reply không hợp lệ và lỗi vận hành sẽ thành `ABSTAIN` + `VERIFIER_OUTPUT_INVALID` trong `verifier_output/1.1`, tính vào coverage và báo số lượng riêng. Làm ở PR riêng sau #78. Hai điểm cần Linh xác nhận nằm ở mục 6 của [D09_MIGRATION_PLAN.md](D09_MIGRATION_PLAN.md).
-2. **Trước khi có D-09**, các candidate đó chỉ nằm trong accounting, và evaluator báo chúng ở `missing_outputs`. Chưa dùng số B1 cho đánh giá chính thức.
+1. **D-09 (Linh đồng ý ngày 26/12).** Reply không hợp lệ và lỗi vận hành là `ABSTAIN` + `VERIFIER_OUTPUT_INVALID` trong `verifier_output/1.1`, tính vào coverage và báo số lượng riêng. Các điểm còn chờ xác nhận (`NO_REPLY`, tập U, dòng độ nhạy) nằm ở mục 6 của [D09_MIGRATION_PLAN.md](D09_MIGRATION_PLAN.md).
+2. **Chưa dùng số B1 cho đánh giá chính thức** trước khi các điểm trên được chốt. Run đã freeze trước D-09 export lại được sang 1.1 dưới tên file mới, không cần chạy lại inference.
 3. **Reason code.** B1 liệt kê mọi mã, còn P1 theo P8 là "một lỗi một mã". Verdict không bị ảnh hưởng; paper ghi rõ khi so sánh theo mã.
 4. **Điểm lệch D-16/D-17** ở §2. Cần nhóm ghi nhận.
 

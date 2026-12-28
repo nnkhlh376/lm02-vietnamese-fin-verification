@@ -87,8 +87,9 @@ def strict_json(text):
 
 
 @lru_cache
-def schema_validator(name):
-    schema = strict_json((ROOT / "schemas" / f"{name}_schema.json").read_text(encoding="utf-8"))
+def schema_validator(name, version=None):
+    suffix = f"_v{version}" if version else ""
+    schema = strict_json((ROOT / "schemas" / f"{name}_schema{suffix}.json").read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
     return Draft202012Validator(schema, format_checker=FORMATS)
 
@@ -109,8 +110,13 @@ def read_candidate(record):
 
 
 def read_verifier_output(record, candidate):
-    """Validate a verifier result against the candidate loaded from the frozen cache."""
-    schema_validator("verifier_output").validate(record)
+    """Validate a verifier result against the candidate loaded from the frozen cache.
+
+    B1 writes verifier_output/1.1 (D-09). Every other version is held to the 1.0 schema, whose
+    hash is pinned by frozen generation manifests and must not change.
+    """
+    is_v11 = isinstance(record, dict) and record.get("schema_version") == "verifier_output/1.1"
+    schema_validator("verifier_output", "1.1" if is_v11 else None).validate(record)
     read_candidate(candidate)
     if (
         record["question_id"] != candidate["question_id"]

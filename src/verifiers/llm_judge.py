@@ -16,9 +16,9 @@ table, combined by its section 7 order (REJECT > ABSTAIN > ACCEPT): a REJECT lis
 one REJECT code and may also list ABSTAIN codes; an ABSTAIN lists only ABSTAIN codes; an
 ACCEPT lists none. Codes defined by P1/B2 program mechanics (CALC_ERROR, NO_PROGRAM,
 PROGRAM_NOT_GROUNDED) are not offered, so B1 stays an independent judge. ``scores`` is
-empty. How an invalid judge reply enters verifier_output/1.0 is pending approval (see
-docs/ISSUE_23_B1.md); until then it produces no verifier record and is accounted for in the
-export accounting file.
+empty. Every assigned candidate gets one verifier_output/1.1 record (D-09): a reply that did not
+parse, or a call that got no reply, is recorded as ABSTAIN with only VERIFIER_OUTPUT_INVALID, an
+operational code the judge itself may never return.
 """
 
 from __future__ import annotations
@@ -41,6 +41,9 @@ from src.generation.model_client import Message
 from src.verifiers.calculation import _find_gold_key
 
 VERIFIER_ID = "B1"
+OUTPUT_VERSION = "verifier_output/1.1"
+OPERATIONAL_CODE = "VERIFIER_OUTPUT_INVALID"
+NO_REPLY = "NO_REPLY"
 PROMPT_VERSION = "b1_judge_vi_v1"
 PROMPT_PATH = ROOT / "src" / "verifiers" / "prompts" / f"{PROMPT_VERSION}.txt"
 VERDICTS = ("ACCEPT", "REJECT", "ABSTAIN")
@@ -154,28 +157,34 @@ def runtime_record(runtime):
     return {name: runtime.get(name) for name in RUNTIME_FIELDS}
 
 
+def no_reply_judgment(failure, reason):
+    """A judgment for a candidate whose calls all ended without a reply; ``reason`` says why."""
+    return {**{key: failure[key] for key in ("candidate_id", "question_id", "candidate_cache_key")},
+            "raw_output": "", "thinking_text": None, "runtime": runtime_record({}), "parse_status": NO_REPLY,
+            "parse_error": reason, "verdict": None, "reason_codes": None, "explanation_vi": None}
+
+
 def to_verifier_output(candidate, judgment, run, *, created_at=None):
-    """verifier_output/1.0 record for a judgment whose reply parsed as OK.
+    """verifier_output/1.1 record for any judgment, parsed or not.
 
     ``run`` carries verifier_version, model_id, model_digest, prompt_version, prompt_hash and
-    config (the llm_config subset). Replies that did not parse produce no record until the
-    invalid-output policy (D-09) is approved.
+    config (the llm_config subset). Without a usable verdict the record is ABSTAIN with only
+    VERIFIER_OUTPUT_INVALID, and the trace keeps the parser's or the transport's reason.
     """
-    if judgment["parse_status"] != "OK":
-        raise ValueError("only a parsed judge reply has a verifier record")
+    usable = judgment["parse_status"] == "OK"
     if (judgment["candidate_id"], judgment["question_id"], judgment["candidate_cache_key"]) != (
         candidate["candidate_id"], candidate["question_id"], candidate["cache_key"]
     ):
         raise ValueError("judgment does not belong to this candidate")
     record = {
-        "schema_version": "verifier_output/1.0",
+        "schema_version": OUTPUT_VERSION,
         "verifier_id": VERIFIER_ID,
         "verifier_version": run["verifier_version"],
         "candidate_id": candidate["candidate_id"],
         "question_id": candidate["question_id"],
         "candidate_cache_key": candidate["cache_key"],
-        "verdict": judgment["verdict"],
-        "reason_codes": judgment["reason_codes"],
+        "verdict": judgment["verdict"] if usable else "ABSTAIN",
+        "reason_codes": judgment["reason_codes"] if usable else [OPERATIONAL_CODE],
         "check_results": dict.fromkeys(CHECK_NAMES, "NOT_APPLICABLE"),
         "scores": [],
         "llm": {
@@ -189,7 +198,8 @@ def to_verifier_output(candidate, judgment, run, *, created_at=None):
             "parse_status": judgment["parse_status"],
             "runtime": judgment["runtime"],
         },
-        "trace": [{"step": "judge_explanation", "detail": judgment["explanation_vi"]}],
+        "trace": [{"step": "judge_explanation", "detail": judgment["explanation_vi"]} if usable
+                  else {"step": "operational_failure", "detail": judgment["parse_error"]}],
         "created_at": created_at or utc_now(),
     }
     json.dumps(record, allow_nan=False)

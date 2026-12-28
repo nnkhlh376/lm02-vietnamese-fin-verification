@@ -13,11 +13,13 @@ import pytest
 from jsonschema import ValidationError
 
 from src.eval.io import load_verifier_outputs
+from src.generation import run_generation
 from src.generation.cache import load_frozen_run, run_path
 from src.generation.contracts import (
     ROOT,
     canonical_json,
     json_hash,
+    read_verifier_output,
     schema_validator,
     sha256,
 )
@@ -220,7 +222,8 @@ def _judgment(candidate, text, finish="stop"):
 def test_verifier_record_contract(candidates, text):
     candidate = candidates[0]
     record = to_verifier_output(candidate, _judgment(candidate, text), RUN)
-    schema_validator("verifier_output").validate(record)
+    schema_validator("verifier_output", "1.1").validate(record)
+    assert record["schema_version"] == "verifier_output/1.1"
     assert record["verifier_id"] == "B1" and record["verdict"] == json.loads(text)["verdict"]
     assert record["reason_codes"] == json.loads(text)["reason_codes"]
     assert (record["candidate_id"], record["question_id"], record["candidate_cache_key"]) == (
@@ -231,9 +234,62 @@ def test_verifier_record_contract(candidates, text):
     json.dumps(record, allow_nan=False)
 
 
-def test_invalid_reply_has_no_verifier_record(candidates):
-    with pytest.raises(ValueError, match="only a parsed"):
-        to_verifier_output(candidates[0], _judgment(candidates[0], "not json"), RUN)
+def _no_reply(candidate):
+    return llm_judge.no_reply_judgment(_judgment(candidate, ""), "TRANSPORT_EXHAUSTED")
+
+
+@pytest.mark.parametrize(("text", "finish", "status", "reason"), [
+    ("not json", "stop", "PARSE_ERROR", "JSON_SYNTAX"),
+    ('{"verdict":"ABSTAIN","reason_codes":["VERIFIER_OUTPUT_INVALID"],"explanation_vi":""}', "stop",
+     "SCHEMA_INVALID", "REASON_CODE_VOCABULARY"),
+    (ACCEPT, "length", "TRUNCATED", "OUTPUT_LIMIT"),
+    ("", "stop", "EMPTY", "EMPTY"),
+])
+def test_invalid_reply_is_an_operational_abstain(candidates, text, finish, status, reason):
+    record = to_verifier_output(candidates[0], _judgment(candidates[0], text, finish), RUN)
+    assert (record["verdict"], record["reason_codes"]) == ("ABSTAIN", ["VERIFIER_OUTPUT_INVALID"])
+    assert (record["llm"]["parse_status"], record["llm"]["raw_output"]) == (status, text)
+    assert record["trace"] == [{"step": "operational_failure", "detail": reason}]
+
+
+def test_no_reply_is_distinct_from_an_empty_reply(candidates):
+    record = to_verifier_output(candidates[0], _no_reply(candidates[0]), RUN)
+    assert (record["verdict"], record["reason_codes"]) == ("ABSTAIN", ["VERIFIER_OUTPUT_INVALID"])
+    llm = record["llm"]
+    assert (llm["parse_status"], llm["raw_output"], llm["thinking_text"]) == ("NO_REPLY", "", None)
+    assert set(llm["runtime"].values()) == {None} and llm["model_id"] == RUN["model_id"]
+
+
+@pytest.mark.parametrize(("base", "change"), [
+    (ACCEPT, {"verifier_id": "P1"}),
+    (ACCEPT, {"schema_version": "verifier_output/1.0", "reason_codes": ["VERIFIER_OUTPUT_INVALID"]}),
+    (ACCEPT, {"schema_version": "verifier_output/1.2"}),
+    (ACCEPT, {"verdict": "ABSTAIN", "reason_codes": ["VERIFIER_OUTPUT_INVALID"]}),
+    (ACCEPT, {"llm": None}),
+    (ACCEPT, {"check_results": {**dict.fromkeys(llm_judge.CHECK_NAMES, "NOT_APPLICABLE"), "unit": "PASS"}}),
+    ("bad", {"verdict": "REJECT"}),
+    ("bad", {"verdict": "ACCEPT", "reason_codes": []}),
+    ("bad", {"reason_codes": ["VERIFIER_OUTPUT_INVALID", "SPEC_UNKNOWN"]}),
+    ("bad", {"reason_codes": ["MISSING_EVIDENCE"]}),
+    (None, {"llm.raw_output": "x"}),
+    (None, {"llm.thinking_text": "x"}),
+    (None, {"llm.runtime": llm_judge.runtime_record({"latency_ms": 1.0})}),
+])
+def test_v11_contract_rejects_inconsistent_records(candidates, base, change):
+    candidate = candidates[0]
+    record = to_verifier_output(candidate, _no_reply(candidate) if base is None else _judgment(candidate, base), RUN)
+    assert read_verifier_output(record, candidate) is record
+    for key, value in change.items():
+        target, _, field = key.rpartition(".")
+        (record[target] if target else record)[field] = value
+    with pytest.raises(ValidationError):
+        read_verifier_output(record, candidate)
+
+
+def test_v10_schema_is_the_one_frozen_manifests_pin():
+    pinned = "sha256:954a5207db597ba78f8ec5d8eaeece69458dcb42281faae961454647ed538c22"
+    assert json_hash(schema_validator("verifier_output").schema) == pinned
+    assert run_generation._contracts()["verifier_output_schema_sha256"] == pinned
 
 
 def test_judgment_of_another_candidate_is_refused(candidates):
@@ -378,7 +434,7 @@ def test_run_freeze_export_round_trip(specs, tmp_path, capsys):
     rows = _lines(out)
     assert len(rows) == 3 and result["by_outcome"] == {"VERDICT": 3}
     for row in rows:
-        schema_validator("verifier_output").validate(row)
+        schema_validator("verifier_output", "1.1").validate(row)
     assert {o.verifier_id for o in load_verifier_outputs([out])} == {"B1"}
     accounting = _lines(Path(result["accounting"]))
     assert [r["candidate_id"] for r in accounting] == [r["candidate_id"] for r in rows]
@@ -410,9 +466,9 @@ def test_exhausted_candidate_stops_batch_and_is_never_retried(specs, tmp_path, m
     summary = json.loads(capsys.readouterr().out)
     assert len(client.calls) == 1 and summary["by_state"] == {"judged": 2, "exhausted": 1}
     result, out, _ = _freeze_export(specs, tmp_path, capsys)
-    assert result["by_outcome"] == {"VERDICT": 2, "TRANSPORT_EXHAUSTED": 1} and len(_lines(out)) == 2
+    assert result["by_outcome"] == {"VERDICT": 2, "TRANSPORT_EXHAUSTED": 1} and len(_lines(out)) == 3
     [failed] = [r for r in _lines(Path(result["accounting"])) if r["outcome"] != "VERDICT"]
-    assert failed["sent_calls"] == 3 and failed["proposed_operational_verdict"]["verdict"] == "ABSTAIN"
+    assert failed["sent_calls"] == 3 and failed["parse_status"] == "NO_REPLY" and failed["verdict"] is None
 
 
 def test_context_rejection_is_final_without_retry(specs, tmp_path, monkeypatch, capsys):
@@ -490,12 +546,103 @@ def test_invalid_reply_is_kept_and_accounted(specs, tmp_path, monkeypatch, capsy
     capsys.readouterr()
     assert client.calls == []
     result, _, _ = _freeze_export(specs, tmp_path, capsys)
-    assert result["verifier_outputs"] == 2 and result["by_outcome"] == {"INVALID_OUTPUT": 1, "VERDICT": 2}
-    assert result["assigned"] == 3 and result["not_exported_pending_policy"] == 1
+    assert result["verifier_outputs"] == 3 and result["by_outcome"] == {"INVALID_OUTPUT": 1, "VERDICT": 2}
+    assert result["assigned"] == 3 and result["operational_failures"] == 1
+    assert result["verdicts"] == {"ABSTAIN": 1, "ACCEPT": 2}
     [invalid] = [r for r in _lines(Path(result["accounting"])) if r["outcome"] == "INVALID_OUTPUT"]
-    assert invalid["parse_status"] == "PARSE_ERROR" and invalid["verifier_output_exported"] is False
-    assert invalid["proposed_operational_verdict"] == {"verdict": "ABSTAIN",
-                                                       "reason_codes": ["VERIFIER_OUTPUT_INVALID"]}
+    assert invalid["parse_status"] == "PARSE_ERROR" and invalid["verdict"] is None
+
+
+def _four_outcomes(cand_run, tmp_path, monkeypatch, capsys):
+    """One run with a verdict, an invalid reply, a context rejection and an exhausted candidate."""
+    root = cand_run[0].parents[2]
+    assert generate(["run", "--model", MOCK_MODEL, "--run-id", "four", "--limit", "4"], root=root) == 0
+    digest = json.loads(capsys.readouterr().out)["manifest_hash"]
+    specs = [f"{run_path(root, 'mock', DATASET_VERSION, 'four')}={digest}"], f"{FIXTURE}={sha256(FIXTURE.read_bytes())}"
+    _use_client(monkeypatch, ScriptedClient([REJECT, "không phải JSON", "CTX", None, None, None]))
+    assert judge_run.main(_args(specs, tmp_path)) == 2  # the last candidate exhausts its attempts
+    capsys.readouterr()
+    return specs
+
+
+def test_every_outcome_has_one_record_and_reaches_the_evaluator(cand_run, tmp_path, monkeypatch, capsys):
+    specs = _four_outcomes(cand_run, tmp_path, monkeypatch, capsys)
+    before = _tree(_dir(tmp_path))
+    result, out, _ = _freeze_export(specs, tmp_path, capsys)
+    assert {name: value for name, value in _tree(_dir(tmp_path)).items() if name != "MANIFEST.json"} == before
+    assert (result["assigned"], result["verifier_outputs"], result["operational_failures"]) == (4, 4, 3)
+    marker, accounting = _lines(Path(result["completion"]))[0], _lines(Path(result["accounting"]))
+    assert (marker["export_format"], marker["operational_failures"]) == ("b1_export/2", 3)
+    assert marker["assigned"] == marker["accounting"]["records"] == marker["verifier_outputs"]["records"] == 4
+    assert {row["accounting_format"] for row in accounting} == {"b1_accounting/2"}
+    assert [row["outcome"] for row in accounting] == [
+        "VERDICT", "INVALID_OUTPUT", "CONTEXT_REJECTED", "TRANSPORT_EXHAUSTED"]
+    rows, outputs = _lines(out), load_verifier_outputs([out])
+    assert [row["candidate_id"] for row in rows] == [row["candidate_id"] for row in accounting]
+    assert [row["llm"]["parse_status"] for row in rows] == ["OK", "PARSE_ERROR", "NO_REPLY", "NO_REPLY"]
+    assert [row["trace"][0]["detail"] for row in rows[2:]] == ["CONTEXT_REJECTED", "TRANSPORT_EXHAUSTED"]
+    assert [(o.verdict, o.operational_failure) for o in outputs] == [("REJECT", False)] + [("ABSTAIN", True)] * 3
+
+
+def test_frozen_run_is_exported_again_without_overwriting_the_old_export(specs, tmp_path, monkeypatch, capsys):
+    _, argv = _frozen(specs, tmp_path, capsys)
+    old = tmp_path / "x.accounting.jsonl"
+    old.write_bytes(b'{"accounting_format":"b1_accounting/1"}\n')
+    monkeypatch.setattr(judge_run, "make_client", pytest.fail)  # no inference
+    assert judge_run.main(argv) == 2
+    assert "never overwritten" in capsys.readouterr().err and old.read_bytes().endswith(b'/1"}\n')
+    argv[argv.index("--out") + 1] = str(tmp_path / "x_v11.jsonl")
+    assert judge_run.main(argv) == 0
+    assert len(load_verifier_outputs([tmp_path / "x_v11.jsonl"])) == 3
+
+
+@pytest.mark.parametrize("ids", [["a"], ["a", "a"], ["a", "b", "b"], ["a", "c"], ["a", "b", "c"]])
+def test_export_coverage_check_rejects_gaps_and_repeats(ids):
+    good, bad = [{"candidate_id": "a"}, {"candidate_id": "b"}], [{"candidate_id": cid} for cid in ids]
+    judge_run._check_coverage(["a", "b"], good, good)
+    for rows, outputs, name in ((bad, good, "accounting"), (good, bad, "verifier outputs")):
+        with pytest.raises(judge_run.JudgeRunError, match=f"{name} must cover"):
+            judge_run._check_coverage(["a", "b"], rows, outputs)
+
+
+@pytest.mark.parametrize(("problem", "message"), [
+    ("missing line", "SHA-256 differs"), ("repeated line", "SHA-256 differs"), ("no export file", "no x.export.json"),
+    ("repinned missing line", "2 records"), ("hidden failure", "operational failures"),
+    ("old export format", "not a complete b1_export/2"), ("mixed versions", "mixed with an older version"),
+    ("both versions", "duplicate verifier output"), ("accounting", "accounting line is not a verifier output"),
+])
+def test_evaluator_refuses_incomplete_or_double_b1_files(specs, tmp_path, capsys, problem, message):
+    out, argv = _frozen(specs, tmp_path, capsys)
+    assert judge_run.main(argv) == 0
+    capsys.readouterr()
+    assert len(load_verifier_outputs([out])) == 3
+    marker_path, lines, paths = tmp_path / "x.export.json", out.read_bytes().splitlines(keepends=True), [out]
+    marker = json.loads(marker_path.read_text(encoding="utf-8"))
+    if problem == "missing line":
+        out.write_bytes(b"".join(lines[1:]))
+    elif problem == "repeated line":
+        out.write_bytes(b"".join([*lines, lines[0]]))
+    elif problem == "no export file":
+        marker_path.unlink()
+    elif problem == "repinned missing line":
+        out.write_bytes(b"".join(lines[1:]))
+        marker["verifier_outputs"]["sha256"] = sha256(out.read_bytes())
+    elif problem == "hidden failure":
+        marker["operational_failures"] = 1
+    elif problem == "old export format":
+        marker["export_format"] = "b1_export/1"
+    elif problem == "accounting":
+        paths.append(tmp_path / "x.accounting.jsonl")
+    else:
+        old = {**json.loads(lines[0]), "schema_version": "verifier_output/1.0"}
+        if problem == "mixed versions":
+            old["candidate_id"] = "candidate of another run"
+        (tmp_path / "old.jsonl").write_bytes(canonical_json(old) + b"\n")
+        paths.append(tmp_path / "old.jsonl")
+    if marker_path.exists():
+        marker_path.write_bytes(canonical_json(marker))
+    with pytest.raises(ValueError, match=message):
+        load_verifier_outputs(paths)
 
 
 def test_resume_with_a_different_identity_is_refused(specs, tmp_path, capsys):
