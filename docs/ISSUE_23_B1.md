@@ -1,6 +1,6 @@
 # Issue #23: B1 LLM-as-a-Judge (GPT-OSS 20B)
 
-> Trạng thái: cấu hình đã được **duyệt tạm**. Ba mục chính sách dùng chung vẫn chờ nhóm duyệt (§7), và prompt chờ duyệt nội dung. Chưa chạy inference thật.
+> Trạng thái (28/12): Linh đã kiểm prompt, parser và phần cách ly gold trong review #78, và đồng ý hướng D-09. D-09 làm ở PR riêng theo [D09_MIGRATION_PLAN.md](D09_MIGRATION_PLAN.md). Chưa chạy inference thật.
 
 ## 1. Ngữ nghĩa của B1
 
@@ -39,7 +39,7 @@ Ngoài ra, `num_ctx` 8192 trong pre-register không khả thi: user prompt DEV d
 ### Preflight bắt buộc trước DEV
 
 `run` (namespace `dev`) cần `--preflight-run-id`. Runner chỉ chạy khi preflight đó thỏa cả bốn điều kiện:
-1. Cùng cấu hình: verifier, model và digest, backend, chi tiết model, prompt, `llm_config`, giới hạn attempt, timeout, input và các run candidate.
+1. Cùng cấu hình: verifier, model và digest, backend, chi tiết model, prompt, `llm_config`, giới hạn attempt, timeout, dataset, split, input và các run candidate. Vì vậy preflight trên D3 không dùng được cho G2 DEV.
 2. `context_guard.json` hợp lệ, `passed: true` và có `guard_identity_hash` khớp model, digest, backend và config.
 3. Mọi candidate của preflight ở trạng thái `judged`, không có reply `TRUNCATED`.
 4. **Mọi** reply của preflight báo `context_length` thật (từ `/api/ps`) là số nguyên bằng `num_ctx`. Thiếu (`null`), sai kiểu (chuỗi, số thực, boolean) hay khác giá trị đều chặn DEV; giá trị thiếu không bị lọc bỏ trước khi kiểm.
@@ -55,6 +55,32 @@ Summary của `preflight` và `run` báo:
 - `max_prompt_tokens`, `max_output_tokens`.
 
 Notebook kiểm các giá trị này sau preflight và sau DEV.
+
+### Chặn TEST
+
+`preflight` và `run` đọc split bằng `runner.load_split()` (cùng file và cùng quy tắc với runner #30) và kiểm **mọi** record trong các file `--inputs`, trước khi nạp candidate, gọi model hay tạo thư mục run.
+
+| Tình huống | Kết quả |
+|---|---|
+| Có ít nhất một record TEST, không có `--allow-test` | Từ chối cả lệnh, kể cả khi không candidate nào dùng record đó |
+| Input trộn DEV và TEST | Từ chối, kể cả khi có `--allow-test` |
+| File split thiếu, hỏng, thiếu khóa, hoặc một mã nằm ở hai split | Từ chối |
+| Record không có mã công ty, hoặc mã không thuộc split nào | Từ chối |
+| Record tự khai `split` khác file split, hoặc `table_id` thuộc mã khác | Từ chối |
+
+`--allow-test` chỉ dành cho lượt chạy khóa cuối cùng sau tag phương pháp. Với judge thật, cờ này còn phải đi cùng `--dataset g2-test`, và kết quả nằm ở namespace `test`. `--split-file` chỉ dùng được với judge giả; judge thật luôn dùng `data/splits/g2_ticker_split.json`.
+
+### Tách D3 và G2
+
+Judge thật phải khai `--dataset`:
+
+| Dataset | Dữ liệu được nhận | Mục đích |
+|---|---|---|
+| `d3` | Đúng file input pilot đã ghim và run candidate `pilot_pr52_01398f3184e7` | Preflight và hồi quy |
+| `g2-dev` | Input DEV; không nhận input, run hay prompt generator của D3; mọi run candidate cùng một prompt | DEV chính thức |
+| `g2-test` | Như trên, cho TEST | Khóa |
+
+`dataset`, `split` và hash của bảng mã → split nằm trong identity của run và trong điều kiện khớp preflight; file hoàn tất ghi `dataset` và `split`. `--inputs` lặp lại được, mỗi file kèm SHA-256, nên QA và U của G2 DEV nằm trong cùng một run.
 
 ## 3. Reason code
 
@@ -137,7 +163,7 @@ Trạng thái của mỗi candidate được dựng lại từ ba file log:
 
 ## 5. Đầu ra
 
-**Bố cục cache candidate.** Manifest `candidate_run/2` gắn run với đường dẫn `<namespace>/<dataset_version>/<run_id>`. `stage` (hoặc `stage_frozen_runs`) chép run và giữ nguyên ba thành phần này; manifest hash được kiểm ở cả nguồn lẫn đích. Bản chép phẳng sẽ không nạp được.
+**Bố cục cache candidate.** Manifest `candidate_run/2` gắn run với đường dẫn `<namespace>/<dataset_version>/<run_id>`. `stage` (hoặc `stage_frozen_runs`) nhận thư mục run ở bất kỳ chỗ nào dưới `--from-root`, kể cả dạng phẳng `candidates/<run_id>/` hay sau một shortcut của Drive. Nó kiểm hash manifest ở nguồn, lấy ba thành phần từ chính manifest đó, chép sang đúng bố cục rồi nạp lại bản chép để kiểm mọi hash. Nguồn chỉ được đọc.
 
 `export` cần một run đã freeze và nhận đầy đủ các run candidate đã ghim. Nó ghi ba file theo thứ tự:
 
@@ -156,7 +182,7 @@ Trạng thái của mỗi candidate được dựng lại từ ba file log:
    - Các trường khác: `sent_calls`, `parse_status`, `verifier_output_exported`, và `proposed_operational_verdict` (`ABSTAIN` + `VERIFIER_OUTPUT_INVALID` cho mọi outcome khác `VERDICT`).
    - Export dừng nếu accounting không phủ đủ các candidate được giao.
 
-3. **File hoàn tất** (`<out stem>.export.json`, định dạng `b1_export/1`), ghi cuối cùng. File gồm `complete: true`, hash manifest của judge run, các run candidate, và tên, SHA-256, số bản ghi của hai file trên. Bên dùng kết quả phải kiểm file này.
+3. **File hoàn tất** (`<out stem>.export.json`, định dạng `b1_export/1`), ghi cuối cùng. File gồm `complete: true`, `dataset`, `split`, hash manifest của judge run, các run candidate, và tên, SHA-256, số bản ghi của hai file trên. Bên dùng kết quả phải kiểm file này.
 
 Mỗi file được publish nguyên tử và không bao giờ bị ghi đè. Nội dung là tất định: `created_at` lấy `frozen_at` của manifest. Nhờ vậy, nếu export bị ngắt giữa chừng thì chạy lại sẽ dùng lại file đã có **khi và chỉ khi trùng từng byte**, rồi ghi tiếp phần còn thiếu. File đã có mà khác nội dung thì export dừng.
 
@@ -167,26 +193,23 @@ Như vậy reply không hợp lệ và lỗi vận chuyển **không bị loại
 Chạy offline với judge giả:
 ```bash
 python -m src.generation.run_generation run --model mock-phase-a --run-id demo --limit 3   # in ra thư mục run và manifest hash
-python -m src.verifiers.judge_run run --mock --run <run_dir>=<manifest_hash> --inputs tests/fixtures/qa_inputs_phase_a.jsonl=<sha256> --run-id demo
+python -m src.verifiers.judge_run run --mock --run <run_dir>=<manifest_hash> --inputs tests/fixtures/qa_inputs_phase_a.jsonl=<sha256> --split-file tests/fixtures/split_phase_a.json --run-id demo
 python -m src.verifiers.judge_run freeze --run-dir outputs/b1/mock/demo
 python -m src.verifiers.judge_run export --run-dir outputs/b1/mock/demo --expected-manifest-hash <hash> --run <run_dir>=<manifest_hash> --out outputs/b1/mock/demo/verifier_outputs.jsonl
 python -m src.verifiers.judge_run restore --mirror-dir <mirror> --out-root outputs/b1 --namespace mock --run-id demo
-python -m src.verifiers.judge_run stage --from-root <cache root> --to-root <đích> --run <namespace>/<dataset_version>/<run_id>=<manifest_hash>
+python -m src.verifiers.judge_run stage --from-root <cache root> --to-root <đích> --run <thư mục run dưới cache root>=<manifest_hash>
 # Thật (Colab): preflight trước, rồi DEV với --preflight-run-id
-python -m src.verifiers.judge_run preflight --run-id <pf> ...
-python -m src.verifiers.judge_run run --run-id <dev> --preflight-run-id <pf> ...
+python -m src.verifiers.judge_run preflight --dataset g2-dev --run-id <pf> ...
+python -m src.verifiers.judge_run run --dataset g2-dev --run-id <dev> --preflight-run-id <pf> ...
 ```
 
 Các lệnh trên Colab có trong notebook.
 
-## 7. Chờ nhóm duyệt
+## 7. Quyết định và việc còn mở
 
-1. **Contract cho lỗi vận hành.** Đề xuất: ghi `verifier_output` với `ABSTAIN` + `VERIFIER_OUTPUT_INVALID` cho `INVALID_OUTPUT`, `TRANSPORT_EXHAUSTED` và `CONTEXT_REJECTED`.
-   - Việc này cần đổi schema dùng chung: thêm code vào enum, và với lỗi vận chuyển cần cho phép khối `llm` không có reply, vì `parse_status` hiện không có giá trị cho trường hợp này.
-   - Đây là D-09 và cần Linh duyệt cùng một lần nâng phiên bản policy.
-   - Cách thay thế: giữ accounting làm contract chính thức và để evaluator đọc thêm file này.
-2. **Evaluator (cần phối hợp).** Evaluator hiện chỉ đọc `verifier_output`, nên nếu chỉ đưa file verifier output vào thì các candidate lỗi vận hành sẽ bị thiếu. Cần sửa evaluator để đọc file hoàn tất và accounting, và báo lỗi khi số candidate không khớp. Cần quyết định cách tính mẫu số coverage/FAR/FRR cho các dòng accounting không có output. Đề xuất: tính như ABSTAIN.
-3. **Prompt `b1_judge_vi_v1`** (hash `cceed2…`). Cần duyệt nội dung, contract đầu vào và contract đầu ra.
+1. **D-09 (Linh đồng ý ngày 26/12).** Reply không hợp lệ và lỗi vận hành sẽ thành `ABSTAIN` + `VERIFIER_OUTPUT_INVALID` trong `verifier_output/1.1`, tính vào coverage và báo số lượng riêng. Làm ở PR riêng sau #78. Hai điểm cần Linh xác nhận nằm ở mục 6 của [D09_MIGRATION_PLAN.md](D09_MIGRATION_PLAN.md).
+2. **Trước khi có D-09**, các candidate đó chỉ nằm trong accounting, và evaluator báo chúng ở `missing_outputs`. Chưa dùng số B1 cho đánh giá chính thức.
+3. **Reason code.** B1 liệt kê mọi mã, còn P1 theo P8 là "một lỗi một mã". Verdict không bị ảnh hưởng; paper ghi rõ khi so sánh theo mã.
 4. **Điểm lệch D-16/D-17** ở §2. Cần nhóm ghi nhận.
 
 ## 8. Giới hạn
@@ -197,30 +220,57 @@ Các lệnh trên Colab có trong notebook.
 
 ## 9. Handoff Colab
 
-Notebook `notebooks/b1_gpt_oss_colab.ipynb` đã ghim sẵn mọi tham số: `REPO_URL`, `COMMIT = 1732b942a3cb4e6141c211ed29e2a49199c3974b`, `PROMPT_SHA256 = sha256:cceed242…e820`, `gpt-oss:20b`, Ollama 0.40.22, `think=low`, `num_ctx` 32768, `max_tokens` 4096, timeout 900 giây, cùng hash của hai run frozen và của file input. Người chạy không cần sửa gì.
+Notebook `notebooks/b1_gpt_oss_colab.ipynb` ghim cấu hình judge (`gpt-oss:20b`, Ollama 0.40.22, `think=low`, `num_ctx` 32768, `max_tokens` 4096, timeout 900 giây) và `PROMPT_SHA256`. Phần dữ liệu là tham số ở cell 1.
 
-**Phụ thuộc.** PR #74 (B0) đã merge vào main (`32058d2`), và nhánh này đã rebase lên đó; commit nguồn `1732b94` có nội dung giống hệt `91f823a` đã review. Kết quả DEV chỉ được dùng cho đánh giá chính thức khi nhóm đã chốt D-09 (`VERIFIER_OUTPUT_INVALID`) và cách evaluator đọc file accounting cùng file hoàn tất.
+### Ghim commit
 
-### Tải lên Drive (đúng 7 file, giữ nguyên cấu trúc)
+`COMMIT` đang là `None`, nên notebook dừng ngay ở cell 1. Sau khi #78 squash-merge:
+1. Lấy SHA thật: `git fetch origin && git log -1 --format=%H origin/main` (kiểm đúng là commit của #78).
+2. Mở một PR nhỏ chỉ sửa dòng `COMMIT`. Nếu chạy `g2-dev`, commit được ghim phải nằm sau cả #83, vì split v1.1 và input DEV lấy từ repo.
 
-Lấy từ `data/` của worktree chứa các run frozen của Issue #14:
+Cell 4 từ chối mọi commit không nằm trên `origin/main`.
+
+### Tham số dữ liệu (cell 1)
+
+| Tham số | Ý nghĩa |
+|---|---|
+| `DATASET` | `d3` hoặc `g2-dev` |
+| `DRIVE_ROOT` | Thư mục `lm02_private`. `None`: cell 3 tự dò |
+| `RESULTS_ROOT` | Nơi ghi kết quả, trong My Drive của người chạy; không được nằm trong thư mục dùng chung |
+| `PROFILES[...]["inputs"]` | `drive:<đường dẫn>` hoặc `repo:<đường dẫn>` kèm SHA-256 |
+| `PROFILES[...]["runs"]` | Thư mục run dưới `DRIVE_ROOT` kèm SHA-256 của `MANIFEST.json` |
+| `PROFILES[...]["generator_prompt"]` | Tên prompt generator đúng như trong manifest |
+| `PROFILES[...]["run_id"]`, `["preflight_id"]` | Run ID riêng cho từng dataset |
+
+Profile `d3` đã đủ. Profile `g2-dev` còn trống hash, run và tên prompt: các artifact đó chưa có, và notebook từ chối chạy khi còn thiếu. Kết quả, cache và snapshot nằm ở thư mục riêng theo `DATASET`.
+
+### Gắn Drive
+
+Thư mục dữ liệu do nhóm chia sẻ riêng (hỏi Long lấy link; không ghi link vào repo công khai). Bố cục hiện có:
 
 ```
-MyDrive/lm02_private/
-├── candidates/official/pilot_pr52_01398f3184e7/
-│   ├── issue14-official-v2-qwen-02/   MANIFEST.json, candidates.jsonl, attempts.jsonl
-│   └── issue14-official-v2-gemma-01/  MANIFEST.json, candidates.jsonl, attempts.jsonl
+LM02_H8_D10_private/lm02_private/
 ├── inputs/qa_inputs.jsonl
-└── b1_results/                        (notebook tự tạo)
+└── candidates/
+    ├── issue14-official-v2-qwen-02/   MANIFEST.json, candidates.jsonl, attempts.jsonl
+    └── issue14-official-v2-gemma-01/  MANIFEST.json, candidates.jsonl, attempts.jsonl
 ```
 
-Không tải gold, nhãn, dữ liệu TEST hay run `qwen-01` (run bị dừng giữa chừng). Cell 7 kiểm hash của manifest và của input, và từ chối thư mục bị làm phẳng.
+1. Đăng nhập Colab bằng đúng tài khoản Google đã được chia sẻ. Thư mục nằm ở **Shared with me**, nên Colab chưa thấy nó.
+2. Trên drive.google.com, chuột phải vào `LM02_H8_D10_private` (hoặc `lm02_private`) → **Organize** → **Add shortcut** → **My Drive**. Thao tác này không chép dữ liệu và không đổi quyền chia sẻ.
+3. Chạy cell 3. Nó mount Drive và tìm `lm02_private` trong `MyDrive` lẫn `.shortcut-targets-by-id`. Không thấy, hoặc thấy nhiều hơn một, thì cell dừng; khi đó đặt `DRIVE_ROOT` bằng tay.
+4. Cell 7 chép dữ liệu sang đĩa cục bộ và kiểm mọi hash. Thư mục dùng chung chỉ được đọc.
+
+Không đưa lên Drive gold, nhãn, dữ liệu TEST hay run `qwen-01` (run bị dừng giữa chừng).
+
+**Chưa kiểm trên Drive thật.** Máy phát triển không truy cập được thư mục này. Phần stage đã kiểm offline với bản cục bộ của đúng hai run D3 (cùng manifest hash), xếp phẳng như trên.
 
 ### Chạy
 
-1. Mở notebook từ GitHub ở nhánh `long/23-b1-llm-judge`. Chọn **Runtime → GPU L4 hoặc A100** (VRAM ≥ 16 GB).
-2. Chạy cell 1–10. Ở cell 4, nhập token GitHub nếu repo riêng tư. Ở cell 6, lần pull đầu tiên ghi digest thật vào `b1_results/model_digest.json`, và mọi lần sau phải ra đúng digest đó.
+1. Mở notebook từ `main`. Chọn **Runtime → GPU L4 hoặc A100** (VRAM ≥ 16 GB) và đặt `DATASET`.
+2. Chạy cell 1–10. Ở cell 4, để trống token vì repo công khai. Ở cell 6, lần pull đầu tiên ghi digest thật vào `RESULTS_ROOT/model_digest.json`, và mọi lần sau, ở cả hai dataset, phải ra đúng digest đó.
 3. **Preflight đạt** khi cell 10 không có assert nào thất bại, cụ thể:
+   - `dataset` và `split` đúng (`DEV`);
    - `guard == "passed"`;
    - `truncated == 0`;
    - `by_state == {"judged": 2}`;
@@ -229,13 +279,13 @@ Không tải gold, nhãn, dữ liệu TEST hay run `qwen-01` (run bị dừng gi
    - `context_length == [32768]`;
    - `max_prompt_tokens + 4096 ≤ 32768`.
 
-   Nếu không đạt thì dừng và báo lại, không chạy DEV.
-4. Cell 11 chạy DEV với `--preflight-run-id`. Runner tự từ chối nếu preflight không đạt hoặc khác cấu hình.
-5. Cell 12 làm freeze và export. Kết quả nằm ở `b1_results/final/b1-gptoss20b-dev-01/`, kèm `*.accounting.jsonl` và `*.export.json`.
+   Nếu không đạt thì dừng và báo lại, không chạy tiếp.
+4. Cell 11 chạy run chính với `--preflight-run-id`. Runner tự từ chối nếu preflight không đạt, khác cấu hình hoặc khác dataset.
+5. Cell 12 làm freeze và export. Kết quả nằm ở `RESULTS_ROOT/<DATASET>/final/<RUN_ID>/`, kèm `*.accounting.jsonl` và `*.export.json`.
 
 ### Khi mất runtime
 
-- Chạy lại từ cell 1. Cell 9 tự khôi phục snapshot mới nhất từ `b1_results/mirror`, sau đó chạy lại cell 10 hoặc 11. Reply đã nhận không bị gửi lại, và mỗi candidate được gửi tối đa 3 lần tính cả qua các lần resume.
+- Chạy lại từ cell 1. Cell 9 tự khôi phục snapshot mới nhất từ `RESULTS_ROOT/<DATASET>/mirror`, sau đó chạy lại cell 10 hoặc 11. Reply đã nhận không bị gửi lại, và mỗi candidate được gửi tối đa 3 lần tính cả qua các lần resume.
 - Runner báo "started but has no recorded outcome": ghi lại sự việc, đặt `RECORD_INTERRUPTED = True`, chạy lại, rồi trả cờ về `False`.
 - Runner báo "behind or diverges", SHA sai hoặc digest khác: không xóa `mirror`, dừng lại và báo.
 - Export bị ngắt: chạy lại cell 12. File đã có chỉ được dùng lại khi trùng từng byte.

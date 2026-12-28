@@ -35,6 +35,18 @@ not an extension of the newest snapshot, or that is missing while the mirror has
 is refused. A real-judge preflight also records the no-truncation context guard in
 ``context_guard.json``.
 
+Split guard: every record of every ``--inputs`` file is placed by ticker with
+``runner.load_split`` (the split policy of #72), before any candidate, model or run file is
+touched. One TEST record refuses the whole command unless ``--allow-test`` is given, which is
+for the final locked run after the method tag only. A missing or inconsistent split file, a
+record without a ticker, a ticker in no split, or a record whose own metadata contradicts the
+split file is an error. A real judge always uses the repository split file.
+
+Dataset guard: a real run names its ``--dataset`` (``d3``: the pilot regression set;
+``g2-dev``: official G2 DEV; ``g2-test``: locked). Pinned inputs and candidate runs must belong
+to it, so D3 and G2 never share a run; dataset and split are part of the run identity, of the
+preflight match and of the export completion file.
+
 ``export`` writes verifier_output/1.0 records for the parsed judgments of a frozen run and
 an accounting file with exactly one line per assigned candidate. Invalid replies and
 operational failures appear only in the accounting until their verifier_output contract
@@ -57,13 +69,18 @@ from pathlib import Path
 
 from jsonschema import ValidationError
 
-from src.generation.cache import SAFE_COMPONENT, load_frozen_run
+from src.generation.cache import SAFE_COMPONENT, load_frozen_run, run_path
 from src.generation.contracts import (
     canonical_json,
     json_hash,
     sha256,
     strict_json,
     utc_now,
+)
+from src.generation.input_builder import (
+    PILOT_PROMPT_SHA256,
+    PILOT_SHA256,
+    PILOT_VERSION,
 )
 from src.generation.mock_client import MockModelClient
 from src.generation.model_client import GenerationConfig, ModelCallError
@@ -80,9 +97,11 @@ from src.verifiers.llm_judge import (
     runtime_record,
     to_verifier_output,
 )
+from src.verifiers.runner import SPLIT_FILE, load_split
 
 RUN_FORMAT = "b1_judge_run/1"
-NAMESPACES = ("mock", "preflight", "dev")
+NAMESPACES = ("mock", "preflight", "dev", "test")
+DATASET_SPLITS = {"d3": "DEV", "g2-dev": "DEV", "g2-test": "TEST"}
 VERIFIER_VERSION = "B1_v0.1"
 JUDGE_MODEL = "gpt-oss:20b"
 MOCK_JUDGE = "mock-b1-judge"
@@ -102,8 +121,10 @@ LOGS = (ATTEMPTS, JUDGMENTS, FAILURES)
 GUARD_KEYS = ("model_id", "model_digest", "backend", "config")
 PREFLIGHT_KEYS = (
     "verifier_id", "verifier_version", "model_id", "model_digest", "backend", "model_details", "prompt_version",
-    "prompt_hash", "config", "transport_attempt_limit", "timeout_seconds", "visible_inputs", "candidate_runs",
+    "prompt_hash", "config", "transport_attempt_limit", "timeout_seconds", "dataset", "split", "split_map_hash",
+    "visible_inputs", "candidate_runs",
 )
+SAFE_FILE = re.compile(r"[a-z_]+\.jsonl")
 SNAPSHOT_DIR = re.compile(r"snap-(\d{6})")
 _sleep = time.sleep
 VOLATILE = ("created_at", "host")
@@ -123,26 +144,87 @@ def _pin(spec, what):
     return Path(path), digest if digest.startswith("sha256:") else "sha256:" + digest
 
 
-def load_inputs(spec):
-    """Visible inputs by question_id from a JSONL file pinned by its SHA-256."""
-    path, expected = _pin(spec, "--inputs")
-    blob = path.read_bytes()
-    if sha256(blob) != expected:
-        raise JudgeRunError("visible input SHA-256 differs from the pinned value")
-    records = {}
-    for number, line in enumerate(blob.decode("utf-8").splitlines(), 1):
-        if not line.strip():
-            continue
-        try:
-            record = strict_json(line)
-        except (ValueError, RecursionError):
-            raise JudgeRunError(f"visible input line {number} is not strict JSON") from None
-        if not isinstance(record, dict) or not isinstance(record.get("question_id"), str):
-            raise JudgeRunError(f"visible input line {number} has no question_id")
-        if record["question_id"] in records:
-            raise JudgeRunError(f"duplicate question_id on visible input line {number}")
-        records[record["question_id"]] = record
-    return records, {"file_name": path.name, "sha256": expected}
+def load_inputs(specs):
+    """Visible inputs by question_id from JSONL files, each pinned by its SHA-256."""
+    records, pins = {}, []
+    for spec in specs:
+        path, expected = _pin(spec, "--inputs")
+        blob = path.read_bytes()
+        if sha256(blob) != expected:
+            raise JudgeRunError(f"{path.name}: visible input SHA-256 differs from the pinned value")
+        for number, line in enumerate(blob.decode("utf-8").splitlines(), 1):
+            if not line.strip():
+                continue
+            where = f"{path.name}: visible input line {number}"
+            try:
+                record = strict_json(line)
+            except (ValueError, RecursionError):
+                raise JudgeRunError(f"{where} is not strict JSON") from None
+            if not isinstance(record, dict) or not isinstance(record.get("question_id"), str):
+                raise JudgeRunError(f"{where} has no question_id")
+            if record["question_id"] in records:
+                raise JudgeRunError(f"{where} repeats question_id {record['question_id']!r}")
+            records[record["question_id"]] = record
+        pins.append({"file_name": path.name, "sha256": expected})
+    return records, pins
+
+
+def _split_of_record(record, split_of):
+    """The split of one visible input by its ticker; contradictory metadata is an error."""
+    qid, context = record["question_id"], record.get("visible_context")
+    ticker = context.get("ticker") if isinstance(context, dict) else None
+    if not isinstance(ticker, str) or not ticker:
+        raise JudgeRunError(f"question {qid!r} has no ticker, so its split is unknown")
+    split = split_of.get(ticker)
+    if split is None:
+        raise JudgeRunError(f"question {qid!r}: ticker {ticker!r} is in no split")
+    # table_id is "<ticker>_<statement>_<years>" in the project exports.
+    table = context.get("table_id")
+    table_ticker = table.split("_")[0] if isinstance(table, str) else ticker
+    if table_ticker != ticker and table_ticker in split_of:
+        raise JudgeRunError(f"question {qid!r}: table {table!r} does not belong to ticker {ticker!r}")
+    for holder in (record, context):
+        if "split" in holder and holder["split"] != split:
+            raise JudgeRunError(f"question {qid!r} declares split {holder['split']!r}, the split file says {split}")
+    return split
+
+
+def check_split(inputs, split_file, *, allow_test=False):
+    """``(split, split map hash)`` of the visible inputs; TEST is refused unless explicitly allowed."""
+    try:
+        split_of = load_split(split_file)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise JudgeRunError(f"split file {split_file} is missing or inconsistent: {exc!r}") from exc
+    if not inputs:
+        raise JudgeRunError("no visible inputs")
+    found = Counter(_split_of_record(record, split_of) for record in inputs.values())
+    if found["TEST"] and not allow_test:
+        raise JudgeRunError(f"{found['TEST']} of {len(inputs)} visible inputs are TEST; TEST is locked: "
+                            "--allow-test is only for the final run after the method tag")
+    if len(found) != 1:
+        raise JudgeRunError(f"visible inputs mix splits {dict(found)}; a judge run covers one split")
+    # The mapping, not the file bytes: independent of checkout line endings and notes.
+    return next(iter(found)), json_hash(split_of)
+
+
+def check_dataset(dataset, split, input_pins, candidate_runs):
+    """The pinned inputs and candidate runs belong to the named dataset (D3 and G2 never mix)."""
+    if DATASET_SPLITS[dataset] != split:
+        raise JudgeRunError(f"dataset {dataset} is {DATASET_SPLITS[dataset]}, but the visible inputs are {split}")
+    if dataset == "d3":
+        if any(pin["sha256"] != PILOT_SHA256 for pin in input_pins):
+            raise JudgeRunError("dataset d3 accepts only the pinned pilot inputs")
+        if any(run["dataset_version"] != PILOT_VERSION for run in candidate_runs):
+            raise JudgeRunError(f"dataset d3 accepts only candidate runs of {PILOT_VERSION}")
+        return
+    if any(pin["sha256"] == PILOT_SHA256 for pin in input_pins) or any(
+        run["dataset_version"] == PILOT_VERSION or run["prompt_version"] in PILOT_PROMPT_SHA256
+        for run in candidate_runs
+    ):
+        raise JudgeRunError(f"dataset {dataset} refuses D3 pilot inputs, candidate runs and generator prompts")
+    prompts = {(run["prompt_version"], run["prompt_hash"]) for run in candidate_runs}
+    if len(prompts) != 1:
+        raise JudgeRunError(f"candidate runs of {dataset} use different generator prompts: {sorted(prompts)}")
 
 
 def load_candidates(run_specs):
@@ -158,28 +240,51 @@ def load_candidates(run_specs):
                 raise JudgeRunError(f"duplicate candidate_id {record['candidate_id']!r} across runs")
             seen.add(record["candidate_id"])
             candidates.append(record)
-        runs.append({"run_id": manifest["identity"]["run_id"], "model_id": manifest["identity"]["model_id"],
-                     "manifest_hash": digest, "candidates": len(records)})
+        identity = manifest["identity"]
+        runs.append({"run_id": identity["run_id"], "model_id": identity["model_id"], "namespace": manifest["namespace"],
+                     "dataset_version": identity["dataset_version"], "prompt_version": identity["prompt_version"],
+                     "prompt_hash": identity["prompt_hash"], "manifest_hash": digest, "candidates": len(records)})
     return candidates, runs
 
 
 def stage_frozen_runs(source_root, dest_root, specs):
-    """Copy frozen runs keeping ``<namespace>/<dataset_version>/<run_id>``; returns ``--run`` specs.
+    """Copy frozen runs to ``<namespace>/<dataset_version>/<run_id>``; returns ``--run`` specs.
 
-    candidate_run/2 manifests bind a run to that path, so a run copied anywhere else no longer
-    loads. Each ``REL=SHA256`` is verified at the source and again at the destination.
+    candidate_run/2 manifests bind a run to that path. The source may be stored flat or under a
+    symlink (a Drive shortcut), where ``load_frozen_run`` cannot open it, so each ``DIR=SHA256``
+    is checked by its manifest hash and the target path comes from that manifest; the copy is
+    then fully verified. The source is only read.
     """
     staged = []
     for spec in specs:
         rel, expected = _pin(spec, "--run")
-        if rel.is_absolute() or len(rel.parts) != 3 or not all(SAFE_COMPONENT.fullmatch(p) for p in rel.parts):
-            raise JudgeRunError(f"{rel} must be <namespace>/<dataset_version>/<run_id>")
-        source, target = Path(source_root) / rel, Path(dest_root) / rel
-        load_frozen_run(source, expected_manifest_hash=expected)
+        if rel.is_absolute() or ".." in rel.parts:
+            raise JudgeRunError(f"{rel} must be a directory below the source root")
+        source = Path(source_root) / rel
+        blob = (source / MANIFEST).read_bytes()
+        if sha256(blob) != expected:
+            raise JudgeRunError(f"{rel}: manifest SHA-256 mismatch at the source")
+        try:
+            manifest = strict_json(blob.decode("utf-8"))
+            identity, files = manifest["identity"], sorted(manifest["files"])
+            target = run_path(Path(dest_root).resolve(), manifest["namespace"], identity["dataset_version"],
+                              identity["run_id"])
+        except (KeyError, TypeError) as exc:
+            raise JudgeRunError(f"{rel}: not a candidate run manifest") from exc
+        if not all(SAFE_FILE.fullmatch(name) for name in files):
+            raise JudgeRunError(f"{rel}: unsafe file name in the manifest")
         if not target.exists():
-            staging = target.with_name(f".{target.name}.staging-{uuid.uuid4().hex}")
-            shutil.copytree(source, staging)
-            os.rename(staging, target)
+            pending = target.with_name(f".{target.name}.staging-{uuid.uuid4().hex}")
+            pending.mkdir(parents=True)
+            try:
+                for name in (MANIFEST, *files):
+                    shutil.copyfile(source / name, pending / name)
+                    if name != MANIFEST and sha256((pending / name).read_bytes()) != manifest["files"][name]:
+                        raise JudgeRunError(f"{rel}: SHA-256 mismatch for {name}")
+                os.rename(pending, target)
+            except BaseException:
+                shutil.rmtree(pending, ignore_errors=True)
+                raise
         load_frozen_run(target, expected_manifest_hash=expected)
         staged.append(f"{target}={expected}")
     return staged
@@ -519,8 +624,17 @@ def judge(args):
         raise JudgeRunError("the mock judge writes only to the mock namespace")
     if args.model != MOCK_JUDGE and args.namespace == "mock":
         raise JudgeRunError("a real judge never writes to the mock namespace")
-    inputs, input_pin = load_inputs(args.inputs)
+    if args.model != MOCK_JUDGE and args.split_file is not None:
+        raise JudgeRunError("--split-file is only for the mock judge; a real judge uses the repository split file")
+    if args.model != MOCK_JUDGE and args.dataset is None:
+        raise JudgeRunError(f"a real judge requires --dataset, one of {', '.join(DATASET_SPLITS)}")
+    inputs, input_pins = load_inputs(args.inputs)
+    split, split_map_hash = check_split(inputs, args.split_file or SPLIT_FILE, allow_test=args.allow_test)
+    if args.namespace == "dev" and split == "TEST":
+        args.namespace = "test"
     candidates, candidate_runs = load_candidates(args.run)
+    if args.dataset is not None:
+        check_dataset(args.dataset, split, input_pins, candidate_runs)
     if args.largest_first:
         candidates.sort(key=lambda c: -len(canonical_json(inputs.get(c["question_id"], {}))))
     if args.limit is not None:
@@ -538,10 +652,11 @@ def judge(args):
         "model_digest": digest, "backend": backend, "model_details": details,
         "prompt_version": PROMPT_VERSION, "prompt_hash": prompt_hash(), "config": config,
         "transport_attempt_limit": TRANSPORT_ATTEMPTS, "timeout_seconds": args.timeout_seconds,
-        "visible_inputs": input_pin, "candidate_runs": candidate_runs,
+        "dataset": args.dataset or "mock", "split": split, "split_map_hash": split_map_hash,
+        "visible_inputs": input_pins, "candidate_runs": candidate_runs,
         "assignments": [c["cache_key"] for c in candidates],
     }
-    if args.namespace == "dev":
+    if args.namespace in ("dev", "test"):
         identity["preflight"] = _check_preflight(args.out_root, args.preflight_run_id, identity)
     path = run_dir(args.out_root, args.namespace, args.run_id)
     path.mkdir(parents=True, exist_ok=True)
@@ -683,7 +798,8 @@ def _placement(lines, num_ctx=None):
 def _summary(path, identity, judged, recovered):
     counts, _, _ = _counts(path, identity)
     lines = _read_lines(path / JUDGMENTS)
-    return {"run_dir": str(path), "judged_now": judged, **counts, "recovered": recovered,
+    return {"run_dir": str(path), "dataset": identity["dataset"], "split": identity["split"],
+            "judged_now": judged, **counts, "recovered": recovered,
             "guard": _guard_status(path), "preflight": identity.get("preflight"),
             "placement": _placement(lines, identity["config"].get("num_ctx")),
             "max_prompt_tokens": max((line["runtime"]["prompt_eval_count"] or 0 for line in lines), default=None),
@@ -782,6 +898,7 @@ def export(path, expected_manifest_hash, run_specs, out, accounting=None):
     marker = {
         "export_format": EXPORT_FORMAT, "complete": True, "verifier_id": VERIFIER_ID,
         "judge_run_id": identity["run_id"], "judge_manifest_hash": expected_manifest_hash,
+        "dataset": identity["dataset"], "split": identity["split"],
         "candidate_runs": identity["candidate_runs"], "exported_as_of": manifest["frozen_at"],
         "verifier_outputs": {"file": Path(out).name, "sha256": published["verifier_outputs"][1],
                              "records": len(outputs)},
@@ -836,7 +953,12 @@ def main(argv=None):
     for name in ("preflight", "run"):
         cmd = sub.add_parser(name)
         cmd.add_argument("--run", action="append", required=True, metavar="DIR=MANIFEST_HASH")
-        cmd.add_argument("--inputs", required=True, metavar="PATH=SHA256", help="visible inputs JSONL")
+        cmd.add_argument("--inputs", action="append", required=True, metavar="PATH=SHA256",
+                         help="visible inputs JSONL (repeatable)")
+        cmd.add_argument("--dataset", choices=tuple(DATASET_SPLITS), help="required for a real judge")
+        cmd.add_argument("--allow-test", action="store_true",
+                         help="required for TEST inputs: the final locked run, after the method tag only")
+        cmd.add_argument("--split-file", type=Path, help="mock judge only; default: the repository split file")
         cmd.add_argument("--run-id", required=True)
         cmd.add_argument("--out-root", type=Path, default=Path("outputs") / "b1")
         cmd.add_argument("--model", default=JUDGE_MODEL, choices=(JUDGE_MODEL, MOCK_JUDGE))
@@ -864,7 +986,8 @@ def main(argv=None):
     stg = sub.add_parser("stage")
     stg.add_argument("--from-root", type=Path, required=True, help="candidate cache root holding the frozen runs")
     stg.add_argument("--to-root", type=Path, required=True)
-    stg.add_argument("--run", action="append", required=True, metavar="NAMESPACE/DATASET_VERSION/RUN_ID=SHA256")
+    stg.add_argument("--run", action="append", required=True, metavar="DIR=SHA256",
+                     help="run directory below --from-root, flat or in the cache layout")
     rst = sub.add_parser("restore")
     rst.add_argument("--mirror-dir", type=Path, required=True)
     rst.add_argument("--out-root", type=Path, default=Path("outputs") / "b1")

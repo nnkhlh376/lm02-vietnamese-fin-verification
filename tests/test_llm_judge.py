@@ -2,7 +2,7 @@
 
 All model calls use MockModelClient or a stub request function; no network. Candidates come
 from a mock run of the generator batch CLI over the checked-in hypothetical fixture. No gold,
-label or TEST file is read.
+label or TEST file is read: split tests put invented records under tickers of a temporary split file.
 """
 
 import json
@@ -267,6 +267,19 @@ def test_ollama_think_option_is_validated(think):
 
 
 # ------------------------------------------------------------------ runs
+
+
+@pytest.fixture(autouse=True)
+def fixture_split(tmp_path, monkeypatch):
+    """The fixture's fictional tickers are DEV; the default split file is replaced for every test."""
+    path = Path(shutil.copy(ROOT / "tests" / "fixtures" / "split_phase_a.json", tmp_path / "fixture_split.json"))
+    monkeypatch.setattr(judge_run, "SPLIT_FILE", path)
+    return path
+
+
+def _split_file(path, dev=("FICTA", "FICTB"), test=("LOCKD",)):
+    path.write_text(json.dumps({"DEV": list(dev), "TEST": list(test)}), encoding="utf-8")
+    return path
 
 
 def _args(specs, tmp_path, run_id="r1", **extra):
@@ -689,7 +702,7 @@ def _use_real(monkeypatch, client):
 
 def _real(command, specs, tmp_path, run_id, *extra):
     runs, inp = specs
-    argv = [command, "--model", "gpt-oss:20b", "--inputs", inp, "--run-id", run_id,
+    argv = [command, "--model", "gpt-oss:20b", "--dataset", "g2-dev", "--inputs", inp, "--run-id", run_id,
             "--out-root", str(tmp_path / "b1"), *extra]
     for spec in runs:
         argv += ["--run", spec]
@@ -995,5 +1008,296 @@ def test_f05_notebook_never_puts_the_token_in_a_url_or_argument():
 def test_f05_notebook_stops_on_nonzero_exit_and_stages_with_layout():
     code = _notebook_code()
     assert "if result.returncode != 0:\n        raise RuntimeError" in code
-    assert "stage_frozen_runs(" in code and "official/pilot_pr52_01398f3184e7/issue14-official-v2-qwen-02" in code
+    assert "stage_frozen_runs(DRIVE_ROOT, LOCAL_CANDIDATES" in code
     assert "LOCAL_FROZEN}/{name}" not in code
+
+
+# Review of #78, point 1: TEST isolation. The records are invented and no model is called.
+
+
+def _inputs_file(path, tickers, **context):
+    """Fixture records under the given tickers; returns the pinned spec."""
+    rows = [json.loads(line) for line in FIXTURE.read_text(encoding="utf-8").splitlines()][:len(tickers)]
+    for row, ticker in zip(rows, tickers, strict=True):
+        row["visible_context"].update({"ticker": ticker, **context})
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    return f"{path}={sha256(path.read_bytes())}"
+
+
+@pytest.fixture
+def locked_specs(tmp_path, monkeypatch, capsys):
+    """A mock candidate run and its inputs, with every ticker in TEST of the temporary split."""
+    _split_file(judge_run.SPLIT_FILE, dev=("OTHER",), test=("FICTA", "FICTB"))
+    root = tmp_path / "cache"
+    assert generate(["run", "--model", MOCK_MODEL, "--run-id", "locked", "--limit", "3"], root=root) == 0
+    digest = json.loads(capsys.readouterr().out)["manifest_hash"]
+    path = run_path(root, "mock", DATASET_VERSION, "locked")
+    return [f"{path}={digest}"], f"{FIXTURE}={sha256(FIXTURE.read_bytes())}"
+
+
+@pytest.mark.parametrize("command", ["preflight", "run"])
+def test_test_inputs_are_refused_by_default(locked_specs, tmp_path, monkeypatch, capsys, command):
+    client = FakeOllama([ACCEPT] * 5)
+    _use_real(monkeypatch, client)
+    for argv in (_real(command, locked_specs, tmp_path, "x"), _args(locked_specs, tmp_path)):
+        assert judge_run.main(argv) == 2
+        assert "TEST is locked" in capsys.readouterr().err
+    assert client.calls == [] and client.probes == 0 and not (tmp_path / "b1").exists()
+
+
+def test_one_test_record_refuses_the_whole_input_file(specs, tmp_path, capsys):
+    """Also when no candidate of the run answers it (for example the full G2 file)."""
+    spec = _inputs_file(tmp_path / "mixed.jsonl", ["FICTA", "FICTB", "FICTA", "LOCKD"])
+    assert judge_run.main(_args((specs[0], spec), tmp_path)) == 2
+    assert "1 of 4 visible inputs are TEST" in capsys.readouterr().err
+    assert judge_run.main([*_args((specs[0], spec), tmp_path), "--allow-test"]) == 2
+    assert "mix splits" in capsys.readouterr().err
+    assert not (tmp_path / "b1").exists()
+
+
+def test_allow_test_is_explicit_and_kept_apart_from_dev(locked_specs, tmp_path, monkeypatch, capsys):
+    client = FakeOllama([ACCEPT] * 5)
+    _use_real(monkeypatch, client)
+    for dataset in ("g2-dev", "d3"):  # the flag alone does not turn a DEV dataset into TEST
+        argv = [*_real("preflight", locked_specs, tmp_path, "pf"), "--allow-test", "--dataset", dataset]
+        assert judge_run.main(argv) == 2
+        assert "visible inputs are TEST" in capsys.readouterr().err
+    assert client.calls == []
+    locked = ("--allow-test", "--dataset", "g2-test")
+    assert judge_run.main([*_real("preflight", locked_specs, tmp_path, "pf"), *locked]) == 0
+    assert judge_run.main([*_real("run", locked_specs, tmp_path, "t1", "--preflight-run-id", "pf"), *locked]) == 0
+    stored = json.loads((tmp_path / "b1" / "test" / "t1" / "RUN.json").read_text(encoding="utf-8"))
+    assert (stored["dataset"], stored["split"]) == ("g2-test", "TEST")
+    assert not (tmp_path / "b1" / "dev").exists()
+
+
+@pytest.mark.parametrize(("content", "message"), [
+    (None, "missing or inconsistent"),
+    ("{not json", "missing or inconsistent"),
+    ('{"DEV": ["FICTA", "FICTB"]}', "missing or inconsistent"),
+    ('{"DEV": ["FICTA", "FICTB"], "TEST": ["FICTA"]}', "missing or inconsistent"),
+    ('{"DEV": ["FICTA", "FICTB"], "TEST": null}', "missing or inconsistent"),
+    ('{"DEV": ["FICTA"], "TEST": []}', "in no split"),
+    ('{"DEV": "FICTA", "TEST": []}', "in no split"),
+])
+def test_missing_or_inconsistent_split_file_fails_closed(specs, tmp_path, fixture_split, capsys, content, message):
+    if content is None:
+        fixture_split.unlink()
+    else:
+        fixture_split.write_text(content, encoding="utf-8")
+    assert judge_run.main(_args(specs, tmp_path)) == 2
+    assert message in capsys.readouterr().err and not (tmp_path / "b1").exists()
+
+
+@pytest.mark.parametrize(("context", "message"), [
+    ({"ticker": None}, "has no ticker"),
+    ({"ticker": ""}, "has no ticker"),
+    ({"ticker": ["FICTA"]}, "has no ticker"),
+    ({"ticker": "ficta"}, "in no split"),
+    ({"split": "TEST"}, "declares split"),
+    ({"table_id": "LOCKD_income_statement_2022_2023"}, "does not belong to ticker"),
+])
+def test_missing_or_contradictory_record_metadata_fails_closed(specs, tmp_path, capsys, context, message):
+    spec = _inputs_file(tmp_path / "bad.jsonl", ["FICTA"], **context)
+    assert judge_run.main(_args((specs[0], spec), tmp_path)) == 2
+    assert message in capsys.readouterr().err and not (tmp_path / "b1").exists()
+
+
+def test_real_judge_needs_a_dataset_and_the_repository_split_file(specs, tmp_path, fixture_split, monkeypatch, capsys):
+    client = FakeOllama([ACCEPT] * 5)
+    _use_real(monkeypatch, client)
+    assert judge_run.main([*_real("preflight", specs, tmp_path, "pf"), "--split-file", str(fixture_split)]) == 2
+    assert "--split-file is only for the mock judge" in capsys.readouterr().err
+    argv = _real("preflight", specs, tmp_path, "pf")
+    at = argv.index("--dataset")
+    assert judge_run.main(argv[:at] + argv[at + 2:]) == 2
+    assert "requires --dataset" in capsys.readouterr().err and client.calls == []
+
+
+def test_the_default_split_file_is_the_repository_policy_and_the_pilot_is_dev(monkeypatch):
+    from src.verifiers import runner
+
+    monkeypatch.undo()
+    assert judge_run.SPLIT_FILE == runner.SPLIT_FILE == ROOT / "data" / "splits" / "g2_ticker_split.json"
+    pilot = ROOT / "data" / "inputs" / "qa_inputs.jsonl"
+    records, [pin] = judge_run.load_inputs([f"{pilot}={sha256(pilot.read_bytes())}"])
+    assert pin["sha256"] == judge_run.PILOT_SHA256
+    assert judge_run.check_split(records, judge_run.SPLIT_FILE)[0] == "DEV"
+
+
+def test_split_policy_change_blocks_resume(specs, tmp_path, fixture_split, capsys):
+    assert judge_run.main(_args(specs, tmp_path)) == 0
+    _split_file(fixture_split, test=("LOCKD", "ADDED"))
+    assert judge_run.main(_args(specs, tmp_path)) == 2
+    assert "identity differs in: split_map_hash" in capsys.readouterr().err
+
+
+def test_split_policy_change_blocks_preflight_reuse(specs, tmp_path, fixture_split, monkeypatch, capsys):
+    client = FakeOllama([ACCEPT] * 5)
+    _use_real(monkeypatch, client)
+    assert _preflight(specs, tmp_path) == 0
+    _split_file(fixture_split, test=("LOCKD", "ADDED"))
+    assert _dev(specs, tmp_path, "--preflight-run-id", "pf") == 2
+    assert "different configuration: split_map_hash" in capsys.readouterr().err and len(client.calls) == 2
+
+
+# Review of #78, point 3: pinned, parameterized data; D3 and G2 DEV never share a run.
+
+D3_PIN = {"file_name": "qa_inputs.jsonl", "sha256": judge_run.PILOT_SHA256}
+G2_PIN = {"file_name": "qa_inputs_dev.jsonl", "sha256": "sha256:" + "a" * 64}
+
+
+def _cand(version, prompt, digest="sha256:" + "b" * 64):
+    return {"dataset_version": version, "prompt_version": prompt, "prompt_hash": digest}
+
+
+D3_RUN, G2_RUN = _cand(judge_run.PILOT_VERSION, "gen_pilot_v2"), _cand("g2_dev_example", "gen_v3_example")
+
+
+def test_each_dataset_accepts_its_own_data():
+    judge_run.check_dataset("d3", "DEV", [D3_PIN], [D3_RUN, D3_RUN])
+    judge_run.check_dataset("g2-dev", "DEV", [G2_PIN, G2_PIN], [G2_RUN, G2_RUN])
+
+
+@pytest.mark.parametrize(("dataset", "split", "pins", "runs", "message"), [
+    ("d3", "DEV", [G2_PIN], [D3_RUN], "only the pinned pilot inputs"),
+    ("d3", "DEV", [D3_PIN, G2_PIN], [D3_RUN], "only the pinned pilot inputs"),
+    ("d3", "DEV", [D3_PIN], [D3_RUN, G2_RUN], "only candidate runs of"),
+    ("g2-dev", "DEV", [G2_PIN], [G2_RUN, D3_RUN], "refuses D3"),
+    ("g2-dev", "DEV", [D3_PIN, G2_PIN], [G2_RUN], "refuses D3"),
+    ("g2-dev", "DEV", [G2_PIN], [_cand("g2_dev_example", "gen_pilot_v2")], "refuses D3"),
+    ("g2-dev", "DEV", [G2_PIN], [G2_RUN, _cand("g2_dev_example", "gen_v4_example")], "different generator prompts"),
+    ("g2-dev", "TEST", [G2_PIN], [G2_RUN], "visible inputs are TEST"),
+    ("g2-test", "DEV", [G2_PIN], [G2_RUN], "visible inputs are DEV"),
+])
+def test_datasets_never_mix(dataset, split, pins, runs, message):
+    with pytest.raises(judge_run.JudgeRunError, match=message):
+        judge_run.check_dataset(dataset, split, pins, runs)
+
+
+def test_several_pinned_input_files_form_one_run(specs, tmp_path, capsys):
+    rows = FIXTURE.read_text(encoding="utf-8").splitlines(keepends=True)
+    parts = []
+    for name, part in (("qa.jsonl", rows[:1]), ("u.jsonl", rows[1:])):
+        (tmp_path / name).write_text("".join(part), encoding="utf-8", newline="\n")
+        parts.append(f"{tmp_path / name}={sha256((tmp_path / name).read_bytes())}")
+    argv = [*_args((specs[0], parts[0]), tmp_path), "--inputs", parts[1]]
+    assert judge_run.main(argv) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert (summary["dataset"], summary["split"], summary["by_state"]) == ("mock", "DEV", {"judged": 3})
+    stored = json.loads((_dir(tmp_path) / "RUN.json").read_text(encoding="utf-8"))
+    assert [pin["file_name"] for pin in stored["visible_inputs"]] == ["qa.jsonl", "u.jsonl"]
+    result, _, _ = _freeze_export(specs, tmp_path, capsys)
+    marker = json.loads(Path(result["completion"]).read_text(encoding="utf-8"))
+    assert (marker["dataset"], marker["split"]) == ("mock", "DEV")
+    assert judge_run.main([*_args((specs[0], parts[0]), tmp_path, run_id="r2"), "--inputs", parts[0]]) == 2
+    assert "repeats question_id" in capsys.readouterr().err
+
+
+def _tree(path):
+    return {f.name: (f.read_bytes(), f.stat().st_mtime_ns) for f in path.iterdir()}
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_stage_accepts_the_flat_drive_layout_and_leaves_it_untouched(cand_run, tmp_path, linked):
+    path, digest = cand_run
+    drive = tmp_path / "drive" / "lm02_private"
+    flat = drive / "candidates" / path.name
+    shutil.copytree(path, flat)
+    before = _tree(flat)
+    root = drive
+    if linked:  # a "Shared with me" folder is reached through a shortcut, mounted as a symlink
+        root = tmp_path / "shortcut"
+        try:
+            root.symlink_to(drive, target_is_directory=True)
+        except OSError:
+            pytest.skip("symlinks need a privilege on this machine")
+    [spec] = judge_run.stage_frozen_runs(root, tmp_path / "staged", [f"candidates/{path.name}={digest}"])
+    staged = Path(spec.rpartition("=")[0])
+    assert staged.parts[-3:] == path.parts[-3:]
+    assert load_frozen_run(staged, expected_manifest_hash=digest)[2]
+    assert _tree(flat) == before
+
+
+@pytest.mark.parametrize("problem", ["candidates", "manifest_hash", "outside", "missing"])
+def test_stage_refuses_changed_or_foreign_runs(cand_run, tmp_path, problem):
+    path, digest = cand_run
+    flat = tmp_path / "drive" / path.name
+    shutil.copytree(path, flat)
+    rel = {"outside": f"../drive/{path.name}", "missing": "absent"}.get(problem, path.name)
+    if problem == "candidates":
+        (flat / "candidates.jsonl").chmod(0o644)
+        (flat / "candidates.jsonl").write_bytes((flat / "candidates.jsonl").read_bytes() + b"\n")
+    if problem == "manifest_hash":
+        digest = "sha256:" + "0" * 64
+    with pytest.raises((judge_run.JudgeRunError, FileNotFoundError)):
+        judge_run.stage_frozen_runs(tmp_path / "drive", tmp_path / "staged", [f"{rel}={digest}"])
+    assert not [f for f in (tmp_path / "staged").rglob("*") if f.is_file()]
+
+
+# Review of #78, points 2 and 3: the notebook is pinned to main and separates the datasets.
+
+
+def _notebook_cell(marker):
+    nb = json.loads((ROOT / "notebooks" / "b1_gpt_oss_colab.ipynb").read_text(encoding="utf-8"))
+    [source] = [src for c in nb["cells"] if c["cell_type"] == "code" and marker in (src := "".join(c["source"]))]
+    return source
+
+
+def _parameters(commit, dataset):
+    """Execute the parameter cell with another COMMIT and DATASET."""
+    import re
+
+    source = re.sub(r"(?m)^COMMIT = .*$", f"COMMIT = {commit!r}", _notebook_cell("PROFILES = {"))
+    source = re.sub(r"(?m)^DATASET = .*$", f"DATASET = {dataset!r}", source)
+    scope = {}
+    exec(compile(source, "parameters", "exec"), scope)  # noqa: S102 - our own notebook cell
+    return scope
+
+
+def test_notebook_runs_only_a_commit_of_main():
+    import re
+
+    [pin] = re.findall(r"(?m)^COMMIT = (\S+)", _notebook_cell("PROFILES = {"))
+    assert pin == "None" or re.fullmatch(r'"[0-9a-f]{40}"', pin)
+    assert '"merge-base", "--is-ancestor", COMMIT, "origin/main"' in _notebook_code()
+    for commit in (None, "main", "1732b94"):
+        with pytest.raises(RuntimeError, match="COMMIT"):
+            _parameters(commit, "d3")
+
+
+def test_notebook_profiles_are_pinned_and_separate():
+    d3 = _parameters("0" * 40, "d3")
+    assert d3["PROFILE"]["inputs"] == {"drive:inputs/qa_inputs.jsonl": judge_run.PILOT_SHA256}
+    assert set(d3["PROFILE"]["runs"]) == {"candidates/issue14-official-v2-qwen-02",
+                                          "candidates/issue14-official-v2-gemma-01"}
+    g2 = d3["PROFILES"]["g2-dev"]
+    assert [name.rpartition("/")[2] for name in g2["inputs"]] == ["qa_inputs_dev.jsonl", "u_inputs_dev.jsonl"]
+    if not g2["runs"]:  # until the frozen prompt v3 runs exist, the profile stops
+        with pytest.raises(RuntimeError, match="g2-dev"):
+            _parameters("0" * 40, "g2-dev")
+    ids = [profile[key] for profile in d3["PROFILES"].values() for key in ("run_id", "preflight_id")]
+    assert len(set(ids)) == 4 and d3["RESULTS_DRIVE"].endswith("/d3") and d3["OUT_ROOT"].endswith("/d3")
+    code = _notebook_code()
+    assert '"--dataset", DATASET' in code and "--allow-test" not in code and "g2-test" not in code
+    assert "drive.google.com" not in code
+
+
+def test_notebook_finds_the_shared_folder_directly_or_by_shortcut(tmp_path):
+    import glob
+    import os
+
+    source = _notebook_cell("def find_drive_root")
+    scope = {"glob": glob, "os": os}
+    exec(compile(source[source.index("def find_drive_root"):source.index("if DRIVE_ROOT is None")], "drive", "exec"),  # noqa: S102
+         scope)
+    find = scope["find_drive_root"]
+    (tmp_path / "MyDrive").mkdir()
+    with pytest.raises(RuntimeError, match="0 thư mục"):
+        find(str(tmp_path))
+    shared = tmp_path / ".shortcut-targets-by-id" / "folder-id" / "LM02_H8_D10_private" / "lm02_private"
+    (shared / "candidates").mkdir(parents=True)
+    assert find(str(tmp_path)) == os.path.realpath(shared)
+    (tmp_path / "MyDrive" / "lm02_private" / "candidates").mkdir(parents=True)
+    with pytest.raises(RuntimeError, match="2 thư mục"):
+        find(str(tmp_path))
