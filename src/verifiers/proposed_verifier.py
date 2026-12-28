@@ -96,13 +96,17 @@ __all__ = [
     "summarize",
 ]
 
-VERIFIER_VERSION = "P1_v0.1"
+VERIFIER_VERSION = "P1_v1.0"  # frozen 22/12/2026 (#27, tag method-v1.0)
 ACCEPT = "ACCEPT"
 
 CHECK_ORDER = ("question_spec", "formula", "evidence", "period", "calculation", "unit")
 _PLUGGED = frozenset(CHECK_ORDER) - {"question_spec"}
 
-# PROJECT_CONTEXT 6, E3 (three groups, fixed in v7). "full" is the real P1.
+# PROJECT_CONTEXT 6, E3 (three groups, fixed in v7). "full" is the real P1. An ablation only
+# stops its checks; the others keep their own rules unchanged (FORMULA_POLICY P9): Calculation
+# leaves an answer off by a scale factor to Unit even in E3-C, while Formula still reports a
+# scale factor left in the program, and without Formula (E3-B) Calculation reports a program
+# off by a power of ten itself.
 ABLATIONS: Mapping[str, frozenset[str]] = {
     "full": frozenset(),
     "E3-A": frozenset({"evidence", "period"}),
@@ -352,6 +356,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--candidates", type=Path, required=True, help="candidate cache jsonl")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--ablation", default="full", choices=sorted(ABLATIONS))
+    ap.add_argument(
+        "--verifier-output",
+        type=Path,
+        help="also write verifier_output/1.0 records (p1_adapter); needs candidate/1.0 from a frozen cache",
+    )
     args = ap.parse_args(argv)
     checks = {name: fn for name, fn in default_checks().items() if name not in ABLATIONS[args.ablation]}
     try:
@@ -360,11 +369,20 @@ def main(argv: list[str] | None = None) -> int:
         print(f"P1 not runnable yet: {exc}", file=sys.stderr)
         return 2
     inputs = load_inputs(args.inputs)
-    outputs = []
+    outputs, shared = [], []
+    if args.verifier_output is not None:
+        from src.verifiers.p1_adapter import to_verifier_output  # imports this module
+
     for cand in load_candidates(args.candidates, inputs):
         q = inputs[cand["question_id"]]
         outputs.append(verifier.verify(q["question_id"], q["question_vi"], cand, q["visible_context"]))
+        if args.verifier_output is not None:
+            shared.append(to_verifier_output(outputs[-1], cand))
     args.out.write_text("".join(json.dumps(o, ensure_ascii=False) + "\n" for o in outputs), encoding="utf-8")
+    if args.verifier_output is not None:
+        args.verifier_output.write_text(
+            "".join(json.dumps(o, ensure_ascii=False, allow_nan=False) + "\n" for o in shared), encoding="utf-8"
+        )
     print(json.dumps(summarize(outputs), ensure_ascii=False, indent=2))
     return 0
 

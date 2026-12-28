@@ -1,6 +1,6 @@
 # GOLD_POLICY: nhãn chuẩn, auto-label, audit và metrics (issue #3)
 
-Trạng thái: **v0.5, nháp** (v0.4 sửa theo review #51 ngày 09/12 và 12/12; v0.5 đồng bộ FORMULA_POLICY v1.3, xem mục 8) · Owner: Trang · Dựa trên [FORMULA_POLICY.md](FORMULA_POLICY.md) **v1.3** (#64), kế hoạch v7 mục 5, PROJECT_CONTEXT mục 6.
+Trạng thái: **v0.6, nháp** (v0.4 sửa theo review #51 ngày 09/12 và 12/12; v0.5 đồng bộ FORMULA_POLICY v1.3, xem mục 8; v0.6 đồng bộ v1.4, xem mục 9) · Owner: Trang · Dựa trên [FORMULA_POLICY.md](FORMULA_POLICY.md) **v1.4** (#75), kế hoạch v7 mục 5, PROJECT_CONTEXT mục 6.
 
 Chỉ code evaluator và người audit đọc nhãn. Generator và verifier không đọc `data/gold/`, `data/labels/`. Không đổi policy sau khi đã nhìn kết quả TEST.
 
@@ -68,7 +68,7 @@ Tập U (`u_stress.jsonl`) có `case_id`, `base_question_id` và `context_remove
 - **Ô sai kéo theo công thức khác:** nếu chỉ vì sai ô (bước 4) mà công thức khác đi thì ghi lỗi ô, không ghi thêm lỗi công thức.
 - **Scale:** lệch đúng một hệ số 10^k với k ∈ {±2, ±3, ±6, ±9} ở bất kỳ bước nào (bước 3, 5 hoặc 6) chỉ ghi `WRONG_UNIT_SCALE`, không ghi lỗi công thức hay `CALC_MISMATCH`. Ở bước 5, điều kiện là tỷ số `program / gold_formula` bằng cùng một hệ số 10^k ở mọi lần thay giá trị ngẫu nhiên, sau khi đã tính theo đại lượng như trên (vd nhân `100` hai lần). Thiếu `× 100` mà đáp án ghi 25% thì không lỗi. Thiếu `× 100` mà đáp án ghi 0,25% thì bị bắt ở bước 3 và 6. Ví dụ "Sai scale" ở FORMULA_POLICY mục 8 chỉ có một code, nhãn gold cũng vậy.
 - **Câu hỏi `direction = decrease`** với `operation` là `difference` hoặc `growth` (FORMULA_POLICY v1.3 mục 2.1): bước 3 so `|answer|` với `|gold_answer|`, nên "giảm 94,6 tỷ" khớp gold `−94.592.400.624`. Bước 5 chấp nhận `program` bằng `gold_formula` **hoặc** bằng `−gold_formula` (vd `base − compare`, `(base − compare) / base × 100`). Mẫu số sai vẫn bị bắt vì không bằng ±gold. Câu `direction = increase` mà ra `−gold_formula` vẫn là `WRONG_FORMULA_ORDER`. Câu `increase`/`none` và mọi câu `lookup`, `share_margin` so **có dấu**: đáp án ngược dấu là sai (cùng hướng với FORMULA_POLICY v1.3 mục 2.1).
-- **Program đảo thứ tự** (câu `difference`/`growth`, bước 5 ra tỷ số −1 hoặc −10^k): bước 6 đổi dấu kết quả `program` trước khi so, theo FORMULA_POLICY v1.3 mục 2.1. Đáp án đúng như gold thì chỉ ghi `WRONG_FORMULA_ORDER`; đáp án ngược dấu (chép theo `program`) thì ghi thêm `CALC_MISMATCH`, giống P1. `lookup` và `share_margin` không đổi dấu.
+- **Program đảo thứ tự** (câu `difference`/`growth`, bước 5 ra tỷ số −1 hoặc −10^k): bước 6 chấp nhận đáp án bằng kết quả `program` hoặc bằng kết quả đó đổi dấu. Đáp án đúng như gold hay chép đúng giá trị (âm) của `program` thì chỉ ghi `WRONG_FORMULA_ORDER` (một lỗi, một mã: FORMULA_POLICY v1.4 P8, giống P1); đáp án khác cả hai thì ghi thêm `CALC_MISMATCH`. `lookup` và `share_margin` không đổi dấu.
 
 **`NO_ANSWER`:** cùng tên và cùng hệ quả với verifier (B2 ở #54; FORMULA_POLICY v1.2): không có đáp án số thì không thể là "đúng", nên `REJECT`. Không dùng `WRONG_ANSWER` vì `WRONG_ANSWER` nghĩa là *có* số nhưng sai, tách riêng để thống kê lỗi. Mọi ca `NO_ANSWER` vào audit 100% để phân biệt model không trả lời với parser đọc sót (mục 4); parser đọc sót thì sửa parser, không sửa nhãn. Candidate **không có cả chương trình lẫn đáp án**: nhãn `REJECT` (`NO_ANSWER`, kèm cờ `NO_PROGRAM`), giống P1; B2 ra ABSTAIN (`NO_PROGRAM`) theo FORMULA_POLICY v1.3 mục 6.
 
@@ -97,7 +97,7 @@ Mỗi ca một unit test, số giả định trừ khi ghi khác:
 | `difference` giảm, gold có dấu (dạng `QA_P0015`, gold âm), candidate trả độ lớn dương | Không lỗi |
 | `growth` giảm, program `(base − compare) / base × 100`, đáp án dương | Không lỗi |
 | `direction = increase`, program `base − compare`, đáp án đúng như gold | Chỉ `WRONG_FORMULA_ORDER` |
-| `direction = increase`, program `base − compare`, đáp án ngược dấu gold *(v0.5)* | `WRONG_FORMULA_ORDER`, `CALC_MISMATCH` |
+| `direction = increase`, program `base − compare`, đáp án chép giá trị (âm) của program *(v0.6)* | Chỉ `WRONG_FORMULA_ORDER` (P8) |
 | `growth` thiếu `× 100`, đáp án 0,25 | Chỉ `WRONG_UNIT_SCALE` |
 | `growth` thiếu `× 100`, đáp án 25% *(v0.5)* | Không lỗi |
 | `growth` nhân `100` hai lần, đáp án 25% *(v0.5)* | Chỉ `WRONG_UNIT_SCALE` |
@@ -188,3 +188,14 @@ Schema: [`schemas/label_schema.json`](../schemas/label_schema.json). Mỗi dòng
 | 3, `NO_ANSWER` | Không có cả chương trình lẫn đáp án → `REJECT`, giống P1; B2 ra ABSTAIN. |
 | 3, tập U | Ghi rõ quy tắc tập U trùng phương án (b) ở FORMULA_POLICY v1.3 mục 7. |
 | 3, bước 5–6 | So `program` theo đại lượng (FORMULA_POLICY v1.3 mục 4.2): nhân/chia `100`, `1e3`, `1e6`, `1e9` trong `program` là đổi đơn vị. Thiếu `× 100` mà đáp án 25% không còn bị ghi `WRONG_UNIT_SCALE`. `program` ra tiền cho đáp án phần trăm là `CALC_MISMATCH`. Thêm 3 ca vào mục 3.1. |
+
+## 9. Thay đổi v0.6 (22/12/2026)
+
+Đồng bộ với FORMULA_POLICY v1.4 (#75, method-v1.0). Chưa có kết quả TEST nào, nên không vi phạm quy tắc khóa.
+
+| Mục | Thay đổi |
+|---|---|
+| 3, dấu | P8, một lỗi một mã: `program` đảo thứ tự mà đáp án chép đúng giá trị (âm) của nó chỉ ghi `WRONG_FORMULA_ORDER`, bỏ `CALC_MISMATCH` thêm vào ở v0.5. Đáp án khác cả giá trị `program` lẫn giá trị đổi dấu vẫn ghi thêm `CALC_MISMATCH`. |
+| 3.1 | Sửa ca `base − compare` với đáp án âm cho khớp P8. |
+
+P6 (dữ liệu không đổi) và P7 (sai năm chỉ là lỗi Period) không đổi nhãn gold: bước 3 so đáp án với `gold_answer` = 0, và quy tắc "ô sai kéo theo công thức khác" ở mục 3 vốn chỉ ghi lỗi ô.

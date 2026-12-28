@@ -310,6 +310,11 @@ def _answer_sign_code(ctx: CheckContext, program_value: float, answer: float, de
             return "WRONG_FORMULA_ORDER"
         return None  # a real decline: signed (negative) or magnitude (positive) answer
     if (answer > 0) != (result > 0):
+        if flip and "WRONG_FORMULA_ORDER" in formula.reason_codes and (answer > 0) == (program_value > 0):
+            # The answer is the program's own base - compare: one error, the order, which the
+            # Formula check reports; not a second, calculation error (#27, DEV run 22/12).
+            details["sign"] = "the answer follows the program's reversed order (Formula: WRONG_FORMULA_ORDER)"
+            return None
         details["sign"] = "the answer and the result have opposite signs"
         return "CALC_MISMATCH"
     return None

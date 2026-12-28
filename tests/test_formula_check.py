@@ -446,7 +446,7 @@ def test_e3_b_leaves_the_formula_check_out():
     checks = default_checks()
     del checks["formula"]
     out = P1Verifier(checks, ablation="E3-B").verify("Q1", GROWTH_UP, p1_cand(growth(C, P, C), 20.0), policy8_table())
-    assert out["verdict"] == "ACCEPT" and out["verifier_version"] == "P1_v0.1-E3-B"
+    assert out["verdict"] == "ACCEPT" and out["verifier_version"] == "P1_v1.0-E3-B"
 
 
 def test_cli_runs_full_p1(tmp_path):
@@ -811,3 +811,86 @@ def test_unchanged_data_is_read_from_the_cells_not_the_program(answer, expected)
     # program a hair off 0; the unchanged data are read from the two cells of the spec.
     ctx = p1_table({2023: 380 * B, 2024: 400 * B, 2025: 400 * B})
     assert p1(GROWTH_UP, LONG_62, answer, ctx=ctx) == expected
+
+
+STEADY = {2023: 380 * B, 2024: 400 * B, 2025: 500 * B}
+
+
+@pytest.mark.parametrize(
+    "question, program, answer, unit, scale",
+    [
+        (GROWTH_UP, growth(ref(REV, 2023), P, P), -5.0, "percent", None),
+        (DIFF_UP, op("sub", ref(REV, 2023), P), -20.0, "VND", "billion"),
+        (DIFF_DOWN, op("sub", ref(REV, 2023), P), -20.0, "VND", "billion"),
+    ],
+    ids=["growth", "difference", "difference_decrease"],
+)
+def test_a_wrong_compare_year_is_the_period_error_only(question, program, answer, unit, scale):
+    # #27, DEV 22/12: compare year 2023 instead of 2025 put the compare cell before the base
+    # in time; the chronological reading alone made it a denominator / order error too.
+    ctx = p1_table(STEADY)
+    assert fcheck(question, program, ctx).status == PASS
+    assert p1(question, program, answer, unit, scale, ctx=ctx) == ("REJECT", ["WRONG_PERIOD"])
+
+
+def test_both_years_shifted_is_still_the_period_error_only():
+    ctx = p1_table(STEADY)
+    program = growth(P, ref(REV, 2023), ref(REV, 2023))
+    assert fcheck(GROWTH_UP, program, ctx).status == PASS
+    assert p1(GROWTH_UP, program, 400 / 380 * 100 - 100, ctx=ctx) == ("REJECT", ["WRONG_PERIOD"])
+
+
+def test_reversed_order_on_the_spec_cells_is_still_caught():
+    ctx = p1_table(STEADY)
+    assert p1(DIFF_UP, op("sub", P, C), 100.0, "VND", "billion", ctx=ctx) == ("REJECT", ["WRONG_FORMULA_ORDER"])
+
+
+def test_an_answer_that_follows_the_reversed_program_is_one_error():
+    # #27, DEV 22/12: base - compare answered with its own negative value is the order error
+    # only; an answer of the wrong sign for the right program is still CALC_MISMATCH.
+    ctx = p1_table(STEADY)
+    assert p1(DIFF_UP, op("sub", P, C), -100.0, "VND", "billion", ctx=ctx) == ("REJECT", ["WRONG_FORMULA_ORDER"])
+    assert p1(DIFF_UP, op("sub", C, P), -100.0, "VND", "billion", ctx=ctx) == ("REJECT", ["CALC_MISMATCH"])
+
+
+def test_an_ablation_drops_its_error_class_and_no_other_check_takes_it_over():
+    # FORMULA_POLICY P9 (22/12, option (a)): an answer off by a scale factor is the Unit
+    # check's; with Unit off (E3-C) Calculation still leaves it to Unit, so E3-C ACCEPTs what
+    # B2 REJECTs. As on the 40 D3 candidates (DEV): 8 such cases.
+    from src.verifiers.calculation import run_b2
+    from src.verifiers.proposed_verifier import ABLATIONS
+
+    ctx = p1_table(STEADY)
+    cand = p1_cand(op("sub", C, P), 100e9, "VND", "billion")  # 100 tỷ written as 100e9 tỷ
+    assert p1(DIFF_UP, op("sub", C, P), 100e9, "VND", "billion", ctx=ctx) == ("REJECT", ["WRONG_UNIT_SCALE"])
+    checks = {n: f for n, f in default_checks().items() if n not in ABLATIONS["E3-C"]}
+    e3c = P1Verifier(checks, ablation="E3-C").verify("Q1", DIFF_UP, cand, ctx)
+    assert e3c["verdict"] == "ACCEPT"
+    assert run_b2(cand, ctx)["verdict"] == "REJECT"
+
+
+def _ablated(ablation, question, program, answer, unit="percent", scale=None, ctx=None):
+    from src.verifiers.proposed_verifier import ABLATIONS
+
+    checks = {n: f for n, f in default_checks().items() if n not in ABLATIONS[ablation]}
+    out = P1Verifier(checks, ablation=ablation).verify("Q1", question, p1_cand(program, answer, unit, scale), ctx or p1_table(STEADY))
+    return out["verdict"], out["reason_codes"]
+
+
+def test_p9_a_check_keeps_its_own_rules_when_another_is_off():
+    # FORMULA_POLICY P9 as implemented (review of #75): nothing is added or changed by an
+    # ablation. A scale factor left in the program is the Formula check's own rule, so E3-C
+    # (Unit off) still rejects it; Calculation leaves a program off by a power of ten to
+    # Formula only when Formula ran, so E3-B (Formula off) reports it as CALC_MISMATCH.
+    twice = op("mul", growth(C, P, P), const(100))  # x100 twice: 2500 for a 25% growth
+    assert p1(GROWTH_UP, twice, 2500.0, ctx=p1_table(STEADY)) == ("REJECT", ["WRONG_UNIT_SCALE"])
+    assert _ablated("E3-C", GROWTH_UP, twice, 2500.0) == ("REJECT", ["WRONG_UNIT_SCALE"])
+    # The difference added up ten times, answered with the formula's own value (100 tỷ): no
+    # scale constant, so P1 has Formula's WRONG_FORMULA_OPERATION alone; without Formula the
+    # factor 10 is Calculation's mismatch.
+    diff = op("sub", C, P)
+    two = op("add", diff, diff)
+    eight = op("add", op("add", two, two), op("add", two, two))
+    tenfold = op("add", eight, two)  # 20 leaves, depth 5: within the executor's limits
+    assert p1(DIFF_UP, tenfold, 100.0, "VND", "billion", ctx=p1_table(STEADY)) == ("REJECT", ["WRONG_FORMULA_OPERATION"])
+    assert _ablated("E3-B", DIFF_UP, tenfold, 100.0, "VND", "billion") == ("REJECT", ["CALC_MISMATCH"])
