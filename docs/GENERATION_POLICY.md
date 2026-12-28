@@ -1,6 +1,6 @@
 # GENERATION_POLICY: sinh candidate, cấu hình suy luận và pilot chính thức (issue #14)
 
-Trạng thái: **v1.1, 18/12/2026** (pilot chính thức hoàn tất, sửa đổi D-10 tự lưu giữ; xem [báo cáo pilot](ISSUE_14_OFFICIAL_PILOT_REPORT.md)) · Owner: Long · Căn cứ: kế hoạch v7, PROJECT_CONTEXT, [FORMULA_POLICY.md](FORMULA_POLICY.md) v1.1, [GOLD_POLICY.md](GOLD_POLICY.md), [quyết định issue #14](ISSUE_14_D05_DECISION_PROPOSAL.md).
+Trạng thái: **v1.2, 28/12/2026** (thêm §11 G2 DEV, chờ nhóm duyệt; v1.1, 18/12/2026: pilot chính thức hoàn tất, sửa đổi D-10 tự lưu giữ; xem [báo cáo pilot](ISSUE_14_OFFICIAL_PILOT_REPORT.md)) · Owner: Long · Căn cứ: kế hoạch v7, PROJECT_CONTEXT, [FORMULA_POLICY.md](FORMULA_POLICY.md) v1.1, [GOLD_POLICY.md](GOLD_POLICY.md), [quyết định issue #14](ISSUE_14_D05_DECISION_PROPOSAL.md).
 
 Tài liệu này là contract của generator: input được nhìn thấy, schema candidate, cấu hình suy luận đã duyệt, kết quả preflight, registry cho run chính thức và cách tái lập. Generator **chỉ đọc `data/inputs/`**; không đọc gold, nhãn hay TEST. Không đổi prompt, cấu hình hay ngưỡng sau khi đã nhìn kết quả TEST.
 
@@ -17,13 +17,13 @@ Tài liệu này là contract của generator: input được nhìn thấy, sche
 
 - Ingress (`src/generation/input_builder.py`, `schemas/pilot_qa_input_schema.json`) có đường dẫn cố định, kiểm SHA-256, schema đóng ở mọi độ sâu và roster ID/công ty/báo cáo trước khi render hay gọi Ollama. Canary ở gốc, bảng và ô đều bị từ chối. Fixture (`schemas/fixture_qa_input_schema.json`, `tests/fixtures/qa_inputs_phase_a.jsonl`) là đường riêng chỉ dùng cho test.
 - **Quy ước đơn vị.** Export giữ nguyên giá trị Source A, đơn vị VND (đồng) theo `data/audit/unit_audit.csv`; D2 §3 ghi rằng quy ước này suy từ độ lớn tài sản, chưa xác nhận bằng PDF. Prompt nêu quy ước VND và yêu cầu model tự viết phép đổi đơn vị trong `answer` và `expression` (FORMULA_POLICY §5). Lỗi đơn vị, scale, số học và bằng chứng do model viết được giữ nguyên để verifier đánh giá.
-- DEV và TEST ingress vẫn đóng. Mười công ty pilot (**CAP, PVC, FRT, TDP, SMC, THT, HAH, PGN, ADC, VRE**) bị loại khỏi TEST (D-13).
+- G2 DEV có ingress riêng, ghim SHA-256 và kiểm tra split công ty (§11). TEST ingress vẫn đóng. Mười công ty pilot (**CAP, PVC, FRT, TDP, SMC, THT, HAH, PGN, ADC, VRE**) bị loại khỏi TEST (D-13).
 
 ## 2. Contract đầu ra
 
 | Thành phần | Contract |
 |---|---|
-| Prompt | `src/generation/prompts/gen_pilot_v2.txt`, `sha256:40e7d9b1d64631ba7aad717b70eee21c6894a49d5322e4822ccefea09cc01cda` (hash trên văn bản đã chuẩn hóa xuống dòng). `gen_pilot_v1` và `gen_v1` giữ lại cho tái lập lịch sử và fixture. |
+| Prompt | `src/generation/prompts/gen_pilot_v2.txt`, `sha256:40e7d9b1d64631ba7aad717b70eee21c6894a49d5322e4822ccefea09cc01cda` (hash trên văn bản đã chuẩn hóa xuống dòng). `gen_pilot_v1` và `gen_v1` giữ lại cho tái lập lịch sử và fixture. G2 DEV dùng `gen_v3` (§11). |
 | Output của model | `schemas/generator_output_schema.json`: sáu trường `answer`, `unit`, `scale`, `evidence`, `expression`, `explanation_vi`. `expression` là ngôn ngữ biểu thức hạn chế với tham chiếu ô `[item_code\|year]`. |
 | Parser | `src/generation/parse_output.py`. Thứ tự: rỗng → `EMPTY`; cắt cụt → `TRUNCATED`; JSON lỗi → `PARSE_ERROR`; sai schema hoặc biểu thức → `SCHEMA_INVALID`; còn lại `OK`. Chuyển biểu thức sang program tree của FORMULA_POLICY §4.1, **không** sửa hay tính lại số học của model. Số ngoài miền binary64 hữu hạn bị từ chối trước khi vào trường đã parse. |
 | Candidate | `schemas/candidate_schema.json` (`candidate/1.0`): completion gốc, trường đã parse, parse status và chẩn đoán, run identity, cấu hình suy luận, thời gian, token và attempts. Mọi object là allowlist đóng nên không chứa được trường gold. `contracts.read_candidate` đọc cả `candidate/0.1` (`schemas/candidate_schema_v0.1.json`) mà không bịa provenance. |
@@ -206,6 +206,21 @@ Gemma dùng `gemma4:e4b-it-q4_K_M` với preflight `20261215-010448-1386537-gemm
 
   Test `test_b2_adapter_rejects_nonfinite_details_before_serialization` khẳng định hành vi (2), output JSON nghiêm ngặt và schema. B2 không còn bị chặn bởi các lỗi này. Chấm điểm B2 trên candidate pilot là bước sau, không thuộc phạm vi sinh candidate.
 - Review độc lập sau chạy cho pilot chính thức (reviewer không phải người vận hành) và phê duyệt của nhóm cho sửa đổi D-10, ủy quyền chạy và supersession `qwen-01` → `qwen-02` ([báo cáo pilot](ISSUE_14_OFFICIAL_PILOT_REPORT.md) §4.3, §6).
-- So sánh `advertised_parameters` theo tên và giá trị thay vì chuỗi thô: Ollama 0.40.22 đổi thứ tự dòng giữa các lần khởi động server, làm kiểm tra host lệch giả (báo cáo §4.2). Cần sửa, test và CI trước DEV.
-- Roster DEV, kiểm tra ngân sách input DEV và tách công ty DEV/TEST (D-13).
+- ~~So sánh `advertised_parameters` theo tên và giá trị thay vì chuỗi thô (báo cáo §4.2)~~ **Đã sửa cho G2 DEV** (§11). D3 giữ cách so sánh cũ vì các run đã đóng băng.
+- Kiểm tra ngân sách input DEV bằng preflight G2 (§11), sau khi nhóm duyệt prompt v3, custodian và tiêu chí chấp nhận.
 - Judge và chọn judge cho B1 thuộc issue #23.
+
+## 11. G2 DEV
+
+Input, prompt, lệnh và các quyết định đang chờ: [G2_DEV_GENERATION.md](G2_DEV_GENERATION.md). Luật của §3–§8 áp dụng cho G2 DEV, với các điểm khác sau:
+
+| Mục | D3 (đã đóng băng) | G2 DEV |
+|---|---|---|
+| Split, roster | `pilot`, 20 câu × 2 model = 40 | `g2-dev-qa` (72) và `g2-dev-u` (144) × 2 model = 432, bốn run riêng |
+| Prompt | `gen_pilot_v2`; message gồm toàn bộ bản ghi | `gen_v3`, không gợi ý công thức; message không có `question_id` và `table_id` |
+| Registry | `official_run_registry/2` | `official_run_registry/3`: khóa thêm digest model, hash split, hai tập dữ liệu, custodian và tiêu chí chấp nhận |
+| Mở cổng | `OFFICIAL_PILOT_ENABLED` | `G2_DEV_APPROVAL`, hiện là `None`: mọi preflight và run G2 với model thật bị từ chối |
+| Ngưỡng | ≥ 30/40 | Do nhóm duyệt, trên mẫu số cố định 432; QA và U báo cáo riêng |
+| So sánh host | Chuỗi `advertised_parameters` gốc | Theo tên và giá trị tham số |
+
+Đường D3 không đổi: registry `/1` và `/2`, manifest và kết quả `reconcile` của pilot giữ nguyên. Ngoại lệ tự lưu giữ ở §7 không áp dụng cho G2.

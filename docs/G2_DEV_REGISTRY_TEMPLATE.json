@@ -1,0 +1,84 @@
+{
+  "version": "official_run_registry/3-template",
+  "d05_approval_ref": null,
+  "custodian": null,
+  "acceptance": {
+    "assigned": 432,
+    "min_parsed_ok": null
+  },
+  "prompt_version": "gen_v3",
+  "prompt_hash": "sha256:2a80e41654adaeddfdcad2ecd18a1def9f51b2b65b6bb338382fd7573b8e5255",
+  "model_digests": {
+    "qwen3.5:9b": "sha256:56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90",
+    "gemma4:e4b-it-q4_K_M": "sha256:dc35e8d9c6061baa6f0fa870975ab6932e2542b579b13ea0f199fa4bb7300c9c"
+  },
+  "split_map_hash": "sha256:6682578596d91add26e592236755db4f8d9c3ea22c88b21038085901d1e15504",
+  "datasets": {
+    "g2_qa_dev_592416d9a736": {
+      "source_sha256": "sha256:592416d9a736b9ef5a80ea160ca196d6ede65f4b36692fa393b055bc18470a03",
+      "assignment_list_hash": "sha256:a9b5d2591dc2f0c308ae408d8cba0a445c2af7834f69a9438dfee41bf80309f8",
+      "assigned": 72
+    },
+    "g2_u_dev_964fe6613948": {
+      "source_sha256": "sha256:964fe6613948a98a0c8eb4a9fc9d95ed47b37654a660168c0d03c0e8a36dadf6",
+      "assignment_list_hash": "sha256:efb532a572eaf96b0b6624c6cb10b3b16d8af339359c2a4225acbe74b334b6d5",
+      "assigned": 144
+    }
+  },
+  "preflights": {
+    "g2_qa_dev_592416d9a736": {
+      "qwen3.5:9b": {
+        "run_id": null,
+        "manifest_hash": null
+      },
+      "gemma4:e4b-it-q4_K_M": {
+        "run_id": null,
+        "manifest_hash": null
+      }
+    },
+    "g2_u_dev_964fe6613948": {
+      "qwen3.5:9b": {
+        "run_id": null,
+        "manifest_hash": null
+      },
+      "gemma4:e4b-it-q4_K_M": {
+        "run_id": null,
+        "manifest_hash": null
+      }
+    }
+  },
+  "runs": [
+    {
+      "dataset_version": "g2_qa_dev_592416d9a736",
+      "run_id": "g2-dev-qa-qwen-01",
+      "model_id": "qwen3.5:9b",
+      "manifest_hash": null,
+      "supersession": null,
+      "admission_registry_sha256": null
+    },
+    {
+      "dataset_version": "g2_qa_dev_592416d9a736",
+      "run_id": "g2-dev-qa-gemma-01",
+      "model_id": "gemma4:e4b-it-q4_K_M",
+      "manifest_hash": null,
+      "supersession": null,
+      "admission_registry_sha256": null
+    },
+    {
+      "dataset_version": "g2_u_dev_964fe6613948",
+      "run_id": "g2-dev-u-qwen-01",
+      "model_id": "qwen3.5:9b",
+      "manifest_hash": null,
+      "supersession": null,
+      "admission_registry_sha256": null
+    },
+    {
+      "dataset_version": "g2_u_dev_964fe6613948",
+      "run_id": "g2-dev-u-gemma-01",
+      "model_id": "gemma4:e4b-it-q4_K_M",
+      "manifest_hash": null,
+      "supersession": null,
+      "admission_registry_sha256": null
+    }
+  ]
+}
