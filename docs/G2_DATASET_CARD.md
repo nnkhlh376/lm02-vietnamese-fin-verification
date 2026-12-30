@@ -1,9 +1,9 @@
 # Dataset card: G2, QA trên báo cáo tài chính Việt Nam
 
-Trạng thái: **bản nháp 26/12/2026** · Owner: Nhân · Issue: #28
+Trạng thái: **30/12/2026, chờ kết quả đọc mù các ô TEST** · Owner: Nhân · Issue: #28
 
-> Số liệu lấy từ lần `apply-pdf` với split `g2_split/1.1` (PR #83).
-> **Toàn bộ số đối chiếu PDF do Claude (mô hình AI) đọc, chưa có người kiểm lại.** Việc còn mở ghi **[CHỜ]**, danh sách ở mục 10.
+> Số liệu lấy từ lần `apply-pdf` với split `g2_split/1.1` (PR #83, đã merge).
+> **Toàn bộ số đối chiếu PDF do Claude (mô hình AI) đọc, không phải đọc mù và chưa có người kiểm lại.** Chưa chạy model nào trên TEST cho tới khi đọc mù lại xong các ô TEST (#31). Việc còn mở ghi **[CHỜ]**, danh sách ở mục 10.
 
 ## 1. Tóm tắt
 
@@ -15,7 +15,7 @@ Trạng thái: **bản nháp 26/12/2026** · Owner: Nhân · Issue: #28
 | Tập U (thiếu bằng chứng) | 336 ca, sinh từ 168 QA trên |
 | Ngôn ngữ | Tiếng Việt |
 | Phiên bản | QA: `gold_g2/0.1`; U: `u_stress/0.2`; split: `g2_split/1.1` |
-| Mức kiểm chứng | 168/168 câu là `PDF_VERIFIED_EVIDENCE`; số PDF do Claude đọc, chưa có người kiểm lại **[CHỜ]** |
+| Mức kiểm chứng | 168/168 câu là `PDF_VERIFIED_EVIDENCE`; số PDF do Claude đọc, không đọc mù; chờ lượt đọc mù **[CHỜ]** |
 
 Bộ pilot (20 QA `QA_P…`, 5 ca U ban đầu) là bộ riêng, không tính vào các số trên. 10 doanh nghiệp pilot đều được xếp vào DEV; riêng CAP bị loại sau khi kiểm PDF.
 
@@ -101,17 +101,18 @@ Ca U nhận split từ câu QA gốc (DEV 144, TEST 192). 39 ca (DEV 18, TEST 21
 | Đẳng thức kế toán (8 loại, mỗi năm, 62 bảng) | 744/744 `PASS` |
 | Đáp án tính lại từ công thức | khớp cả 186 câu đã sinh (script dừng nếu lệch) |
 | Đối chiếu PDF, Claude đọc | 270/270 ô: 264 khớp, 6 lệch (đều của CAP), 0 ô phải sửa |
-| Đối chiếu PDF, người kiểm lại | 0/270 ô **[CHỜ]** |
+| Đọc mù lại bằng model khác, ít nhất 157 ô của các mã TEST | chưa có **[CHỜ]** |
+| Người xem 6 ô lệch của CAP | chưa **[CHỜ]** |
 | Bảng bị loại | 6/62 bảng, kéo theo 18 câu |
 | Người duyệt câu hỏi và đáp án | chưa, mọi câu còn `PENDING_REVIEW` **[CHỜ]** |
 
 **Bảng bị loại:** CAP (2 bảng: năm tài chính kết thúc 30/9, số nguồn A lệch với PDF); BKC và VFG (4 bảng: đổi giữa báo cáo riêng và hợp nhất trong khung 3 năm).
 
-**Cách đọc PDF:** phiếu kiểm có sẵn số của nguồn A cạnh ô cần điền, nên việc đọc không độc lập hoàn toàn với số cần kiểm. Phần lớn báo cáo là bản scan (theo mô tả PR #83).
+**Cách đọc PDF:** khi đọc, Claude thấy sẵn số của nguồn A trong phiếu, nên đây **không phải đọc mù** và tỷ lệ khớp 264/270 có thể cao hơn thực tế. Theo review #83, cần một lượt đọc mù bằng model khác trước khi chạy TEST. Ô nào cả hai lượt đọc và nguồn A cùng khớp thì coi là đã kiểm; người chỉ xem các ô lệch. Phần lớn báo cáo là bản scan (theo mô tả PR #83).
 
 Đẳng thức khớp 100% **không** chứng minh số liệu đúng: nhà cung cấp có thể đã tự tính các dòng tổng. Kiểm vài ô cũng không chứng minh cả bảng đúng.
 
-Mức kiểm chứng ghi ở `verification_level`: `SOURCE_A_ONLY` (chưa kiểm PDF), `PDF_SPOT_CHECKED` (bảng có ≥3 ô khớp), `PDF_VERIFIED_EVIDENCE` (mọi ô bằng chứng của câu đã khớp). Script gán các mức này theo phiếu, **không phân biệt người hay Claude đọc**; xem cột `checked_by`. Quy định của nhóm: 100% ô bằng chứng TEST phải được kiểm PDF, Nhân và Trang mỗi người 50%. Nhóm chưa quyết định việc Claude đọc có đạt quy định này không **[CHỜ]**. Câu `SOURCE_A_ONLY` không vào TEST.
+Mức kiểm chứng ghi ở `verification_level`: `SOURCE_A_ONLY` (chưa kiểm PDF), `PDF_SPOT_CHECKED` (bảng có ≥3 ô khớp), `PDF_VERIFIED_EVIDENCE` (mọi ô bằng chứng của câu đã khớp). Script gán các mức này theo phiếu, **không phân biệt người hay Claude đọc**; xem cột `checked_by`. Vì vậy nhãn `PDF_VERIFIED_EVIDENCE` hiện tại chưa tính lượt đọc mù. Kế hoạch v7 yêu cầu kiểm PDF 100% ô bằng chứng TEST; điều kiện này chưa đạt cho tới khi đọc mù xong (#31). Câu `SOURCE_A_ONLY` không vào TEST.
 
 ## 8. Giới hạn
 
@@ -135,19 +136,20 @@ Mức kiểm chứng ghi ở `verification_level`: `SOURCE_A_ONLY` (chưa kiểm
 **Tái lập** (cần snapshot nguồn A trong `data/raw/source_a`):
 
 ```bash
-python -m src.data.g2_gold build --parquet-dir data/raw/source_a
 python -m src.data.g2_gold apply-pdf --parquet-dir data/raw/source_a \
     --checks data/gold/g2/pdf_spotcheck_done.csv
-# apply-pdf ghi cả qa_gold.jsonl đầy đủ (có TEST): giữ ở máy, không commit
 python -m src.data.build_u_stress --qa-gold data/gold/g2/qa_gold.jsonl \
-    --tables data/gold/g2/tables_verified.jsonl --out-dir <thư mục>
+    --tables data/gold/g2/tables_verified.jsonl --out-dir data/cache/g2_test/u
 ```
+
+`apply-pdf` ghi đè `data/gold/g2/`, nên chạy trên bản clone sạch. Cách tách gold TEST và so SHA-256: [G2_PDF_SPOTCHECK.md](G2_PDF_SPOTCHECK.md) mục 4.
 
 ## 10. Việc còn mở
 
-| Việc | Ai quyết |
+| Việc | Người làm |
 |---|---|
-| Người kiểm lại số PDF, trước hết là TEST; Claude đọc có đạt quy định 50/50 không | Linh, Nhân, Trang (#28, #29) |
+| Đọc mù lại các ô TEST bằng model khác, đối chiếu ba nguồn, người xem các ô lệch; chặn việc chạy TEST | Nhân (#31, điều kiện 2) |
+| Xem tay 6 ô lệch của CAP để xác nhận lý do loại | Nhân |
 | Duyệt câu hỏi và đáp án (`PENDING_REVIEW`) | Nhân, Trang |
 | Xem 39 ca U có ô gần giá trị đã bỏ | Trang |
 | Viết lại tự nhiên 20–30% câu | nhóm |
