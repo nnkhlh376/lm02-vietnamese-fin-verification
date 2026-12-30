@@ -346,6 +346,18 @@ def test_pinned_constants_cover_432_assignments():
 # --- Approval and preflight gates -------------------------------------------------------------------------------
 
 
+def test_recorded_approval_is_the_reviewed_decision():
+    assert run_generation.G2_DEV_APPROVAL == {
+        "d05_approval_ref": ("https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85"
+                             "#issuecomment-8208981658"),
+        "custodian": "Linh", "min_parsed_ok": 324,
+        "prompt_hash": "sha256:2a80e41654adaeddfdcad2ecd18a1def9f51b2b65b6bb338382fd7573b8e5255",
+        "source_sha256": {QA: "sha256:592416d9a736b9ef5a80ea160ca196d6ede65f4b36692fa393b055bc18470a03",
+                          U: "sha256:964fe6613948a98a0c8eb4a9fc9d95ed47b37654a660168c0d03c0e8a36dadf6"},
+    }
+    assert run_generation._require_g2_approval() is run_generation.G2_DEV_APPROVAL
+
+
 def test_no_real_g2_command_starts_without_a_recorded_approval(small_dev, monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(run_generation, "OllamaClient", pytest.fail)
     preflight = _preflight_args(QA, MODEL_TAGS[0], "early")

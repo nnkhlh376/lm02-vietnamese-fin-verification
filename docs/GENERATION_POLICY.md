@@ -1,6 +1,6 @@
 # GENERATION_POLICY: sinh candidate, cấu hình suy luận và pilot chính thức (issue #14)
 
-Trạng thái: **v1.2, 28/12/2026** (thêm §11 G2 DEV, chờ nhóm duyệt; v1.1, 18/12/2026: pilot chính thức hoàn tất, sửa đổi D-10 tự lưu giữ; xem [báo cáo pilot](ISSUE_14_OFFICIAL_PILOT_REPORT.md)) · Owner: Long · Căn cứ: kế hoạch v7, PROJECT_CONTEXT, [FORMULA_POLICY.md](FORMULA_POLICY.md) v1.1, [GOLD_POLICY.md](GOLD_POLICY.md), [quyết định issue #14](ISSUE_14_D05_DECISION_PROPOSAL.md).
+Trạng thái: **v1.2, 28/12/2026** (thêm §11 G2 DEV, nhóm duyệt 30/12/2026; v1.1, 18/12/2026: pilot chính thức hoàn tất, sửa đổi D-10 tự lưu giữ; xem [báo cáo pilot](ISSUE_14_OFFICIAL_PILOT_REPORT.md)) · Owner: Long · Căn cứ: kế hoạch v7, PROJECT_CONTEXT, [FORMULA_POLICY.md](FORMULA_POLICY.md) v1.1, [GOLD_POLICY.md](GOLD_POLICY.md), [quyết định issue #14](ISSUE_14_D05_DECISION_PROPOSAL.md).
 
 Tài liệu này là contract của generator: input được nhìn thấy, schema candidate, cấu hình suy luận đã duyệt, kết quả preflight, registry cho run chính thức và cách tái lập. Generator **chỉ đọc `data/inputs/`**; không đọc gold, nhãn hay TEST. Không đổi prompt, cấu hình hay ngưỡng sau khi đã nhìn kết quả TEST.
 
@@ -207,20 +207,20 @@ Gemma dùng `gemma4:e4b-it-q4_K_M` với preflight `20261215-010448-1386537-gemm
   Test `test_b2_adapter_rejects_nonfinite_details_before_serialization` khẳng định hành vi (2), output JSON nghiêm ngặt và schema. B2 không còn bị chặn bởi các lỗi này. Chấm điểm B2 trên candidate pilot là bước sau, không thuộc phạm vi sinh candidate.
 - Review độc lập sau chạy cho pilot chính thức (reviewer không phải người vận hành) và phê duyệt của nhóm cho sửa đổi D-10, ủy quyền chạy và supersession `qwen-01` → `qwen-02` ([báo cáo pilot](ISSUE_14_OFFICIAL_PILOT_REPORT.md) §4.3, §6).
 - ~~So sánh `advertised_parameters` theo tên và giá trị thay vì chuỗi thô (báo cáo §4.2)~~ **Đã sửa cho G2 DEV** (§11). D3 giữ cách so sánh cũ vì các run đã đóng băng.
-- Kiểm tra ngân sách input DEV bằng preflight G2 (§11), sau khi nhóm duyệt prompt v3, custodian và tiêu chí chấp nhận.
+- Kiểm tra ngân sách input DEV bằng preflight G2 (§11). Prompt v3, custodian và tiêu chí chấp nhận đã duyệt ngày 30/12/2026.
 - Judge và chọn judge cho B1 thuộc issue #23.
 
 ## 11. G2 DEV
 
-Input, prompt, lệnh và các quyết định đang chờ: [G2_DEV_GENERATION.md](G2_DEV_GENERATION.md). Luật của §3–§8 áp dụng cho G2 DEV, với các điểm khác sau:
+Input, prompt, lệnh và các quyết định đã duyệt: [G2_DEV_GENERATION.md](G2_DEV_GENERATION.md). Luật của §3–§8 áp dụng cho G2 DEV, với các điểm khác sau:
 
 | Mục | D3 (đã đóng băng) | G2 DEV |
 |---|---|---|
 | Split, roster | `pilot`, 20 câu × 2 model = 40 | `g2-dev-qa` (72) và `g2-dev-u` (144) × 2 model = 432, bốn run riêng |
 | Prompt | `gen_pilot_v2`; message gồm toàn bộ bản ghi | `gen_v3`, không gợi ý công thức; message không có `question_id` và `table_id` |
 | Registry | `official_run_registry/2` | `official_run_registry/3`: khóa thêm digest model, hash split, hai tập dữ liệu, custodian và tiêu chí chấp nhận |
-| Mở cổng | `OFFICIAL_PILOT_ENABLED` | `G2_DEV_APPROVAL`, hiện là `None`: mọi preflight và run G2 với model thật bị từ chối |
-| Ngưỡng | ≥ 30/40 | Do nhóm duyệt, trên mẫu số cố định 432; QA và U báo cáo riêng |
+| Mở cổng | `OFFICIAL_PILOT_ENABLED` | `G2_DEV_APPROVAL`, ghi quyết định ngày 30/12/2026; mất hiệu lực khi prompt hoặc input đổi |
+| Ngưỡng | ≥ 30/40 | ≥ 324/432; QA và U báo cáo riêng, kiểm tay QA ≥ 108/144 |
 | So sánh host | Chuỗi `advertised_parameters` gốc | Theo tên và giá trị tham số |
 
 Đường D3 không đổi: registry `/1` và `/2`, manifest và kết quả `reconcile` của pilot giữ nguyên. Ngoại lệ tự lưu giữ ở §7 không áp dụng cho G2.
