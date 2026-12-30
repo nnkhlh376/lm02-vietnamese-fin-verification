@@ -1,9 +1,10 @@
-"""Offline checks for G2 DEV generation: synthetic inputs and a simulated Ollama server only."""
+"""Offline checks for G2 generation and the closed TEST gate: synthetic inputs and a simulated Ollama server only."""
 
 import copy
 import dataclasses
 import json
 import re
+import sys
 from io import BytesIO
 from urllib.error import HTTPError
 
@@ -13,6 +14,7 @@ from src.generation import input_builder, run_generation
 from src.generation.cache import load_frozen_run, run_path
 from src.generation.contracts import (
     G2_DEV_SPLITS,
+    G2_TEST_SPLITS,
     canonical_json,
     json_hash,
     sha256,
@@ -21,6 +23,7 @@ from src.generation.contracts import (
 from src.generation.input_builder import (
     G2_DATASETS,
     G2_PROMPT_VERSION,
+    G2_TEST_DATASETS,
     PILOT_PROMPT_SHA256,
     PILOT_VERSION,
 )
@@ -159,7 +162,7 @@ def _entry(split, model, run_id):
 
 def _launch_registry(root, capsys):
     """Run the four simulated preflights and pin them."""
-    approval = run_generation.G2_DEV_APPROVAL
+    approval = run_generation._require_g2_approval(run_generation._phase(QA))
     registry = {
         "version": "official_run_registry/3", "d05_approval_ref": approval["d05_approval_ref"],
         "custodian": approval["custodian"], "prompt_version": G2_PROMPT_VERSION, "prompt_hash": approval["prompt_hash"],
@@ -331,13 +334,95 @@ def test_ingress_rejects_a_missing_or_inconsistent_split(small_dev, split_map, e
     assert error in _cli(["validate-inputs", "--split", QA], tmp_path, capsys, 2)
 
 
-@pytest.mark.parametrize("split", ["g2-test", "g2-test-qa", "g2-test-u", "g2-dev", "G2-DEV-QA"])
-def test_cli_has_no_test_split(split, tmp_path):
+@pytest.mark.parametrize("split", ["g2-test", "g2-dev", "G2-DEV-QA", "G2-TEST-QA"])
+def test_cli_refuses_unknown_splits(split, tmp_path):
     for command in (["validate-inputs"], ["render"], ["run", "--model", MOCK_MODEL, "--run-id", "x"]):
         with pytest.raises(SystemExit, match="2"):
             main([*command, "--split", split], root=tmp_path)
     with pytest.raises(ValueError, match="DEV question sets only"):
         input_builder.load_g2_dev_inputs(split)
+
+
+# --- The TEST gate ----------------------------------------------------------------------------------------------
+
+
+def test_repository_keeps_the_test_gate_closed():
+    """Opening TEST is a team decision: it must change this test in the same reviewed commit."""
+    assert run_generation.G2_TEST_APPROVAL is None
+    assert tuple(G2_TEST_DATASETS) == G2_TEST_SPLITS and not set(G2_TEST_SPLITS) & set(G2_DATASETS)
+    assert [(item.sha256, item.assigned) for item in G2_TEST_DATASETS.values()] == [(None, 96), (None, 192)]
+
+
+def _test_commands(split):
+    real = ["--num-ctx", "24576", "--max-tokens", "1024", "--prompt-version", G2_PROMPT_VERSION]
+    return [["render", "--split", split], ["validate-inputs", "--split", split],
+            ["run", "--split", split, "--model", MOCK_MODEL, "--run-id", "x"],
+            ["preflight", "--split", split, "--model", MODEL_TAGS[0], "--run-id", "x", "--context-scan", *real],
+            ["run", "--split", split, "--model", MODEL_TAGS[0], "--run-id", "x", "--preflight-run-id", "x",
+             "--preflight-manifest-hash", sha256(b"x"), *real]]
+
+
+@pytest.mark.parametrize("split", G2_TEST_SPLITS)
+def test_no_command_opens_a_test_file_while_the_gate_is_closed(split, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(input_builder, "_read_input", lambda path: pytest.fail(f"opened {path.name}"))
+    monkeypatch.setattr(run_generation, "_configure", pytest.fail)
+    for command in _test_commands(split):
+        assert "G2 TEST generation is blocked" in _cli(command, tmp_path / "cache", capsys, 2)
+    # An approval alone is not enough: the reviewed digests are the second lock.
+    monkeypatch.setattr(run_generation, "G2_TEST_APPROVAL", {
+        "prompt_hash": input_builder.prompt_hash(G2_PROMPT_VERSION), "source_sha256": dict.fromkeys(G2_TEST_SPLITS)})
+    for command in _test_commands(split)[:3]:
+        assert "exports are not pinned" in _cli(command, tmp_path / "cache", capsys, 2)
+    with pytest.raises(ValueError, match="not pinned"):
+        input_builder.load_g2_test_inputs(split)
+    assert not (tmp_path / "cache").exists()
+
+
+@pytest.fixture
+def small_test(monkeypatch, tmp_path):
+    """Synthetic TEST exports in a temporary folder with an open gate; the helpers then work on them."""
+    module = sys.modules[__name__]
+    for name, value in (("G2_DATASETS", G2_TEST_DATASETS), ("QA", G2_TEST_SPLITS[0]), ("U", G2_TEST_SPLITS[1])):
+        monkeypatch.setattr(module, name, value)
+    _install(monkeypatch, tmp_path, QA, _records(QA, 2))
+    _install(monkeypatch, tmp_path, U, _records(U, 3))
+    _install_split(monkeypatch, tmp_path, {"version": "g2_split/test", "DEV": ["ZZZ"], "TEST": ["AAA", "BBB"]})
+    monkeypatch.setattr(run_generation, "G2_TEST_APPROVAL", {
+        "d05_approval_ref": "Synthetic TEST approval", "custodian": "Synthetic custodian", "min_parsed_ok": 8,
+        "max_budget_exceptions": {QA: 0, U: 1}, "prompt_hash": input_builder.prompt_hash(G2_PROMPT_VERSION),
+        "source_sha256": {split: item.sha256 for split, item in G2_TEST_DATASETS.items()}})
+
+
+def test_an_approved_test_phase_follows_the_dev_procedure(small_test, ollama, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(run_generation, "G2_DEV_APPROVAL", None)  # TEST never borrows the DEV decision
+    registry = _launch_registry(tmp_path / "cache", capsys)
+    _run_all(tmp_path, registry, capsys)
+    report = _reconcile(tmp_path, registry, capsys)
+    assert report["assigned"] == report["parsed_ok"] == 10 and set(report["by_dataset"]) == set(G2_TEST_SPLITS)
+    path = run_path(tmp_path / "cache", "official", G2_TEST_DATASETS[QA].version, f"{QA}-0")
+    with pytest.raises(ValueError, match="trusted manifest"):
+        load_frozen_run(path)
+    manifest, _, _ = load_frozen_run(path, expected_manifest_hash=registry["runs"][0]["manifest_hash"])
+    assert manifest["dataset"]["company_split"] == "TEST"
+    monkeypatch.setattr(run_generation, "G2_TEST_APPROVAL", None)
+    assert "blocked until the team approval" in _reconcile(tmp_path, registry, capsys, 2)
+
+
+def test_a_dev_company_never_enters_test(small_test, monkeypatch, tmp_path, capsys):
+    _install_split(monkeypatch, tmp_path, SPLIT_MAP)  # AAA and BBB are DEV companies here
+    assert "outside the approved TEST split" in _cli(["validate-inputs", "--split", QA], tmp_path / "cache", capsys, 2)
+
+
+def test_registries_never_cross_between_dev_and_test(launch, monkeypatch, tmp_path, capsys):
+    args = _run_args(tmp_path, launch, QA, MODEL_TAGS[0], f"{QA}-0")
+    monkeypatch.setattr(run_generation, "_configure", pytest.fail)
+    for split in G2_TEST_SPLITS:
+        monkeypatch.setitem(G2_TEST_DATASETS, split, dataclasses.replace(G2_TEST_DATASETS[split], sha256=sha256(split.encode())))
+    monkeypatch.setattr(run_generation, "G2_TEST_APPROVAL", {
+        **run_generation.G2_DEV_APPROVAL, "source_sha256": {s: item.sha256 for s, item in G2_TEST_DATASETS.items()}})
+    monkeypatch.setattr(run_generation, "load_g2_test_inputs", lambda split, **_: ([], {}))
+    args[args.index("--split") + 1] = G2_TEST_SPLITS[0]
+    assert "does not cover the requested split" in _cli(args, tmp_path / "cache", capsys, 2)
 
 
 def test_pinned_constants_cover_432_assignments():
@@ -360,7 +445,7 @@ def test_recorded_approval_is_the_reviewed_decision():
         "source_sha256": {QA: "sha256:592416d9a736b9ef5a80ea160ca196d6ede65f4b36692fa393b055bc18470a03",
                           U: "sha256:964fe6613948a98a0c8eb4a9fc9d95ed47b37654a660168c0d03c0e8a36dadf6"},
     }
-    assert run_generation._require_g2_approval() is run_generation.G2_DEV_APPROVAL
+    assert run_generation._require_g2_approval("DEV") is run_generation.G2_DEV_APPROVAL
     # The approved rate is 5% of each preflight, rounded down.
     assert {split: run_generation._budget_limit(run_generation.G2_DEV_APPROVAL, split) for split in G2_DEV_SPLITS} == {
         split: item.assigned * 5 // 100 for split, item in G2_DATASETS.items()
@@ -742,7 +827,7 @@ def test_template_cannot_authorize_a_run(small_dev, monkeypatch, tmp_path, capsy
 @pytest.mark.skipif(not all(item.path.exists() for item in G2_DATASETS.values()), reason="G2 DEV inputs are not in this checkout")
 def test_real_dev_inputs_match_the_published_template():
     template = strict_json(TEMPLATE.read_text(encoding="utf-8"))
-    rosters = run_generation._g2_rosters()
+    rosters = run_generation._g2_rosters("DEV")
     assert template["datasets"] == {
         version: {"source_sha256": dataset["source_sha256"], "assignment_list_hash": json_hash(assignments),
                   "assigned": len(assignments)}
