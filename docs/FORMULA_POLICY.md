@@ -1,6 +1,6 @@
 # FORMULA_POLICY: contract khoa học cho P1 (issue #1)
 
-Trạng thái: **v1.4, 22/12/2026, ĐÓNG BĂNG** (tag `method-v1.0`, #27) (v1.0 chốt 08/12; v1.1 09/12; v1.2 12/12; v1.3 17/12; thay đổi xem mục 10–13). Ngày 30/12 thêm mục 14 về mã vận hành của B1 (D-09); P1, Question Spec và B2 không đổi. · Owner: Linh · Căn cứ: kế hoạch v7 mục 1, 4, 5 và PROJECT_CONTEXT mục 4.3, 9.
+Trạng thái: **v1.4, 22/12/2026, ĐÓNG BĂNG** (tag `method-v1.0`, #27) (v1.0 chốt 08/12; v1.1 09/12; v1.2 12/12; v1.3 17/12; thay đổi xem mục 10–14). Ngày 30/12 thêm mục 14 về mã vận hành của B1 (D-09); P1, Question Spec và B2 không đổi. · Owner: Linh · Căn cứ: kế hoạch v7 mục 1, 4, 5 và PROJECT_CONTEXT mục 4.3, 9.
 
 Tài liệu này là contract chung để mọi người code cùng một cách hiểu:
 
@@ -373,11 +373,12 @@ Chỉ ghi lại một mã của baseline B1. P1 (`P1_v1.0`), Question Spec (`1.0
 
 | Code | Verifier | Hệ quả |
 |------|----------|--------|
-| `VERIFIER_OUTPUT_INVALID` | chỉ B1 | ABSTAIN: judge không cho verdict dùng được, vì reply không parse được hoặc không nhận được reply (`parse_status = NO_REPLY`: hết lượt gửi, bị từ chối vì vượt context). |
+| `VERIFIER_OUTPUT_INVALID` | chỉ B1 | ABSTAIN: judge không cho verdict dùng được, vì reply không hợp lệ (`parse_status` khác `OK`: `EMPTY`, `PARSE_ERROR`, `SCHEMA_INVALID`, `TRUNCATED`) hoặc không nhận được reply (`NO_REPLY`: hết lượt gửi, bị từ chối vì vượt context). |
 
 - **Mã vận hành, không phải lỗi tài chính** của candidate. Judge không được tự trả mã này: reply có mã này bị parser xếp vào `SCHEMA_INVALID`.
 - **Chỉ có trong `verifier_output/1.1`** (`schemas/verifier_output_schema_v1.1.json`). Khi có mã này thì đây là mã duy nhất và verdict là ABSTAIN. B0, B2, P1 và E3 vẫn ghi `verifier_output/1.0`.
 - **Đánh giá.** Các ca này nằm trong mẫu số của mọi metric và được tính như ABSTAIN theo mục 7. Số ca được báo riêng theo bảng, verifier và model. Trên tập U, bảng chính cũng tính chúng như ABSTAIN và luôn ghi số ca bên cạnh macro-F1. Dòng độ nhạy tính các ca này là sai là kết quả phụ (`SECONDARY`), không thay số chính.
-- **So sánh theo reason code:** không dùng mã này. B1 liệt kê mọi mã, khác quy tắc "một lỗi, một mã" của P1 (P8).
+- **So sánh theo reason code:** không dùng mã này, vì đây là mã vận hành.
+- **Mã tài chính của B1:** B1 liệt kê mọi mã judge trả. P1 cũng liệt kê mọi mã tìm được (mục 7), trừ quy tắc hẹp P8: không ghi thêm `CALC_MISMATCH` khi đã có `WRONG_FORMULA_ORDER`. Paper ghi rõ điểm này khi so sánh theo mã (ISSUE_23_B1 mục 7, điểm 3).
 
 Căn cứ: review #78 (26/12), review #86 (30/12), [D09_MIGRATION_PLAN.md](D09_MIGRATION_PLAN.md). Phần nhãn và metric tương ứng ở GOLD_POLICY mục 6 (Trang).
