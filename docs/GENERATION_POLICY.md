@@ -209,6 +209,10 @@ Gemma dùng `gemma4:e4b-it-q4_K_M` với preflight `20261215-010448-1386537-gemm
 - ~~So sánh `advertised_parameters` theo tên và giá trị thay vì chuỗi thô (báo cáo §4.2)~~ **Đã sửa cho G2 DEV** (§11). D3 giữ cách so sánh cũ vì các run đã đóng băng.
 - Kiểm tra ngân sách input DEV bằng preflight G2 (§11). Prompt v3, custodian và tiêu chí chấp nhận đã duyệt ngày 30/12/2026.
 - Judge và chọn judge cho B1 thuộc issue #23.
+- Cách chấm output lỗi, "D-07 (chấm điểm)", do Linh và Trang thống nhất ở [#22](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/issues/22#issuecomment-8225720787); quy tắc sẽ nằm ở GOLD_POLICY v0.7 (Trang). Phần liên quan tới sinh candidate:
+  - Candidate `EMPTY`, `PARSE_ERROR`, `SCHEMA_INVALID`, `TRUNCATED` và abstention có cấu trúc ở lại trong N.
+  - Lượt gọi không ra candidate không vào metric của verifier, nhưng được đếm từ `MANIFEST.json`, và ở E4 (`src.eval.e4`) tính là không có câu trả lời được chấp nhận. Không chạy lại có chọn lọc.
+  - Tên này khác D-07 ở §2, là bản vá admission của B2.
 
 ## 11. G2 DEV
 

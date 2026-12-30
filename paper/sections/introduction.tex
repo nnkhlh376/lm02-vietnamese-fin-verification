@@ -28,8 +28,7 @@ We study how such structured verification can be adapted to numerical table ques
 Following the three-way verdicts and checks of FinVerify, we build a verifier, P1, that maps each question to a structured specification and checks a candidate answer at the level of table cells.
 It checks the evidence, the period and scope, whether the formula fits the question, the calculation and the unit, and it abstains when the table cannot settle an essential condition.
 We compare P1 with accepting every answer (B0), an LLM judge that sees the same table (B1) and a calculation-only check (B2), all on one frozen set of answers from two open LLMs.
-% TODO(Long): confirm the generators of the DEV/TEST runs (official pilot: Qwen3.5 9B, Gemma 4 E4B;
-% GENERATION_POLICY) and name them in Experimental Setup.
+% Generators approved for G2 DEV: Qwen3.5 9B and Gemma 4 E4B, named in Experimental Setup (Long, 31/12).
 We ask three research questions:
 \textbf{RQ1}: how many natural errors does an LLM judge detect?
 \textbf{RQ2} (main): does P1 lower the false accept rate (FAR) relative to B1 and B2 at comparable answer coverage?

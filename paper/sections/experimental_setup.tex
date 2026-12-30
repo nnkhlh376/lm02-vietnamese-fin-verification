@@ -76,9 +76,23 @@ U is reported separately from the main results.
 
 \subsection{Generators and configuration}
 \label{sec:generators}
-% TODO(Long): models and digests, prompt version, decoding parameters, cache, B1 judge.
-% Sources: docs/GENERATION_POLICY.md, #14, #23 (PR #78).
-\textit{[Long: generator models, prompt, configuration, candidate cache.]}
+% Long, draft v0.1 (31/12/2026). Sources: docs/GENERATION_POLICY.md sections 3, 4, 8 and 11,
+% docs/G2_DEV_GENERATION.md, docs/ISSUE_23_B1.md section 2 (judge D-16/D-17 still to be recorded).
+% Model digests are in GENERATION_POLICY section 4; prompt gen_v3 sha256:2a80e416...
+% No G2 run exists yet: every count below waits for the frozen manifests.
+
+\paragraph{Generators.}
+Candidates come from two open-weight models, Qwen3.5~9B \citep{qwen2026qwen35} and Gemma~4~E4B \citep{google2026gemma4}, with 4-bit quantization (Q4\_K\_M), run locally with Ollama~0.40.22.
+Both use temperature~0, a fixed seed, no thinking mode, a context of 24{,}576 tokens and at most 1{,}024 output tokens.
+One Vietnamese prompt asks for a JSON object with the answer, unit, scale, evidence cells, an expression over table cells and a short explanation.
+It gives no formula for any question type, and the model sees only the question and the table.
+Each model answers each question once: a request is repeated only after a transport failure, never because of what the model replied.
+Malformed or truncated replies stay in the data, and a question without any reply stays in the denominator of the end-to-end results.
+\pending{[Truncated replies per model and set: from the frozen manifests. If the output-budget rule of \#90 is activated, add: the trial run over all inputs may contain at most 5\% of replies that nearly or fully use the output limit; we set this limit after a first trial in which one of 72 replies was cut off, before scoring any answer.]}
+
+\paragraph{LLM judge (B1).}
+The judge is gpt-oss-20b \citep{openai2025gptoss} with low reasoning effort, temperature~0, a context of 32{,}768 tokens and at most 4{,}096 output tokens.
+It sees the question, the table and the parsed fields of the candidate, but not the generator's name, its raw reply, the gold answer or the verdict of another verifier.
 
 \subsection{Labels and metrics}
 \label{sec:metrics}

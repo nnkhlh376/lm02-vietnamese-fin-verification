@@ -107,6 +107,9 @@ All rules, tolerances and versions (P1 v1.0, Question Specification v1.0, B2 v1.
 \subsection{Implementation}
 \label{sec:implementation}
 
-% TODO(Long): generator models and configuration, candidate cache and parser, B0/B1 setup,
-% how P1 is run over the cache (runner, #30). 3-4 sentences; details go to Experimental Setup.
-\textit{[Long: implementation paragraph.]}
+% Long, draft v0.1 (31/12/2026). Sources: docs/GENERATION_POLICY.md sections 2-3, docs/ISSUE_23_B1.md
+% sections 1 and 5, src/verifiers/runner.py (#30). Models and settings are in Experimental Setup.
+Generation and verification are separate stages.
+The candidates of each generator are frozen before any verifier runs, and every verifier reads the same question, table and candidate, identified by hash, so differences between verdicts come from the verifiers alone.
+B0, B2 and P1 are deterministic Python programs that run offline on the frozen files; the replies of B1 are frozen in the same way.
+If B1 gives no usable reply, we count the case as \code{ABSTAIN} and report how often this happens.
