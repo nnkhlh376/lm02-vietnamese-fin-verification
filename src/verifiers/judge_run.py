@@ -47,10 +47,11 @@ Dataset guard: a real run names its ``--dataset`` (``d3``: the pilot regression 
 to it, so D3 and G2 never share a run; dataset and split are part of the run identity, of the
 preflight match and of the export completion file.
 
-``export`` writes verifier_output/1.0 records for the parsed judgments of a frozen run and
-an accounting file with exactly one line per assigned candidate. Invalid replies and
-operational failures appear only in the accounting until their verifier_output contract
-(proposed: ABSTAIN with VERIFIER_OUTPUT_INVALID, a shared-schema change) is approved.
+``export`` writes one verifier_output/1.1 record and one accounting line for every assigned
+candidate of a frozen run (D-09). An invalid reply or a call without a reply is ABSTAIN with
+VERIFIER_OUTPUT_INVALID. Export stops unless the assignments, the accounting and the records
+name the same candidates once each. The records are the only source of verdicts; the accounting
+explains them. A run frozen before D-09 is exported again under a new file name, without inference.
 """
 
 from __future__ import annotations
@@ -87,11 +88,13 @@ from src.generation.model_client import GenerationConfig, ModelCallError
 from src.generation.ollama_client import THINK_LEVELS, OllamaClient
 from src.verifiers.b0_accept_all import write_outputs
 from src.verifiers.llm_judge import (
+    OUTPUT_VERSION,
     PROMPT_VERSION,
     VERIFIER_ID,
     build_messages,
     judge_view,
     llm_config,
+    no_reply_judgment,
     parse_judgment,
     prompt_hash,
     runtime_record,
@@ -847,13 +850,22 @@ def load_frozen_judge_run(path, expected_manifest_hash):
     return manifest, identity, _read_lines(path / JUDGMENTS)
 
 
-ACCOUNTING_FORMAT = "b1_accounting/1"
-EXPORT_FORMAT = "b1_export/1"
-PROPOSED_OPERATIONAL_VERDICT = {"verdict": "ABSTAIN", "reason_codes": ["VERIFIER_OUTPUT_INVALID"]}
+ACCOUNTING_FORMAT = "b1_accounting/2"
+EXPORT_FORMAT = "b1_export/2"
+
+
+def _check_coverage(assigned, rows, outputs):
+    """Assignments, accounting and verifier outputs name the same candidates, once each."""
+    for name, ids in (("accounting", [row["candidate_id"] for row in rows]),
+                      ("verifier outputs", [output["candidate_id"] for output in outputs])):
+        repeated = sorted(cid for cid, count in Counter(ids).items() if count > 1)
+        if repeated or set(ids) != set(assigned) or len(ids) != len(assigned):
+            raise JudgeRunError(f"{name} must cover each assigned candidate exactly once: {len(ids)} records for "
+                                f"{len(assigned)} assigned, repeated {repeated}")
 
 
 def export(path, expected_manifest_hash, run_specs, out, accounting=None):
-    """verifier_output/1.0 records for parsed judgments, and one accounting line per assignment."""
+    """One verifier_output/1.1 record and one accounting line per assigned candidate."""
     manifest, identity, _ = load_frozen_judge_run(path, expected_manifest_hash)
     candidates, runs = load_candidates(run_specs)
     pinned = [(r["run_id"], r["manifest_hash"]) for r in identity["candidate_runs"]]
@@ -872,10 +884,11 @@ def export(path, expected_manifest_hash, run_specs, out, accounting=None):
         candidate, (state, sent, line) = by_key[key], states[key]
         if state == "judged" and line["parse_status"] == "OK":
             outcome = "VERDICT"
-            outputs.append(to_verifier_output(candidate, line, run, created_at=manifest["frozen_at"]))
         else:
             outcome = {"judged": "INVALID_OUTPUT", "exhausted": "TRANSPORT_EXHAUSTED",
                        "context_rejected": "CONTEXT_REJECTED"}[state]
+        judgment = line if state == "judged" else no_reply_judgment(line, outcome)
+        outputs.append(to_verifier_output(candidate, judgment, run, created_at=manifest["frozen_at"]))
         rows.append({
             "accounting_format": ACCOUNTING_FORMAT, "verifier_id": VERIFIER_ID,
             "verifier_version": identity["verifier_version"], "judge_manifest_hash": expected_manifest_hash,
@@ -883,33 +896,32 @@ def export(path, expected_manifest_hash, run_specs, out, accounting=None):
             "candidate_cache_key": key, "outcome": outcome, "sent_calls": sent,
             "verdict": line["verdict"] if outcome == "VERDICT" else None,
             "reason_codes": line["reason_codes"] if outcome == "VERDICT" else None,
-            "parse_status": line["parse_status"] if state == "judged" else None,
-            "parse_error": line["parse_error"] if state == "judged" else None,
-            "verifier_output_exported": outcome == "VERDICT",
-            "proposed_operational_verdict": None if outcome == "VERDICT" else PROPOSED_OPERATIONAL_VERDICT,
+            "parse_status": judgment["parse_status"], "parse_error": judgment["parse_error"],
         })
-    if len(rows) != len(identity["assignments"]) or len(rows) != manifest["counts"]["assigned"]:
-        raise JudgeRunError("accounting does not cover every assigned candidate")
+    if len(rows) != manifest["counts"]["assigned"]:
+        raise JudgeRunError("the frozen run counts another number of assigned candidates")
+    _check_coverage([by_key[key]["candidate_id"] for key in identity["assignments"]], rows, outputs)
     completion = Path(out).with_name(Path(out).stem + ".export.json")
     published = {}
     published["accounting"] = _publish(accounting, rows)
     published["verifier_outputs"] = _publish(out, outputs)
     by_outcome = dict(Counter(row["outcome"] for row in rows))
+    operational = len(rows) - by_outcome.get("VERDICT", 0)
     marker = {
         "export_format": EXPORT_FORMAT, "complete": True, "verifier_id": VERIFIER_ID,
         "judge_run_id": identity["run_id"], "judge_manifest_hash": expected_manifest_hash,
         "dataset": identity["dataset"], "split": identity["split"],
         "candidate_runs": identity["candidate_runs"], "exported_as_of": manifest["frozen_at"],
         "verifier_outputs": {"file": Path(out).name, "sha256": published["verifier_outputs"][1],
-                             "records": len(outputs)},
+                             "records": len(outputs), "schema_version": OUTPUT_VERSION},
         "accounting": {"file": accounting.name, "sha256": published["accounting"][1], "records": len(rows)},
-        "assigned": len(rows), "by_outcome": by_outcome,
+        "assigned": len(rows), "by_outcome": by_outcome, "operational_failures": operational,
     }
     published["completion"] = _publish(completion, [marker])
     return {"written": str(out), "accounting": str(accounting), "completion": str(completion),
             "files": {name: state for name, (state, _) in published.items()}, "assigned": len(rows),
             "verifier_outputs": len(outputs), "by_outcome": by_outcome,
-            "not_exported_pending_policy": len(rows) - len(outputs),
+            "operational_failures": operational,
             "verdicts": dict(Counter(o["verdict"] for o in outputs))}
 
 

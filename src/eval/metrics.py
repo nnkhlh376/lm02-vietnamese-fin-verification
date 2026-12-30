@@ -16,6 +16,11 @@ Questions on SOURCE_A_ONLY tables (scope UNKNOWN) go to a separate "scope_unveri
 never into the main one. The U set gets a 3-class confusion matrix and macro-F1.
 Each table is reported per verifier_id x model_id and pooled over models ("ALL").
 
+B1 operational failures (verifier_output/1.1, D-09: an invalid reply or no reply) are ABSTAIN
+in every table above and are counted again, on their own, in "operational_failures". The
+"sensitivity_operational_as_incorrect" block is NOT a main result: its definition awaits team
+approval. Reports without 1.1 outputs have neither block.
+
 CLI:
   python -m src.eval.metrics --labels data/labels/labels_pilot.jsonl \
       --candidates <candidates.jsonl> --outputs <b2.jsonl> [<p1.jsonl> ...] \
@@ -92,15 +97,76 @@ def u_metrics(pairs) -> dict:
     }
 
 
+SENSITIVITY_STATUS = "SECONDARY"  # approved in the review of #86; never replaces a primary metric
+SENSITIVITY_DEFINITION = (
+    "Operational failures counted as incorrect. Main tables: a failure on a wrong candidate is a false accept, on a "
+    "correct candidate a false reject. U: a failure on an ABSTAIN label is a miss instead of a hit; a failure on "
+    "another label is already an error."
+)
+
+
+def operational_counts(rows) -> dict:
+    """rows: (label verdict, VerifierOutput) of one verifier and model."""
+    failed = [(label, out.reply_status) for label, out in rows if out.operational_failure]
+    no_reply = sum(status == "NO_REPLY" for _, status in failed)
+    return {
+        "rate": ratio(len(failed), len(rows)),
+        "invalid_reply": len(failed) - no_reply,
+        "no_reply": no_reply,
+        "by_status": dict(Counter(status for _, status in failed)),
+        "by_label": dict(Counter(label for label, _ in failed)),
+    }
+
+
+def operational_sensitivity(rows, *, u_set: bool) -> dict:
+    """The failure-sensitive metrics with operational failures counted as incorrect."""
+    pairs = [(label, out.verdict) for label, out in rows]
+    failed = Counter(label for label, out in rows if out.operational_failure)
+    if not u_set:
+        m = binary_metrics(pairs)
+        return {"FAR": ratio(m["FAR"]["num"] + failed["REJECT"], m["FAR"]["den"]),
+                "FRR": ratio(m["FRR"]["num"] + failed["ACCEPT"], m["FRR"]["den"])}
+    m = u_metrics(pairs)
+    f1s = {k: v["f1"] for k, v in m["per_class"].items()}
+    if failed["ABSTAIN"]:
+        c = m["per_class"]["ABSTAIN"]
+        tp, fn = c["tp"] - failed["ABSTAIN"], c["fn"] + failed["ABSTAIN"]
+        f1s["ABSTAIN"] = 2 * tp / (2 * tp + c["fp"] + fn)
+    defined = [f1 for f1 in f1s.values() if f1 != "undefined"]
+    return {"macro_f1": (sum(defined) / len(defined)) if defined else "undefined",
+            "hits_removed": failed["ABSTAIN"]}
+
+
 def b0_outputs(cands) -> list[VerifierOutput]:
     """B0: accept every candidate."""
     return [VerifierOutput("B0", c.candidate_id, c.question_id, c.cache_key, "ACCEPT") for c in cands]
+
+
+def _by_table(tracked, measure) -> dict:
+    tables: dict = {"main": {}, "scope_unverified": {}, "U": {}}
+    for (table, verifier, model), rows in sorted(tracked.items(), key=lambda item: item[0]):
+        tables[table].setdefault(verifier, {})[model] = measure(table, rows)
+    return tables
+
+
+def _operational_report(outputs, tracked) -> dict:
+    """Every failure is either in a table or in ``excluded_outputs``; the totals show both."""
+    totals = {}
+    for verifier in sorted({o.verifier_id for o in outputs if o.reply_status is not None}):
+        own = [o for o in outputs if o.verifier_id == verifier]
+        counted = sum(out.operational_failure for (_, v, model), rows in tracked.items()
+                      if v == verifier and model == ALL_MODELS for _, out in rows)
+        failed = sum(o.operational_failure for o in own)
+        totals[verifier] = {"outputs": len(own), "failures": failed, "failures_in_tables": counted,
+                            "failures_excluded": failed - counted}
+    return {"totals": totals, "tables": _by_table(tracked, lambda _, rows: operational_counts(rows))}
 
 
 def evaluate(labels: list[dict], cands: dict[str, Candidate], outputs: list[VerifierOutput], meta: dict) -> dict:
     lab_by_id = {lab["candidate_id"]: lab for lab in labels}
     excluded = Counter()
     groups: dict[tuple, list] = defaultdict(list)  # (table, verifier, model) -> pairs
+    tracked: dict[tuple, list] = defaultdict(list)  # same keys, outputs whose format records failures
 
     for out in outputs:
         lab = lab_by_id.get(out.candidate_id)
@@ -136,6 +202,9 @@ def evaluate(labels: list[dict], cands: dict[str, Candidate], outputs: list[Veri
         pair = (lab["gold_verdict"], out.verdict)
         groups[(table, out.verifier_id, cand.model_id)].append(pair)
         groups[(table, out.verifier_id, ALL_MODELS)].append(pair)
+        if out.reply_status is not None:
+            tracked[(table, out.verifier_id, cand.model_id)].append((lab["gold_verdict"], out))
+            tracked[(table, out.verifier_id, ALL_MODELS)].append((lab["gold_verdict"], out))
 
     # every natural, decided label should have an output from every verifier present
     verifiers = sorted({o.verifier_id for o in outputs})
@@ -148,11 +217,21 @@ def evaluate(labels: list[dict], cands: dict[str, Candidate], outputs: list[Veri
         for v in verifiers:
             if (v, lab["candidate_id"]) not in seen:
                 missing[v] += 1
+    if missing["B1"]:
+        # Failures used to be left out here, which shrank B1's denominators (D-09).
+        raise ValueError(f"B1 has no output for {missing['B1']} labelled candidates; export every B1 run as "
+                         "verifier_output/1.1 and evaluate only the candidates it was assigned")
 
     report = {"tables": {"main": {}, "scope_unverified": {}, "U": {}}, "excluded_outputs": dict(excluded), "missing_outputs": dict(missing)}
     for (table, verifier, model), pairs in sorted(groups.items()):
         m = u_metrics(pairs) if table == "U" else binary_metrics(pairs)
         report["tables"][table].setdefault(verifier, {})[model] = m
+    if any(o.reply_status is not None for o in outputs):
+        report["operational_failures"] = _operational_report(outputs, tracked)
+        report["sensitivity_operational_as_incorrect"] = {
+            "status": SENSITIVITY_STATUS, "definition": SENSITIVITY_DEFINITION,
+            "tables": _by_table(tracked, lambda table, rows: operational_sensitivity(rows, u_set=table == "U")),
+        }
     report["label_counts"] = dict(Counter(
         f"{lab['eval_set']}:{lab['gold_verdict'] or 'REVIEW_REQUIRED'}" for lab in labels
     ))
@@ -162,6 +241,33 @@ def evaluate(labels: list[dict], cands: dict[str, Candidate], outputs: list[Veri
 def _fmt(m: dict) -> str:
     v = m["value"]
     return f"undefined ({m['num']}/{m['den']})" if v == "undefined" else f"{v:.3f} ({m['num']}/{m['den']})"
+
+
+def _operational_markdown(report: dict) -> list[str]:
+    lines = ["## Lỗi vận hành của verifier", "",
+             "Reply không hợp lệ hoặc không có reply. Các bảng trên đã tính chúng là ABSTAIN.", ""]
+    for verifier, t in report["operational_failures"]["totals"].items():
+        lines.append(f"- {verifier}: {t['failures']}/{t['outputs']} output; {t['failures_in_tables']} nằm trong bảng, "
+                     f"{t['failures_excluded']} thuộc output bị loại")
+    lines += ["", "| Bảng | Verifier | Model | Lỗi vận hành | Reply không hợp lệ | Không có reply | Theo nhãn |",
+              "|---|---|---|---|---|---|---|"]
+    for table, rows in report["operational_failures"]["tables"].items():
+        for verifier, by_model in rows.items():
+            for model, m in by_model.items():
+                lines.append(f"| {table} | {verifier} | {model} | {_fmt(m['rate'])} | {m['invalid_reply']} | "
+                             f"{m['no_reply']} | {m['by_label']} |")
+    lines += ["", "## Độ nhạy: tính lỗi vận hành là sai (kết quả phụ, không thay số chính)", "",
+              ("Bảng chính và scope chưa xác minh: lỗi vận hành trên candidate sai tính là nhận nhầm, trên candidate "
+               "đúng tính là loại nhầm. Tập U: lỗi vận hành trên nhãn ABSTAIN không còn được tính là đoán đúng."), "",
+              "| Bảng | Verifier | Model | FAR | FRR | macro-F1 |", "|---|---|---|---|---|---|"]
+    for table, rows in report["sensitivity_operational_as_incorrect"]["tables"].items():
+        for verifier, by_model in rows.items():
+            for model, m in by_model.items():
+                f1 = m.get("macro_f1", "–")
+                cells = [_fmt(m["FAR"]), _fmt(m["FRR"])] if "FAR" in m else ["–", "–"]
+                cells.append(f1 if isinstance(f1, str) else f"{f1:.3f}")
+                lines.append(f"| {table} | {verifier} | {model} | {' | '.join(cells)} |")
+    return [*lines, ""]
 
 
 def to_markdown(report: dict) -> str:
@@ -198,6 +304,8 @@ def to_markdown(report: dict) -> str:
                 row = m["confusion"][g]
                 lines.append(f"| {g} | {row['ACCEPT']} | {row['REJECT']} | {row['ABSTAIN']} |")
             lines.append("")
+    if "operational_failures" in report:
+        lines += _operational_markdown(report)
     lines += ["## Đếm", "", f"- Nhãn: {report['label_counts']}",
               f"- Output bị loại: {report['excluded_outputs']}",
               f"- Thiếu output: {report['missing_outputs']}", ""]

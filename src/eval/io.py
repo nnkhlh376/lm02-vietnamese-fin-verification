@@ -4,7 +4,7 @@ Formats:
 - gold: data/gold/qa_gold.jsonl, data/gold/u_stress.jsonl, data/gold/pilot_tables.jsonl
 - visible tables: data/inputs/qa_inputs.jsonl, data/inputs/u_inputs.jsonl
 - candidates: candidate/1.0 (PR #60), candidate/0.1 still accepted
-- verifier outputs: verifier_output/1.0 (PR #60)
+- verifier outputs: verifier_output/1.0 (PR #60); verifier_output/1.1 for B1 (D-09), with its export file
 - labels: schemas/label_schema.json
 
 The candidate reader is local on purpose: the evaluator does not depend on generator code.
@@ -15,20 +15,24 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
 ROOT = Path(__file__).resolve().parents[2]
 LABEL_SCHEMA_PATH = ROOT / "schemas" / "label_schema.json"
+B1_OUTPUT_SCHEMA_PATH = ROOT / "schemas" / "verifier_output_schema_v1.1.json"
 
 Cell = tuple[str, int]
 
 SCALE_FACTORS = {None: 1.0, "unit": 1.0, "thousand": 1e3, "million": 1e6, "billion": 1e9}
 CANDIDATE_VERSIONS = {None, "candidate/0.1", "candidate/1.0"}
-VERIFIER_OUTPUT_VERSIONS = {None, "verifier_output/1.0"}
+B1_OUTPUT_VERSION = "verifier_output/1.1"
+VERIFIER_OUTPUT_VERSIONS = {None, "verifier_output/1.0", B1_OUTPUT_VERSION}
 
 
 def read_jsonl(path: str | Path) -> list[dict]:
@@ -326,6 +330,18 @@ class VerifierOutput:
     question_id: str
     candidate_cache_key: str | None
     verdict: str
+    # verifier_output/1.1 only: the judge's parse status. None: the format records no failures.
+    reply_status: str | None = None
+
+    @property
+    def operational_failure(self) -> bool:
+        """The verifier gave no usable verdict (VERIFIER_OUTPUT_INVALID, D-09)."""
+        return self.reply_status not in (None, "OK")
+
+
+@lru_cache
+def _b1_output_validator() -> Draft202012Validator:
+    return Draft202012Validator(json.loads(B1_OUTPUT_SCHEMA_PATH.read_text(encoding="utf-8")))
 
 
 def verifier_id_of(rec: dict) -> str:
@@ -340,30 +356,63 @@ def verifier_id_of(rec: dict) -> str:
 
 
 def normalize_verifier_output(rec: dict) -> VerifierOutput:
+    if "accounting_format" in rec:
+        raise ValueError(f"{rec.get('candidate_id')}: an accounting line is not a verifier output")
     version = rec.get("schema_version")
     if version not in VERIFIER_OUTPUT_VERSIONS:
         raise ValueError(f"{rec.get('candidate_id')}: unsupported schema_version {version!r}")
     if rec["verdict"] not in ("ACCEPT", "REJECT", "ABSTAIN"):
         raise ValueError(f"{rec.get('candidate_id')}: bad verdict {rec['verdict']!r}")
+    if version == B1_OUTPUT_VERSION:
+        error = next(_b1_output_validator().iter_errors(rec), None)
+        if error:
+            raise ValueError(f"{rec.get('candidate_id')}: violates {version}: {error.message[:200]}")
     return VerifierOutput(
         verifier_id=verifier_id_of(rec),
         candidate_id=rec["candidate_id"],
         question_id=rec["question_id"],
         candidate_cache_key=rec.get("candidate_cache_key"),
         verdict=rec["verdict"],
+        reply_status=rec["llm"]["parse_status"] if version == B1_OUTPUT_VERSION else None,
     )
+
+
+def _check_b1_export(path: Path, outs: list[VerifierOutput]) -> None:
+    """A B1 file must be the complete one its export published (``<stem>.export.json``)."""
+    marker_path = path.with_name(path.stem + ".export.json")
+    if not marker_path.is_file():
+        raise ValueError(f"{path}: no {marker_path.name}; keep the B1 export files together")
+    marker = json.loads(marker_path.read_text(encoding="utf-8"))
+    if marker.get("export_format") != "b1_export/2" or marker.get("complete") is not True:
+        raise ValueError(f"{marker_path}: not a complete b1_export/2")
+    if marker["verifier_outputs"]["sha256"] != _sha256(path.read_bytes()):
+        raise ValueError(f"{path}: SHA-256 differs from {marker_path.name}")
+    counts = (len(outs), sum(o.operational_failure for o in outs))
+    if counts != (marker["assigned"], marker["operational_failures"]):
+        raise ValueError(f"{path}: {counts[0]} records, {counts[1]} operational failures; {marker_path.name} "
+                         f"has {marker['assigned']} assigned, {marker['operational_failures']}")
 
 
 def load_verifier_outputs(paths: Iterable[str | Path]) -> list[VerifierOutput]:
     outs = []
+    versions = defaultdict(set)
     for p in paths:
-        outs.extend(normalize_verifier_output(r) for r in read_jsonl(p))
+        records = read_jsonl(p)
+        part = [normalize_verifier_output(r) for r in records]
+        if any(o.reply_status is not None for o in part):
+            _check_b1_export(Path(p), part)
+        for rec, out in zip(records, part, strict=True):
+            versions[out.verifier_id].add(rec.get("schema_version"))
+        outs.extend(part)
     seen = set()
     for o in outs:
         key = (o.verifier_id, o.candidate_id)
         if key in seen:
             raise ValueError(f"duplicate verifier output {key}")
         seen.add(key)
+    for verifier_id, found in versions.items():
+        if B1_OUTPUT_VERSION in found and len(found) > 1:
+            raise ValueError(f"{verifier_id}: {B1_OUTPUT_VERSION} mixed with an older version; export every run again")
     return outs
 
 
