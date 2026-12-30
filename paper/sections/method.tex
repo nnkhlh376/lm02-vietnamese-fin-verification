@@ -19,13 +19,52 @@ The calculation-only baseline B2 checks the first level; the proposed verifier P
 
 \begin{figure}[t]
   \centering
-  % TODO(Linh): replace with the pipeline figure (seminar slide 11), e.g.
-  % \includegraphics[width=\columnwidth]{figures/p1_pipeline.pdf}
-  \fbox{\parbox{0.92\columnwidth}{\centering\small
-    question + table metadata $\rightarrow$ Question Specification $\rightarrow$
-    \{Evidence, Period/Scope, Formula (Formula Registry), Calculation (safe executor), Unit\}
-    $\rightarrow$ verdict aggregation $\rightarrow$ \code{ACCEPT} / \code{REJECT} / \code{ABSTAIN} + reason codes}}
-  \caption{The proposed verifier P1. Placeholder for the final figure.}
+  % P1 pipeline (Linh, 30/12/2026), drawn in TikZ; packages in main.tex.
+  \begin{tikzpicture}[
+      font=\scriptsize,
+      box/.style={draw, rounded corners=2pt, align=center, inner sep=2pt, minimum height=7mm},
+      inp/.style={box, text width=20mm},
+      chk/.style={box, fill=gray!12, text width=10.4mm, minimum height=8mm},
+      key/.style={box, fill=gray!28},
+      arr/.style={-{Stealth[length=1.5mm]}, semithick},
+      line/.style={semithick},
+    ]
+    % inputs
+    \node[inp] (q) {question $q$\\(Vietnamese)};
+    \node[inp, right=2mm of q] (t) {table $T$\\(cells, metadata)};
+    \node[inp, right=2mm of t] (c) {candidate $c$\\(answer, cells, program)};
+    % Question Specification, under q and T
+    \node[key, text width=44.6mm, below=4mm of $(q.south)!0.5!(t.south)$, anchor=north] (spec)
+      {Question Specification\\operation, operands (role, item, year),\\scope, direction, output unit};
+    % checks
+    \node[chk, below=9mm of spec.south west, anchor=north west] (ev) {Evidence};
+    \node[chk, right=1.4mm of ev] (pe) {Period/\\Scope};
+    \node[chk, right=1.4mm of pe] (fo) {Formula\\(Registry)};
+    \node[chk, right=1.4mm of fo] (ca) {Calcu-\\lation};
+    \node[chk, right=1.4mm of ca] (un) {Unit/\\Scale};
+    \node[draw, dashed, rounded corners=2pt, fit=(ca), inner sep=1.3pt] (b2) {};
+    \node[anchor=south east, inner sep=0.5pt, font=\tiny] at (b2.north east) {B2};
+    % aggregation and output
+    \node[key, below=6mm of fo, text width=66mm] (agg)
+      {verdict aggregation: \code{REJECT} $>$ \code{ABSTAIN} $>$ \code{ACCEPT}};
+    \node[box, below=2.5mm of agg] (out) {\code{ACCEPT} / \code{REJECT} / \code{ABSTAIN} + reason codes};
+    % q and T metadata -> specification
+    \draw[arr] (q.south) -- (q.south |- spec.north);
+    \draw[arr] (t.south) -- node[right, font=\tiny, inner sep=1pt] {metadata} (t.south |- spec.north);
+    % specification and candidate -> bus -> checks
+    \coordinate (bus) at ($(spec.south) + (0, -4.5mm)$);
+    \draw[line] (ev.north |- bus) -- (un.north |- bus);
+    \draw[line] (spec.south) -- (spec.south |- bus);
+    \draw[line] (c.south) -- (c.south |- bus) -- (un.north |- bus);
+    \foreach \n in {ev, pe, fo, ca, un} \draw[arr] (\n.north |- bus) -- (\n.north);
+    % checks -> aggregation
+    \coordinate (bus2) at ($(ev.south) + (0, -2.5mm)$);
+    \draw[line] (ev.south |- bus2) -- (un.south |- bus2);
+    \foreach \n in {ev, pe, fo, ca, un} \draw[line] (\n.south) -- (\n.south |- bus2);
+    \draw[arr] (fo.south |- bus2) -- (agg.north);
+    \draw[arr] (agg.south) -- (out.north);
+  \end{tikzpicture}
+  \caption{The proposed verifier P1. The checks read $q$, $T$ (cell values included) and $c$, never gold answers or labels. B2 runs only the calculation check (dashed).}
   \label{fig:p1}
 \end{figure}
 
