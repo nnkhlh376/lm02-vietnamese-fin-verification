@@ -1,13 +1,41 @@
-% Owner: Linh
-% Kết quả chính, hạn chế, hướng phát triển xuất phát từ kết quả. Thầy yêu cầu thêm mục 8 (tóm tắt phương pháp đề xuất) và mục 9 (link dữ liệu, code, notebook).
+% Owner: Linh. Skeleton v0.1 (30/12/2026).
+% Course item 7: main results, limitations, future work that FOLLOWS FROM THE RESULTS.
+% Course item 8: summary of the proposed method (only what differs from the references).
+% Course item 9: Google Drive link to the zipped code, data and notebooks.
+% These three count toward the 4 pages: keep the Conclusion to ~8 lines and item 8 to ~5.
+%
+% Future work: keep only the items the results support. Candidates and the result that would
+% motivate each:
+% - free-form or paraphrased questions: if TEST abstentions come mostly from SPEC_UNKNOWN, or as
+%   the direct consequence of the templated questions (Limitations);
+% - a learned or LLM-assisted specification parser that still abstains when unsure: same trigger;
+% - reading tables from the reports themselves (no second source): if many errors or abstentions
+%   come from source/report mismatches;
+% - a judge that calls the executor as a tool (B1 + calculation): if B1 fails mostly on arithmetic;
+% - more operations (averages, CAGR, ratios with a stated definition) and statements (cash flow,
+%   banks): if the four operations are handled well;
+% - symbolic equivalence (as in VeriFin/FinVerify) instead of random draws: only if a formula
+%   mismatch was missed or a false match is found in the error analysis.
 
 \section{Conclusion and Future Work}
 \label{sec:conclusion}
 
-\textit{[Conclusion and future work.]}
+We adapted structured verification to numerical question answering over Vietnamese financial statements, with a verifier that checks a candidate answer against a question specification at the level of table cells, and a benchmark of 168 questions over 28 companies.
+\pending{[RQ1: how many natural errors B1 detects.]}
+\pending{[RQ2: FAR of P1 against B1 and B2, with the coverage gap and the interval; say plainly if the hypothesis is not supported.]}
+\pending{[RQ3: which check catches which errors, and how many abstentions each causes.]}
+The main limits are the size of the data, templated questions and labels that follow the same policy as the verifier (see Limitations).
+\pending{[Future work: two or three directions that follow from the results; see the list in the comment above.]}
 
 \section*{Summary of the Proposed Method}
-\textit{[Short summary of what P1 adds over the reference methods (course item 8).]}
+% Course item 8. Credits as in Method (PROJECT_CONTEXT 2.1): verdicts, checks and re-execution from
+% FinVerify, the formula fixed independently of the answer from VeriFin.
+The proposed verifier P1 keeps the three-way verdicts, the idea of the checks and the re-execution of the candidate's program from FinVerify \citep{guan2026finverify}, and fixes the formula independently of the answer as VeriFin does \citep{hall2026verifin}.
+Our changes adapt these ideas to Vietnamese statements without XBRL facts: a rules-first parser turns the Vietnamese question into a specification of operation, operand roles, years, scope, direction and unit; a Formula Registry compares the candidate's program with the required formula by meaning and operand role, so a growth rate divided by the wrong year is caught even when its arithmetic is right; evidence is checked cell by cell in a logical table, including Vietnamese scale words and scope; and a whitelisted executor takes the place of a solver.
+Unlike a calculation-only check, P1 asks whether the formula fits the question, and unlike an LLM judge, every verdict comes with the cells and rule it rests on.
 
 \section*{Data, Source Code and Notebook}
-\textit{[Google Drive link to the zipped code, data and notebooks (course item 9).]}
+% Course item 9. TODO(Linh, Long): zip of the repository at the submission tag, the G2 inputs and
+% DEV gold, the candidate caches and verifier outputs that may be shared (D-10), and the notebooks.
+% The TEST gold and the source PDFs are not included (G2_DATASET_CARD 2, 9).
+\pending{[Google Drive link.]}

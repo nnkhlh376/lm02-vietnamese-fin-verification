@@ -1,5 +1,58 @@
-% Owner: Cả nhóm
-% ACL yêu cầu mục Limitations (không tính vào giới hạn trang của ACL). Ghi: tập nhỏ, SOURCE_A_ONLY, chỉ 4 phép toán, lỗi tự nhiên ít.
+% Owner: everyone (draft v0.1 by Linh, 30/12/2026). ACL Limitations: does not count toward the
+% 4 pages. Red \pending{...} text waits for E1 (TEST), the blind re-read (#31), the label audit
+% (Trang) or the U review (Trang).
+% Sources, checked 30/12 on main 29ef8b2:
+% - size, templates, selection, sign, U: docs/G2_DATASET_CARD.md sections 4, 6, 7, 8;
+% - "no SPEC_UNKNOWN on DEV": build_spec run on data/inputs/g2/qa_inputs_dev.jsonl (inputs only,
+%   no gold): 72/72 parsed, operations 14/15/15/28 as in Table "Dataset by split";
+% - "no question names a scope": question text of the 168 inputs (DEV and TEST inputs, no gold,
+%   no verifier run); every table scope is known (consolidated or separate), so the scope branch
+%   of src/verifiers/period_check.py always passes on G2;
+% - labels: GOLD_POLICY v0.6 sections 3, 4 (auto-label reimplements the policy and does not
+%   import src.verifiers: src/eval/__init__.py); B1 rules: src/verifiers/prompts/b1_judge_vi_v1.txt;
+% - B1 sees only the parsed answer: docs/ISSUE_23_B1.md section 3; one judge model: D-16;
+% - generators: GENERATION_POLICY section 4 (Qwen3.5 9B and Gemma 4 E4B, Q4_K_M, temperature 0);
+% - N = 4 draws: src/verifiers/formula_registry.py N_DRAWS.
 
 \section*{Limitations}
-\textit{[Limitations.]}
+
+\paragraph{Size and independence.}
+The benchmark is small: 168 questions over 28 companies, of which 96 questions over 16 companies form TEST.
+The three questions on one table can share cells, and the two candidates for one question are not independent, so we report paired bootstrap intervals over questions, add a company-level analysis as a secondary check, and make no claim of statistical significance.
+\pending{[After E1: the number of natural errors on TEST by type; say which types are too rare for a rate.]}
+
+\paragraph{Templated questions.}
+All questions come from ten templates shared by DEV and TEST, and difference and growth questions state the true direction of change.
+The rules-first Question Specification was written for these phrasings and returns no \code{SPEC\_UNKNOWN} on the 72 DEV questions.
+TEST therefore measures transfer to new companies, not to new wordings; free-form questions would likely lower the parser's coverage and raise P1's abstentions.
+We did not paraphrase questions, because the inputs were frozen before any candidate was generated.
+
+\paragraph{Data quality and selection.}
+The source dataset does not link its values to the reports, and accounting identities cannot show that a value matches the report.
+The report values were read by an LLM that could see the source values, so the agreement of the first pass may be overstated.
+\pending{[After \#31: the result of the blind re-read of the TEST cells.]}
+We kept non-financial companies with positive gross profit and equity, and removed one company with a fiscal year ending in September and two whose reports change scope.
+Loss-making firms and firms with unusual reporting are therefore under-represented, and our results do not extend to banks, insurers, securities firms or the market as a whole.
+The questions use seven line items whose sign is the same in the data and the reports, so the sign convention of costs is not tested.
+
+\paragraph{Coverage of the checks.}
+P1 covers four operations and a fixed list of part/whole pairs; ratios with competing definitions, multi-year aggregates, cash-flow statements, text and comparisons across companies are out of scope.
+No question names a reporting scope and every table's scope is known, so the scope part of the Period/Scope check never fires on this data, and the period check reduces to the fiscal year.
+Formula equivalence is tested on four pseudo-random assignments of cell values, not proved symbolically as with Z3 in VeriFin and FinVerify.
+The alias lexicon and the keyword rules are written by hand for Vietnamese and would need extending for new items or phrasings.
+
+\paragraph{Labels and baselines.}
+The validity labels follow the same written policy as P1 (tolerances, operand roles, one code per error).
+They come from a separate labeler that reads the gold answer, formula and evidence and does not call verifier code, \pending{and a team member audited [x]\% of them, including every ambiguous case}.
+P1 is thus scored against the criteria it was built to enforce, and B1 receives the same rules in its prompt, so the comparison tests how reliably each verifier applies one definition of validity, not which definition is right.
+B1 is a single judge model with a single prompt, and it sees the parsed answer rather than the digits the generator wrote, so it may misjudge rounding.
+The two generators are small quantized open models decoded at temperature~0, so the natural errors reflect these models; stronger generators may make fewer or different errors.
+Verdicts are discrete, so FAR cannot be compared at exactly equal coverage; we report the coverage gap instead.
+
+\paragraph{Missing-evidence set.}
+The U cases are built by removing cells and are synthetic by design.
+The search for cells that could recover a removed value covers identities of up to six terms, so a removed value may still be recoverable; 39 cases with a remaining cell within 0.5\% of the removed value are flagged for review \pending{[after the review: how many were removed]}.
+
+\paragraph{Release.}
+The TEST gold is not in the public repository, but anyone with the public source data and our code can rebuild it.
+The data are for evaluating verifiers and must not be used as a source of financial figures or for investment decisions.
