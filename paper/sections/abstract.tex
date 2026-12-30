@@ -1,6 +1,15 @@
-% Owner: Linh
-% Tóm tắt bài toán, phương pháp, dữ liệu, thực nghiệm và kết quả chính (yêu cầu của thầy, mục III.2).
+% Owner: Linh. Skeleton v0.1 (30/12/2026). Course: problem, method, data, experiments, main results.
+% Target 150-180 words. Sentences 1-5 can stay; the red ones wait for E1/E3/U (TEST) and #31.
+% Counts: G2 data on main (#83): 168 QA, 28 companies, 336 U cases.
+% Do not call P1 new or a framework (PROJECT_CONTEXT 0, items 12-13); state results with coverage.
 
 \begin{abstract}
-\textit{[Abstract: problem, method, data, experiments, main results. Write last.]}
+A numerical answer over a financial table can reproduce its own calculation and still rest on the wrong cells or the wrong formula.
+We study how to verify such answers for Vietnamese financial statements.
+Following the three-way verdicts of FinVerify, our verifier maps each Vietnamese question to a structured specification and checks a candidate answer's evidence cells, period and scope, formula, calculation and unit, returning accept, reject or abstain with reason codes.
+We build a set of 168 Vietnamese questions over the statements of 28 listed companies, split by company, with gold answers computed independently of the verifiers and every gold evidence cell compared with the audited reports, plus 336 cases with missing evidence.
+On natural errors of two open LLMs, we compare the verifier with accepting every answer, an LLM judge given the same table and rules, and a calculation-only check.
+\pending{[E1: FAR of P1 against B1 and B2, with coverage, n and interval.]}
+\pending{[E3: which check group catches most errors, and at what cost in abstentions.]}
+\pending{[U: abstention on missing evidence, one clause.]}
 \end{abstract}

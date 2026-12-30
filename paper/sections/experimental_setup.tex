@@ -4,10 +4,10 @@
 % Counts: main after PR #83: data/splits/g2_ticker_split.json v1.1, data/gold/g2/{g2_report,
 % pdf_spotcheck_report,u_report}.json; checked cells per split: pdf_spotcheck_done.csv, kept tables.
 %
-% \pending{...} (red) marks text that is NOT final. Open: the blind re-read of the TEST cells by a
+% \pending (red) marks text that is NOT final. Open: the blind re-read of the TEST cells by a
 % second model (#31, condition 2; protocol in the review of #83). The first read was not blind. Do not
 % call either pass a manual check. If a cell or table changes, recount.
-% No \pending may remain in the submitted PDF: `grep -rn pending paper/sections`.
+% No red text may remain in the submitted PDF; the check is in paper/README.md.
 \providecommand{\pending}[1]{\textcolor{red}{#1}}
 
 \section{Experimental Setup}
