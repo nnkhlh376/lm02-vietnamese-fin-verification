@@ -1,0 +1,93 @@
+{
+  "qa_generation_version": "gold_g2/0.1",
+  "dataset_revision": "v1.0.0",
+  "seed": 10,
+  "window": [
+    2023,
+    2024,
+    2025
+  ],
+  "n_firms": 31,
+  "n_tables": 62,
+  "n_qa": 186,
+  "operations": {
+    "growth": 39,
+    "share_margin": 72,
+    "difference": 37,
+    "lookup": 38
+  },
+  "tickers": [
+    "ADC",
+    "BKC",
+    "CAG",
+    "CAP",
+    "CMX",
+    "CX8",
+    "DGW",
+    "FRT",
+    "HAH",
+    "HCC",
+    "HCT",
+    "HDC",
+    "HHS",
+    "HII",
+    "HJS",
+    "KHP",
+    "KKC",
+    "LCG",
+    "NAP",
+    "NRC",
+    "PGN",
+    "PGT",
+    "PVC",
+    "SHI",
+    "SMC",
+    "TDP",
+    "THT",
+    "TOT",
+    "TTT",
+    "VFG",
+    "VRE"
+  ],
+  "tickers_skipped_checks": [
+    "VPG",
+    "GKM",
+    "DST"
+  ],
+  "n_excluded_items": 28,
+  "scope": "UNKNOWN",
+  "verification_level": "SOURCE_A_ONLY",
+  "qa_per_table": 3,
+  "identity_checks": {
+    "PASS": 744,
+    "FAIL": 0,
+    "NOT_APPLICABLE": 0
+  },
+  "tables_with_identity_fail": [],
+  "n_pdf_cells_todo": 270,
+  "n_pdf_files_needed_hint": "31 DN × 3 năm (2023–2025)",
+  "pilot_tickers_included": null,
+  "split_counts": {
+    "DEV": {
+      "total": 78,
+      "growth": 17,
+      "share_margin": 30,
+      "difference": 16,
+      "lookup": 15
+    },
+    "TEST": {
+      "total": 108,
+      "growth": 22,
+      "share_margin": 42,
+      "difference": 21,
+      "lookup": 23
+    }
+  },
+  "excluded_before_split": {
+    "TV2": "đổi phạm vi báo cáo: 2023, 2024 riêng; 2025 hợp nhất (trang bìa)"
+  },
+  "split_file": {
+    "path": "data/splits/g2_ticker_split.json",
+    "sha256": "ff45459224f9c5c0492c436b48d4bc61f1ef01f27cdb5cb0e350472f364b1c2f"
+  }
+}
