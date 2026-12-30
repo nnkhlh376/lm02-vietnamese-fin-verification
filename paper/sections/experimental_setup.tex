@@ -1,11 +1,12 @@
 % Owner: Nhân (Data) + Long (Generators and configuration) + Trang (Labels and metrics)
-% Draft v0.2 of the data part (26/12/2026, #33). Sources: data/audit/D2_source_decision.md,
+% Draft v0.3 of the data part (30/12/2026, #33). Sources: data/audit/D2_source_decision.md,
 % D4_audit_note.md, docs/G2_PDF_SPOTCHECK.md, src/data/{generate_gold_qa,g2_gold,build_u_stress}.py.
-% Counts: PR #83 (f6ab925): data/splits/g2_ticker_split.json v1.1, data/gold/g2/{g2_report,
+% Counts: main after PR #83: data/splits/g2_ticker_split.json v1.1, data/gold/g2/{g2_report,
 % pdf_spotcheck_report,u_report}.json; checked cells per split: pdf_spotcheck_done.csv, kept tables.
 %
-% \pending{...} (red) marks text that is NOT final. Open: who checked the PDF values. All 270 were read
-% by Claude and no person has re-checked them (checked_by). If a person changes any cell, recount.
+% \pending{...} (red) marks text that is NOT final. Open: the blind re-read of the TEST cells by a
+% second model (#31, condition 2; protocol in the review of #83). The first read was not blind. Do not
+% call either pass a manual check. If a cell or table changes, recount.
 % No \pending may remain in the submitted PDF: `grep -rn pending paper/sections`.
 \providecommand{\pending}[1]{\textcolor{red}{#1}}
 
@@ -35,10 +36,11 @@ Tables are checked in two layers.
 First, four accounting identities per statement, e.g.\ total assets equal current plus non-current assets, are tested in every year; all 744 tests pass.
 The provider may have derived some totals itself, so this does not show that a value matches the report.
 Second, every gold evidence cell is compared with the audited annual report in PDF, and the page, unit, scope and fiscal year end are logged.
-\pending{The report values were read by an LLM assistant (Claude) and have not yet been re-checked by a person.}
+The report values were read by an LLM (Claude) that could see the source values, so agreement in this pass may be overstated.
+\pending{A second LLM therefore re-reads the TEST cells without access to the source values; a cell counts as verified if both readings and the source agree, and a person inspects the rest. [Model and result: after the blind read.]}
 A value matches if it differs by at most one printed unit or 0.05\%.
-Of 270 cells, 264 match; the six mismatches all belong to one company, whose fiscal year ends on 30~September.
-We remove this company and two others whose reports switch between separate and consolidated scope, with their 18 questions, so every remaining question rests on matching evidence.
+In the first pass, 264 of 270 cells match; the six mismatches all belong to one company, whose fiscal year ends on 30~September.
+We remove this company and two others whose reports switch between separate and consolidated scope, with their 18 questions, so every remaining question rests on cells that matched in this pass.
 
 \paragraph{Splits.}
 We split by company, so no company appears in both sets (Table~\ref{tab:data}).
