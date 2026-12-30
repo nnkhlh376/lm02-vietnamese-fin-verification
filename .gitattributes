@@ -1,2 +1,5 @@
 # The reviewed pilot is pinned by a SHA-256 of its original UTF-8 bytes.
 /data/inputs/qa_inputs.jsonl -text
+# G2 DEV generator inputs, pinned the same way (src/generation/input_builder.py).
+/data/inputs/g2/qa_inputs_dev.jsonl -text
+/data/inputs/g2/u_inputs_dev.jsonl -text
