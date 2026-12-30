@@ -117,7 +117,7 @@ Mức kiểm chứng ghi ở `verification_level`: `SOURCE_A_ONLY` (chưa kiểm
 ## 8. Giới hạn
 
 - **Mẫu nhỏ và không độc lập.** Ba câu của một bảng có thể dùng chung ô. Khoảng tin cậy tính theo câu có thể quá hẹp; nên phân tích thêm theo doanh nghiệp.
-- **Câu hỏi theo mẫu.** Chỉ có 10 mẫu, DEV và TEST dùng chung mẫu, nên TEST đo khả năng áp dụng cho công ty mới, không đo cách hỏi mới. Kế hoạch v7 đặt mục tiêu viết lại tự nhiên 20–30% câu; G2 hiện chưa có câu nào **[CHỜ]**.
+- **Câu hỏi theo mẫu.** Chỉ có 10 mẫu, DEV và TEST dùng chung mẫu, nên TEST đo khả năng áp dụng cho công ty mới, không đo cách hỏi mới. Kế hoạch v7 đặt mục tiêu viết lại tự nhiên 20–30% câu; G2 không làm (quyết định 30/12, review #81), vì input DEV đã được ghim hash trước khi sinh candidate.
 - **Câu hỏi cho biết trước hướng.** Câu `growth` và `difference` ghi sẵn "tăng" hoặc "giảm" đúng với đáp án.
 - **Phạm vi hẹp.** Chỉ có 4 phép tính, 7 chỉ tiêu, 2 loại BCTC; không có lưu chuyển tiền tệ, ngân hàng, chứng khoán, bảo hiểm.
 - **Thiên lệch chọn mẫu.** Điều kiện ở mục 4 loại doanh nghiệp lỗ gộp hoặc âm vốn chủ; bước kiểm PDF loại doanh nghiệp đổi loại báo cáo hoặc lệch năm tài chính. Không nên suy kết quả ra toàn thị trường.
@@ -129,7 +129,7 @@ Mức kiểm chứng ghi ở `verification_level`: `SOURCE_A_ONLY` (chưa kiểm
 - **Nên dùng:** đánh giá verifier và hệ hỏi đáp trên bảng BCTC tiếng Việt.
 - **Không dùng:** ra quyết định đầu tư, hoặc làm nguồn số liệu tài chính. Hãy đọc BCTC gốc.
 - **Không dùng TEST** để chỉnh prompt, công thức, ngưỡng hay policy. Không đưa file `gold/` vào prompt.
-- **Giấy phép:** trang nguồn A ghi "Open Data / Public Domain" và nhắc người dùng tự kiểm tra điều khoản của tài liệu gốc. Repo không chứa file Parquet hay PDF gốc. Nhóm chưa chọn giấy phép cho phần QA **[CHỜ]**.
+- **Giấy phép:** trang nguồn A ghi "Open Data / Public Domain" và nhắc người dùng tự kiểm tra điều khoản của tài liệu gốc. Repo không chứa file Parquet hay PDF gốc. Câu hỏi, đáp án và nhãn do nhóm tạo: đề xuất CC BY 4.0 (review #81), chờ nhóm xác nhận **[CHỜ]**. Giấy phép này không áp dụng cho số liệu của nguồn A.
 - **Dữ liệu cá nhân:** chỉ có số liệu cấp doanh nghiệp.
 - **Trích dẫn nguồn A:** khóa `thanhnp2025vnfs` trong [`paper/references.bib`](../paper/references.bib).
 
@@ -150,7 +150,6 @@ python -m src.data.build_u_stress --qa-gold data/gold/g2/qa_gold.jsonl \
 |---|---|
 | Đọc mù lại các ô TEST bằng model khác, đối chiếu ba nguồn, người xem các ô lệch; chặn việc chạy TEST | Nhân (#31, điều kiện 2) |
 | Xem tay 6 ô lệch của CAP để xác nhận lý do loại | Nhân |
-| Duyệt câu hỏi và đáp án (`PENDING_REVIEW`) | Nhân, Trang |
-| Xem 39 ca U có ô gần giá trị đã bỏ | Trang |
-| Viết lại tự nhiên 20–30% câu | nhóm |
-| Giấy phép cho phần QA | nhóm |
+| Duyệt câu hỏi và đáp án (`PENDING_REVIEW`), cùng lúc với audit nhãn; phần TEST xong trước khi chấm điểm | Trang |
+| Xem 39 ca U gắn cờ `REVIEW` trước khi báo kết quả U; ca nào suy lại được số đã bỏ thì loại và ghi lý do | Trang |
+| Xác nhận giấy phép CC BY 4.0 cho phần QA | nhóm |
