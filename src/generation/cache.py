@@ -9,6 +9,8 @@ from threading import Lock
 
 from src.generation.contracts import (
     FORMATS,
+    PINNED_SOURCES,
+    PINNED_SPLITS,
     canonical_json,
     json_hash,
     read_candidate,
@@ -81,7 +83,7 @@ def _check_candidate(record, entry, expected, namespace):
         raise ValueError("run caches require candidate/1.0 records")
     read_candidate(record)
     expected_namespace = _namespace(record)
-    if namespace == "preflight" and record["input_source"] == "pilot" and expected_namespace == "official":
+    if namespace == "preflight" and record["input_source"] in PINNED_SOURCES and expected_namespace == "official":
         expected_namespace = "preflight"
     if (
         expected_namespace != namespace or record["request_attempts"] != len(entry["attempts"])
@@ -239,7 +241,7 @@ def _read_only(path):
 
 
 def load_frozen_run(path, *, expected_manifest_hash=None):
-    """Verify the bytes read. Pilot and preflight consumers must pin the digest."""
+    """Verify the bytes read. Pilot, G2 and preflight consumers must pin the digest."""
     if expected_manifest_hash is None and path.parent.parent.name in TRUSTED_NAMESPACES:
         raise ValueError("a trusted manifest SHA-256 is required")
     manifest_blob = (path / "MANIFEST.json").read_bytes()
@@ -273,7 +275,7 @@ def load_frozen_run(path, *, expected_manifest_hash=None):
     ):
         raise ValueError("manifest preflight_checks must map check names to booleans")
     if expected_manifest_hash is None and (
-        manifest["namespace"] in TRUSTED_NAMESPACES or (manifest.get("dataset") or {}).get("split") == "pilot"
+        manifest["namespace"] in TRUSTED_NAMESPACES or (manifest.get("dataset") or {}).get("split") in PINNED_SPLITS
     ):
         raise ValueError("a trusted manifest SHA-256 is required")
     identity = manifest["identity"]

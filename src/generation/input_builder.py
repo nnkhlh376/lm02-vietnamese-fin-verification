@@ -1,11 +1,14 @@
-"""Issue #14 fixture and pinned visible pilot ingress."""
+"""Fixture, pinned visible pilot (Issue #14) and pinned G2 DEV ingress."""
 
+import re
 from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 from stat import S_ISREG
 
 from src.generation.contracts import (
+    G2_DEV_SPLITS,
     ROOT,
     canonical_json,
     json_hash,
@@ -33,6 +36,35 @@ PILOT_STATEMENTS = ("income_statement", "balance_sheet")
 PILOT_OPERATIONS = {"lookup": 4, "difference": 4, "growth": 4, "share_margin": 8}
 PROMPT_DIR = ROOT / "src" / "generation" / "prompts"
 
+G2_PROMPT_VERSION = "gen_v3"
+# Kept apart from PILOT_PROMPT_SHA256: consumers use that mapping to recognize D3 runs.
+G2_PROMPT_SHA256 = {
+    G2_PROMPT_VERSION: "sha256:2a80e41654adaeddfdcad2ecd18a1def9f51b2b65b6bb338382fd7573b8e5255",
+}
+PROMPT_SHA256 = {**PILOT_PROMPT_SHA256, **G2_PROMPT_SHA256}
+SPLIT_PATH = ROOT / "data" / "splits" / "g2_ticker_split.json"
+
+
+@dataclass(frozen=True)
+class G2Dataset:
+    path: Path
+    sha256: str
+    assigned: int
+    id_pattern: str
+
+    @property
+    def version(self):
+        return f"g2_{self.path.stem.replace('_inputs', '')}_{self.sha256.removeprefix('sha256:')[:12]}"
+
+
+# DEV exports only. TEST has no entry, so no command can name it.
+G2_DATASETS = dict(zip(G2_DEV_SPLITS, (
+    G2Dataset(ROOT / "data" / "inputs" / "g2" / "qa_inputs_dev.jsonl",
+              "sha256:592416d9a736b9ef5a80ea160ca196d6ede65f4b36692fa393b055bc18470a03", 72, r"QA_G[0-9]{4}"),
+    G2Dataset(ROOT / "data" / "inputs" / "g2" / "u_inputs_dev.jsonl",
+              "sha256:964fe6613948a98a0c8eb4a9fc9d95ed47b37654a660168c0d03c0e8a36dadf6", 144, r"U_[CY][0-9]{4}"),
+), strict=True))
+
 
 @dataclass(frozen=True)
 class GeneratorInput:
@@ -45,9 +77,10 @@ class GeneratorInput:
 def _template(version):
     # Canonicalize Git checkout line endings; hash the UTF-8 bytes actually rendered.
     template = (PROMPT_DIR / f"{version}.txt").read_text(encoding="utf-8")
-    expected = PILOT_PROMPT_SHA256.get(version)
+    expected = PROMPT_SHA256.get(version)
     if expected is not None and sha256(template.encode("utf-8")) != expected:
-        raise ValueError(f"pilot prompt SHA-256 differs from the registered {version} template")
+        kind = "pilot" if version in PILOT_PROMPT_SHA256 else "G2"
+        raise ValueError(f"{kind} prompt SHA-256 differs from the registered {version} template")
     return template
 
 
@@ -61,10 +94,22 @@ def _check_cells(table):
         raise ValueError("duplicate cells or a year outside the table")
 
 
+def _visible(record, version):
+    """What the model reads. G2 prompts omit the fields that reveal the question set.
+
+    A question ID names QA or U. A U table with a year removed keeps the three-year table ID.
+    The input hash still covers the full record.
+    """
+    if version not in G2_PROMPT_SHA256:
+        return record
+    table = {key: value for key, value in record["visible_context"].items() if key != "table_id"}
+    return {"question_vi": record["question_vi"], "visible_context": table}
+
+
 def _render(record, version):
+    user = canonical_json(_visible(record, version)).decode("utf-8")
     return GeneratorInput(
-        record["question_id"], json_hash(record),
-        (Message("system", _template(version)), Message("user", canonical_json(record).decode("utf-8"))),
+        record["question_id"], json_hash(record), (Message("system", _template(version)), Message("user", user)),
     )
 
 
@@ -95,7 +140,7 @@ def _read_input(path):
 
 def load_pilot_inputs(*, prompt_version=PILOT_PROMPT_VERSION):
     """Validate the exact reviewed export before rendering or calling a backend."""
-    if prompt_version not in PILOT_PROMPT_SHA256:
+    if prompt_version not in PROMPT_SHA256:
         raise ValueError("unknown pilot prompt version")
     blob = _read_input(PILOT_PATH)
     if sha256(blob) != PILOT_SHA256:
@@ -144,6 +189,61 @@ def validate_dev_membership(tickers, *, dev_tickers, test_tickers):
         raise ValueError("company split overlaps")
     if {ticker.upper() for ticker in tickers} - dev:
         raise ValueError("a company is outside the approved DEV split")
+
+
+def _load_split_map():
+    data = strict_json(_read_input(SPLIT_PATH).decode("utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("version"), str) or any(
+        not isinstance(data.get(name), list) or not data[name]
+        or any(not isinstance(ticker, str) or not re.fullmatch(r"[A-Z0-9]+", ticker) for ticker in data[name])
+        for name in ("DEV", "TEST")
+    ):
+        raise ValueError("company split must list uppercase DEV and TEST tickers")
+    return data
+
+
+def load_g2_dev_inputs(split, *, prompt_version=G2_PROMPT_VERSION):
+    """Validate a pinned G2 DEV export and its company split before rendering or calling a backend."""
+    dataset = G2_DATASETS.get(split)
+    if dataset is None:
+        raise ValueError("G2 generation accepts the pinned DEV question sets only")
+    if prompt_version not in G2_PROMPT_SHA256:
+        raise ValueError("G2 DEV inputs require a registered G2 prompt")
+    blob = _read_input(dataset.path)
+    if sha256(blob) != dataset.sha256:
+        hint = ""
+        if sha256(blob.replace(b"\r\n", b"\n")) == dataset.sha256:
+            hint = "; Git converted its line endings, so delete the file and check it out again"
+        raise ValueError(f"{split} input SHA-256 differs from the reviewed export{hint}")
+    validator = schema_validator("g2_qa_input")
+    records = {}
+    for number, line in enumerate(blob.decode("utf-8").splitlines(), 1):
+        try:
+            record = strict_json(line)
+            if not validator.is_valid(record):
+                raise ValueError
+            qid, table = record["question_id"], record["visible_context"]
+            if qid in records or not re.fullmatch(dataset.id_pattern, qid):
+                raise ValueError
+            if table["table_id"] != f"{table['ticker']}_{table['statement']}_2023_2025":
+                raise ValueError
+            _check_cells(table)
+            records[qid] = record
+        except (ValueError, RecursionError):
+            raise ValueError(f"invalid {split} input on line {number}") from None
+    if len(records) != dataset.assigned:
+        raise ValueError(f"{split} must contain {dataset.assigned} questions")
+    tickers = sorted({record["visible_context"]["ticker"] for record in records.values()})
+    company = _load_split_map()
+    validate_dev_membership(tickers, dev_tickers=company["DEV"], test_tickers=company["TEST"])
+    provenance = {
+        "source_path": f"data/inputs/g2/{dataset.path.name}", "source_sha256": dataset.sha256,
+        "split": split, "company_split": "DEV", "company_split_version": company["version"],
+        # Same definition as the verifier runs: the hash of ticker -> split.
+        "split_map_hash": json_hash({ticker: name for name in ("DEV", "TEST") for ticker in company[name]}),
+        "company_tickers": tickers, "input_schema_sha256": json_hash(validator.schema),
+    }
+    return [_render(record, prompt_version) for record in records.values()], provenance
 
 
 def load_fixture_inputs(*, split="fixture", with_source=False):

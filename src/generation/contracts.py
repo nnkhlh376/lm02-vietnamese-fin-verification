@@ -13,6 +13,10 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 ROOT = Path(__file__).resolve().parents[2]
 FORMATS = FormatChecker()
+# Hash-pinned datasets: their runs are read only with a trusted manifest digest.
+G2_DEV_SPLITS = ("g2-dev-qa", "g2-dev-u")
+PINNED_SPLITS = ("pilot", *G2_DEV_SPLITS)
+PINNED_SOURCES = ("pilot", "qa_inputs")  # candidate ``input_source`` of those runs
 TIMESTAMP = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt](?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]"
     r"(?:\.[0-9]+)?(?:[Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"

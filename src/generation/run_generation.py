@@ -1,4 +1,4 @@
-"""Issue #14 metadata inspection, preflight, generation and cache verification."""
+"""Metadata inspection, preflight, generation and cache verification for the D3 pilot and G2 DEV."""
 
 import argparse
 import csv
@@ -23,6 +23,8 @@ from src.generation.cache import (
     run_path,
 )
 from src.generation.contracts import (
+    PINNED_SOURCES,
+    PINNED_SPLITS,
     ROOT,
     json_hash,
     schema_validator,
@@ -32,12 +34,16 @@ from src.generation.contracts import (
 )
 from src.generation.input_builder import (
     DATASET_VERSION,
+    G2_DATASETS,
+    G2_PROMPT_SHA256,
+    G2_PROMPT_VERSION,
     PILOT_EXPERIMENT_PROMPT_VERSION,
-    PILOT_PROMPT_SHA256,
     PILOT_PROMPT_VERSION,
     PILOT_VERSION,
+    PROMPT_SHA256,
     PROMPT_VERSION,
     load_fixture_inputs,
+    load_g2_dev_inputs,
     load_pilot_inputs,
     prompt_hash,
 )
@@ -60,6 +66,19 @@ V2_ROSTER_CONTEXT = 24576
 V2_QWEN_GATE_QUESTION = "QA_P0016"
 MIN_OUTPUT_HEADROOM = 256
 LOCKED_REGISTRY_VERSION = "official_run_registry/2"
+G2_REGISTRY_VERSION = "official_run_registry/3"
+# The team's decision of 30 December 2026. None blocks every real-model G2 command. The digests are written out
+# rather than derived, so a changed prompt or input invalidates the approval. Change this only in a reviewed commit.
+G2_DEV_APPROVAL = {
+    "d05_approval_ref": "https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8208981658",
+    "custodian": "Linh",
+    "min_parsed_ok": 324,  # of 432; docs/G2_DEV_GENERATION.md §1 adds a manual floor of 108/144 for QA
+    "prompt_hash": "sha256:2a80e41654adaeddfdcad2ecd18a1def9f51b2b65b6bb338382fd7573b8e5255",
+    "source_sha256": {
+        "g2-dev-qa": "sha256:592416d9a736b9ef5a80ea160ca196d6ede65f4b36692fa393b055bc18470a03",
+        "g2-dev-u": "sha256:964fe6613948a98a0c8eb4a9fc9d95ed47b37654a660168c0d03c0e8a36dadf6",
+    },
+}
 MANIFEST_SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
 MOCK_MODEL = "mock-phase-a"
 MOCK_RULES = (
@@ -135,8 +154,12 @@ def _dataset(split, prompt_version=None):
         prompt_version = prompt_version or PILOT_PROMPT_VERSION
         inputs, source = load_pilot_inputs(prompt_version=prompt_version)
         return inputs, source, PILOT_VERSION, prompt_version
+    if split in G2_DATASETS:
+        prompt_version = prompt_version or G2_PROMPT_VERSION
+        inputs, source = load_g2_dev_inputs(split, prompt_version=prompt_version)
+        return inputs, source, G2_DATASETS[split].version, prompt_version
     if prompt_version is not None:
-        raise ValueError("pilot prompt selection requires --split pilot")
+        raise ValueError("prompt selection requires a pinned split")
     inputs, source = load_fixture_inputs(split=split, with_source=True)
     return inputs, source, DATASET_VERSION, PROMPT_VERSION
 
@@ -188,7 +211,7 @@ def _health(record, *, fresh):
     context = runtime["context_length"]
     if context is not None and context < config["num_ctx"]:
         return "active_context_shorter_than_requested"
-    if record["input_source"] == "pilot" and context != config["num_ctx"]:
+    if record["input_source"] in PINNED_SOURCES and context != config["num_ctx"]:
         return "effective_context_unconfirmed"
     if (record["thinking_text"] or "").strip() or "<think>" in record["raw_output"].lower():
         return "unexpected_thinking_output"
@@ -201,6 +224,24 @@ def _health(record, *, fresh):
     if runtime["done_reason"] != "stop" or not runtime["eval_count"] or runtime["eval_count"] > config["max_tokens"]:
         return "output_token_budget_unconfirmed"
     return None
+
+
+def _comparable_host(host, *, g2):
+    """Ollama 0.40.22 reorders advertised parameters between server starts, so G2 compares names and values."""
+    if not g2:
+        return host  # The frozen D3 runs keep their original comparison.
+    runtime = host["model_runtime"]
+    lines = sorted(" ".join(line.split()) for line in (runtime["advertised_parameters"] or "").splitlines())
+    return {**host, "model_runtime": {**runtime, "advertised_parameters": lines}}
+
+
+def _require_g2_approval():
+    if G2_DEV_APPROVAL is None:
+        raise ValueError("G2 DEV generation is blocked until the team approval is recorded in G2_DEV_APPROVAL")
+    if (G2_DEV_APPROVAL["prompt_hash"] != prompt_hash(G2_PROMPT_VERSION)
+            or G2_DEV_APPROVAL["source_sha256"] != {split: item.sha256 for split, item in G2_DATASETS.items()}):
+        raise ValueError("the recorded G2 DEV approval covers a different prompt or dataset")
+    return G2_DEV_APPROVAL
 
 
 def _require_preflight(root, args, identity, assignments, dataset, contracts, host):
@@ -275,7 +316,7 @@ def _generate_record(client, item, identity, *, fresh, split):
     record = {
         **identity, "schema_version": "candidate/1.0", "question_id": item.question_id,
         "input_hash": item.input_hash, "candidate_kind": "mock" if client.provider == "mock" else "natural",
-        "input_source": split, "raw_output": response.text, "thinking_text": response.extra.get("thinking_text"),
+        "input_source": "qa_inputs" if split in G2_DATASETS else split, "raw_output": response.text, "thinking_text": response.extra.get("thinking_text"),
         "created_at": utc_now(), "parser_version": PARSER_VERSION, "request_attempts": len(attempts),
         "attempts": attempts, "runtime": runtime,
         **parse_output(
@@ -308,18 +349,21 @@ def _repeat_check(client, item, first, identity, *, split):
 
 def _run(args, root):
     preflight = args.command == "preflight"
-    pilot = args.split == "pilot"
+    pinned = args.split in PINNED_SPLITS
+    g2 = args.split in G2_DATASETS
     real = args.model != MOCK_MODEL
     scan = preflight and args.context_scan
     question_id = args.question_id if preflight else None
     v2_roster = args.v2_roster if preflight else None
-    official = real and pilot and not preflight
-    if scan and (not pilot or args.limit is not None or question_id or args.format_mode != "prompt_json"):
-        raise ValueError("context scan requires the entire pilot roster in prompt-JSON mode")
-    if question_id and (not pilot or args.limit is not None):
+    official = real and pinned and not preflight
+    if scan and (not pinned or args.limit is not None or question_id or args.format_mode != "prompt_json"):
+        raise ValueError("context scan requires the entire pinned roster in prompt-JSON mode")
+    if question_id and (args.split != "pilot" or args.limit is not None):
         raise ValueError("question selection requires pilot preflight without a limit")
     if args.prompt_version == PILOT_EXPERIMENT_PROMPT_VERSION and not (question_id or v2_roster or official):
         raise ValueError("gen_pilot_v2 requires a single-question pilot preflight or a verified full-roster gate")
+    if args.split == "pilot" and args.prompt_version in G2_PROMPT_SHA256 and not question_id:
+        raise ValueError("a G2 prompt on the pilot is limited to a single-question preflight")
     if v2_roster and (
         not scan or args.prompt_version != PILOT_EXPERIMENT_PROMPT_VERSION
         or args.num_ctx != V2_ROSTER_CONTEXT or args.max_tokens != BATCH_CONFIG.max_tokens
@@ -328,17 +372,23 @@ def _run(args, root):
     if real and not preflight and not args.preflight_run_id:
         raise ValueError("real generation requires a matching prompt-JSON preflight")
     if official and (args.limit is not None or not args.preflight_manifest_hash):
-        raise ValueError("official generation requires all 20 assignments and a trusted preflight SHA-256")
-    if official and not OFFICIAL_PILOT_ENABLED:
+        raise ValueError("official generation requires every assignment and a trusted preflight SHA-256")
+    if official and not g2 and not OFFICIAL_PILOT_ENABLED:
         raise ValueError("official pilot generation is blocked pending preflight verification and team approval")
     if not official and not preflight and any((args.registry, args.expected_registry_hash, args.d05_approval_ref)):
-        raise ValueError("official admission options require a real pilot run")
+        raise ValueError("official admission options require a real pilot or G2 run")
+    if g2 and real:
+        _require_g2_approval()
+        if preflight and not scan:
+            raise ValueError("G2 DEV preflight requires the full-roster context scan")
+        if (args.num_ctx, args.max_tokens) != (V2_ROSTER_CONTEXT, BATCH_CONFIG.max_tokens):
+            raise ValueError("G2 DEV generation requires the approved 24576/1024 context and output budget")
     inputs, dataset, dataset_version, prompt_version = _dataset(args.split, args.prompt_version)
     if question_id:
         inputs = [item for item in inputs if item.question_id == question_id]
         if not inputs:
             raise ValueError("question ID is outside the approved pilot roster")
-    if pilot and preflight and args.limit is not None:
+    if pinned and preflight and args.limit is not None:
         inputs = sorted(inputs, key=lambda item: -len(item.messages[-1].content.encode("utf-8")))
     inputs = inputs[:args.limit]
     assignments = [_assignment(item) for item in inputs]
@@ -348,20 +398,20 @@ def _run(args, root):
     if official:
         admission, locked_preflight = _admit_official_run(root, args, dataset, assignments, contracts)
     client, backend, digest, config, model_runtime = _configure(
-        args.model, args.format_mode, num_ctx=args.num_ctx, max_tokens=args.max_tokens, pilot=pilot,
+        args.model, args.format_mode, num_ctx=args.num_ctx, max_tokens=args.max_tokens, pilot=pinned,
     )
     identity = {
         "dataset_version": dataset_version, "model_id": args.model, "model_digest": digest,
         "backend": backend, "prompt_version": prompt_version, "prompt_hash": prompt_hash(prompt_version),
         "config": config, "run_id": args.run_id,
     }
-    namespace = "official" if official else ("preflight" if real and pilot else "fixture" if real else "mock")
+    namespace = "official" if official else ("preflight" if real and pinned else "fixture" if real else "mock")
     path = run_path(root, namespace, dataset_version, args.run_id)
     if path.exists():
         raise FileExistsError("run ID already exists")
     host = {
         "platform": platform.platform(), "python": platform.python_version(),
-        "gpus": _hardware() if real and pilot else [],
+        "gpus": _hardware() if real and pinned else [],
         "model_runtime": model_runtime,
         "client_ollama_environment": {
             name: os.environ.get(name) for name in (
@@ -374,7 +424,7 @@ def _run(args, root):
     if official:
         preflight_manifest, prior, rows = locked_preflight
         if (any(identity[key] != preflight_manifest["identity"][key] for key in COMMON_FIELDS if key != "run_id")
-                or host != preflight_manifest["host"]):
+                or _comparable_host(host, g2=g2) != _comparable_host(preflight_manifest["host"], g2=g2)):
             raise ValueError("live official model, configuration or host differs from the locked preflight")
         expected_tokens = {row["question_id"]: _input_tokens(row["runtime"]) for row in rows}
     elif real and not preflight:
@@ -387,11 +437,11 @@ def _run(args, root):
     scan_failure = None
     checks = []
     repeat_basis = None
-    fresh = preflight or pilot
+    fresh = preflight or pinned
     try:
         if real:
             client.unload()
-        if pilot and preflight:
+        if pinned and preflight:
             guard = client.probe_context_guard()
             checks.append(guard)
             if not guard["passed"]:
@@ -425,9 +475,9 @@ def _run(args, root):
             if preflight and (health or (config["format_mode"] == "schema" and record["parse_status"] != "OK")):
                 stop = health or "structured_output_failed_full_validation"
                 break
-            if pilot and preflight and repeat_basis is None and record["parse_status"] == "OK":
+            if pinned and preflight and repeat_basis is None and record["parse_status"] == "OK":
                 repeat_basis = item, record
-        if pilot and preflight and not (stop or scan_failure):
+        if pinned and preflight and not (stop or scan_failure):
             check = (
                 _repeat_check(client, *repeat_basis, identity, split=args.split)
                 if repeat_basis else {"check": "deterministic_repeat", "passed": False, "reason": "no_schema_valid_output"}
@@ -464,12 +514,109 @@ def _official_lock_hash(registry):
     return json_hash({key: value for key, value in registry.items() if key != "runs"})
 
 
+def _check_pins(pins):
+    if not isinstance(pins, dict) or pins.keys() != MODEL_DIGESTS.keys() or any(
+        not isinstance(pin, dict) or set(pin) != {"run_id", "manifest_hash"}
+        or not isinstance(pin["run_id"], str) or not _is_sha256(pin["manifest_hash"])
+        for pin in pins.values()
+    ):
+        raise ValueError("locked registry requires exactly two preflight pins")
+
+
+def _slot(run):
+    """A registered run fills one dataset and model; pilot registries name no dataset."""
+    return run.get("dataset_version", PILOT_VERSION), run["model_id"]
+
+
+def _check_registered_runs(runs, *, versions, run_fields, locked, reconciling):
+    slots = {(version, model) for version in versions for model in MODEL_DIGESTS}
+    active = {}
+    by_id = {}
+    seen = set()
+    for run in runs:
+        if not isinstance(run, dict) or set(run) != run_fields:
+            raise ValueError("invalid official registry entry")
+        run_id, digest = run["run_id"], run["manifest_hash"]
+        slot = _slot(run)
+        if (
+            not isinstance(run_id, str) or run_id.casefold() in seen
+            or not all(isinstance(part, str) for part in slot) or slot not in slots
+            or (digest is not None and not _is_sha256(digest))
+        ):
+            raise ValueError("invalid or duplicate official registry identity")
+        seen.add(run_id.casefold())
+        by_id[run_id] = run
+        if locked:
+            admission_hash = run["admission_registry_sha256"]
+            allocated = digest is not None or run["supersession"] is not None
+            if (allocated and not _is_sha256(admission_hash)) or (not allocated and admission_hash is not None):
+                raise ValueError("registered runs require the launch registry digest when finalized or superseded")
+        if run["supersession"] is None:
+            if slot in active or (reconciling and digest is None):
+                raise ValueError("registry requires one active run per model, frozen for reconciliation")
+            active[slot] = run_id
+    if active.keys() != slots:
+        raise ValueError("registry requires one active run per model, frozen for reconciliation")
+    for run in runs:
+        approval = run["supersession"]
+        if approval is not None and (
+            not isinstance(approval, dict) or set(approval) != {"replacement_run_id", "approval_ref", "reason"}
+            or any(not isinstance(approval[key], str) or not approval[key].strip() for key in ("approval_ref", "reason"))
+            or not isinstance(approval["replacement_run_id"], str) or approval["replacement_run_id"] not in by_id
+            or _slot(by_id[approval["replacement_run_id"]]) != _slot(run)
+        ):
+            raise ValueError("superseded runs require an approval reference, reason and registered same-model replacement")
+    resolved = set(active.values())
+    for run_id in by_id:
+        chain = set()
+        while run_id not in resolved:
+            if run_id in chain:
+                raise ValueError("official run supersessions contain a cycle")
+            chain.add(run_id)
+            run_id = by_id[run_id]["supersession"]["replacement_run_id"]
+        resolved.update(chain)
+
+
+def _check_g2_registry(registry):
+    """The registry repeats the reviewed approval; it cannot set its own criteria or custodian."""
+    approval = _require_g2_approval()
+    versions = [item.version for item in G2_DATASETS.values()]
+    if set(registry) != {
+        "version", "d05_approval_ref", "custodian", "acceptance", "prompt_version", "prompt_hash", "model_digests",
+        "split_map_hash", "datasets", "preflights", "runs",
+    } or not isinstance(registry["runs"], list):
+        raise ValueError("invalid official run registry")
+    if registry["prompt_version"] != G2_PROMPT_VERSION or registry["prompt_hash"] != approval["prompt_hash"]:
+        raise ValueError("locked registry has the wrong prompt identity")
+    if registry["model_digests"] != MODEL_DIGESTS:
+        raise ValueError("locked registry has the wrong model digests")
+    criteria = {
+        "assigned": sum(item.assigned for item in G2_DATASETS.values()) * len(MODEL_DIGESTS),
+        "min_parsed_ok": approval["min_parsed_ok"],
+    }
+    if (registry["acceptance"] != criteria or registry["custodian"] != approval["custodian"]
+            or registry["d05_approval_ref"] != approval["d05_approval_ref"]):
+        raise ValueError("registry approval, custodian or acceptance criteria differ from the reviewed decision")
+    if not isinstance(registry["preflights"], dict) or registry["preflights"].keys() != set(versions):
+        raise ValueError("G2 registry requires preflight pins for both DEV question sets")
+    for pins in registry["preflights"].values():
+        _check_pins(pins)
+    return versions
+
+
 def _official_registry(path, expected_hash, *, reconciling):
     blob = path.read_bytes()
     if sha256(blob) != expected_hash:
         raise ValueError("official registry SHA-256 mismatch")
     registry = strict_json(blob.decode("utf-8"))
     version = registry.get("version") if isinstance(registry, dict) else None
+    run_fields = {"run_id", "model_id", "manifest_hash", "supersession"}
+    if version == G2_REGISTRY_VERSION:
+        versions = _check_g2_registry(registry)
+        run_fields.update(("dataset_version", "admission_registry_sha256"))
+        _check_registered_runs(registry["runs"], versions=versions, run_fields=run_fields,
+                               locked=True, reconciling=reconciling)
+        return registry
     locked = version == LOCKED_REGISTRY_VERSION
     fields = {"version", "dataset_version", "runs"}
     if locked:
@@ -482,66 +629,44 @@ def _official_registry(path, expected_hash, *, reconciling):
         raise ValueError("official launch requires a locked v2 registry")
     if locked:
         reference = registry["d05_approval_ref"]
-        pins = registry["preflights"]
         if not isinstance(reference, str) or not reference.strip():
             raise ValueError("locked registry requires a D-05 approval reference")
-        if not isinstance(pins, dict) or pins.keys() != MODEL_DIGESTS.keys() or any(
-            not isinstance(pin, dict) or set(pin) != {"run_id", "manifest_hash"}
-            or not isinstance(pin["run_id"], str) or not _is_sha256(pin["manifest_hash"])
-            for pin in pins.values()
-        ):
-            raise ValueError("locked registry requires exactly two preflight pins")
-    active = {}
-    by_id = {}
-    seen = set()
-    run_fields = {"run_id", "model_id", "manifest_hash", "supersession"}
-    if locked:
+        _check_pins(registry["preflights"])
         run_fields.add("admission_registry_sha256")
-    for run in registry["runs"]:
-        if not isinstance(run, dict) or set(run) != run_fields:
-            raise ValueError("invalid official registry entry")
-        run_id, model, digest = (run[key] for key in ("run_id", "model_id", "manifest_hash"))
-        if (
-            not isinstance(run_id, str) or run_id.casefold() in seen
-            or not isinstance(model, str) or model not in MODEL_DIGESTS
-            or (digest is not None and not _is_sha256(digest))
-        ):
-            raise ValueError("invalid or duplicate official registry identity")
-        seen.add(run_id.casefold())
-        by_id[run_id] = run
-        if locked:
-            admission_hash = run["admission_registry_sha256"]
-            allocated = digest is not None or run["supersession"] is not None
-            if (allocated and not _is_sha256(admission_hash)) or (not allocated and admission_hash is not None):
-                raise ValueError("registered runs require the launch registry digest when finalized or superseded")
-        if run["supersession"] is None:
-            if model in active or (reconciling and digest is None):
-                raise ValueError("registry requires one active run per model, frozen for reconciliation")
-            active[model] = run_id
-    if active.keys() != MODEL_DIGESTS.keys():
-        raise ValueError("registry requires one active run per model, frozen for reconciliation")
-    for run in registry["runs"]:
-        approval = run["supersession"]
-        if approval is not None and (
-            not isinstance(approval, dict) or set(approval) != {"replacement_run_id", "approval_ref", "reason"}
-            or any(not isinstance(approval[key], str) or not approval[key].strip() for key in ("approval_ref", "reason"))
-            or not isinstance(approval["replacement_run_id"], str) or approval["replacement_run_id"] not in by_id
-            or by_id[approval["replacement_run_id"]]["model_id"] != run["model_id"]
-        ):
-            raise ValueError("superseded runs require an approval reference, reason and registered same-model replacement")
-    resolved = set(active.values())
-    for run_id in by_id:
-        chain = set()
-        while run_id not in resolved:
-            if run_id in chain:
-                raise ValueError("official run supersessions contain a cycle")
-            chain.add(run_id)
-            run_id = by_id[run_id]["supersession"]["replacement_run_id"]
-        resolved.update(chain)
+    _check_registered_runs(registry["runs"], versions=[PILOT_VERSION], run_fields=run_fields,
+                           locked=locked, reconciling=reconciling)
     return registry
 
 
-def _locked_preflights(root, registry, assignments, dataset, contracts):
+def _approved_preflight(root, registry, version, model, pin, assignments, dataset, contracts):
+    path = run_path(root, "preflight", version, pin["run_id"])
+    manifest, digest, rows = load_frozen_run(path, expected_manifest_hash=pin["manifest_hash"])
+    identity = manifest["identity"]
+    config = identity["config"]
+    if (
+        manifest["mode"] != "preflight" or manifest["namespace"] != "preflight" or manifest["stop_reason"]
+        or manifest["assigned_inputs"] != assignments or manifest["dataset"] != dataset
+        or manifest["contracts"] != contracts or len(rows) != len(assignments)
+        or identity["model_id"] != model or identity["model_digest"] != MODEL_DIGESTS[model]
+        or identity["backend"] != {"name": "ollama", "version": EXPECTED_VERSION}
+        or identity["prompt_version"] != registry["prompt_version"] or identity["prompt_hash"] != registry["prompt_hash"]
+        or config["num_ctx"] != V2_ROSTER_CONTEXT or config["max_tokens"] != BATCH_CONFIG.max_tokens
+        or config["temperature"] != BATCH_CONFIG.temperature or config["seed"] != BATCH_CONFIG.seed
+        or config["quantization"] != "Q4_K_M" or config["format_mode"] != "prompt_json"
+        or config["think"] is not False or config["truncate"] is not False or config["shift"] is not False
+        or manifest["preflight_checks"] != {"no_truncation": True, "deterministic_repeat": True}
+        or any(_health(row, fresh=True) or config["max_tokens"] - row["runtime"]["eval_count"] < MIN_OUTPUT_HEADROOM
+               for row in rows)
+    ):
+        raise ValueError("approved preflight differs from the locked model, roster, prompt, or configuration")
+    return manifest, digest, rows
+
+
+def _locked_preflights(root, registry, rosters, contracts):
+    """Verified preflights by dataset version and model."""
+    if registry["version"] == G2_REGISTRY_VERSION:
+        return _g2_locked_preflights(root, registry, rosters, contracts)
+    assignments, dataset = rosters[PILOT_VERSION]
     if (registry["prompt_version"] != PILOT_EXPERIMENT_PROMPT_VERSION
             or registry["prompt_hash"] != prompt_hash(PILOT_EXPERIMENT_PROMPT_VERSION)):
         raise ValueError("locked registry has the wrong prompt identity")
@@ -551,32 +676,13 @@ def _locked_preflights(root, registry, assignments, dataset, contracts):
     preflights = {}
     gate = None
     for model, pin in registry["preflights"].items():
-        path = run_path(root, "preflight", PILOT_VERSION, pin["run_id"])
-        manifest, digest, rows = load_frozen_run(path, expected_manifest_hash=pin["manifest_hash"])
-        identity = manifest["identity"]
-        config = identity["config"]
-        if (
-            manifest["mode"] != "preflight" or manifest["namespace"] != "preflight" or manifest["stop_reason"]
-            or manifest["assigned_inputs"] != assignments or manifest["dataset"] != dataset
-            or manifest["contracts"] != contracts or len(rows) != len(assignments)
-            or identity["model_id"] != model or identity["model_digest"] != MODEL_DIGESTS[model]
-            or identity["backend"] != {"name": "ollama", "version": EXPECTED_VERSION}
-            or identity["prompt_version"] != registry["prompt_version"] or identity["prompt_hash"] != registry["prompt_hash"]
-            or config["num_ctx"] != V2_ROSTER_CONTEXT or config["max_tokens"] != BATCH_CONFIG.max_tokens
-            or config["temperature"] != BATCH_CONFIG.temperature or config["seed"] != BATCH_CONFIG.seed
-            or config["quantization"] != "Q4_K_M" or config["format_mode"] != "prompt_json"
-            or config["think"] is not False or config["truncate"] is not False or config["shift"] is not False
-            or manifest["preflight_checks"] != {"no_truncation": True, "deterministic_repeat": True}
-            or any(_health(row, fresh=True) or config["max_tokens"] - row["runtime"]["eval_count"] < MIN_OUTPUT_HEADROOM
-                   for row in rows)
-        ):
-            raise ValueError("approved preflight differs from the locked model, roster, prompt, or configuration")
-        proof = manifest.get("full_roster_gate")
+        preflight = _approved_preflight(root, registry, PILOT_VERSION, model, pin, assignments, dataset, contracts)
+        proof = preflight[0].get("full_roster_gate")
         if (not isinstance(proof, dict) or not isinstance(proof.get("qwen_probe_run_id"), str)
                 or not _is_sha256(proof.get("qwen_probe_manifest_hash")) or (gate is not None and proof != gate)):
             raise ValueError("approved preflights require the same verified v2 roster gate")
         gate = proof
-        preflights[model] = manifest, digest, rows
+        preflights[PILOT_VERSION, model] = preflight
     if gate != _require_v2_roster_gate(
         root, (gate["qwen_probe_run_id"], gate["qwen_probe_manifest_hash"]), assignments, dataset, contracts,
     ):
@@ -584,28 +690,76 @@ def _locked_preflights(root, registry, assignments, dataset, contracts):
     return preflights
 
 
+def _g2_rosters():
+    """Both question sets: every G2 admission and reconciliation checks all of the DEV assignments."""
+    rosters = {}
+    for split, item in G2_DATASETS.items():
+        inputs, dataset = load_g2_dev_inputs(split)
+        rosters[item.version] = [_assignment(entry) for entry in inputs], dataset
+    return rosters
+
+
+def _g2_locked_preflights(root, registry, rosters, contracts):
+    datasets = {
+        version: {"source_sha256": dataset["source_sha256"], "assignment_list_hash": json_hash(assignments),
+                  "assigned": len(assignments)}
+        for version, (assignments, dataset) in rosters.items()
+    }
+    if registry["datasets"] != datasets or any(
+        dataset["split_map_hash"] != registry["split_map_hash"] for _, dataset in rosters.values()
+    ):
+        raise ValueError("locked registry has the wrong G2 split, dataset or assignment roster")
+    preflights = {
+        (version, model): _approved_preflight(root, registry, version, model, pin, *rosters[version], contracts)
+        for version, pins in registry["preflights"].items() for model, pin in pins.items()
+    }
+    for model in MODEL_DIGESTS:
+        settings = [
+            ({key: manifest["identity"][key] for key in COMMON_FIELDS if key not in {"run_id", "dataset_version"}},
+             _comparable_host(manifest["host"], g2=True))
+            for manifest, _, _ in (preflights[version, model] for version in rosters)
+        ]
+        if settings[0] != settings[1]:
+            raise ValueError("QA and U preflights of one model differ in configuration or host")
+    return preflights
+
+
+def _official_inventory(root, versions):
+    return {
+        (version, entry.name) for version in versions
+        for directory in [root / "official" / version] if directory.exists() for entry in directory.iterdir()
+    }
+
+
+def _registered(registry):
+    return {(run.get("dataset_version", PILOT_VERSION), run["run_id"]) for run in registry["runs"]}
+
+
 def _admit_official_run(root, args, dataset, assignments, contracts):
     if not (args.registry and _is_sha256(args.expected_registry_hash) and args.d05_approval_ref):
         raise ValueError("official launch requires a trusted registry SHA-256 and a D-05 approval reference")
     registry = _official_registry(args.registry, args.expected_registry_hash, reconciling=False)
+    g2 = args.split in G2_DATASETS
+    if (registry["version"] == G2_REGISTRY_VERSION) != g2:
+        raise ValueError("registry does not cover the requested split")
+    version = G2_DATASETS[args.split].version if g2 else PILOT_VERSION
     if args.d05_approval_ref != registry["d05_approval_ref"]:
         raise ValueError("D-05 approval reference differs from the locked registry")
     if args.prompt_version != registry["prompt_version"]:
         raise ValueError("requested prompt differs from the locked registry")
     entry = next((entry for entry in registry["runs"] if entry["run_id"] == args.run_id), None)
-    if (entry is None or entry["model_id"] != args.model
+    if (entry is None or _slot(entry) != (version, args.model)
             or entry["supersession"] is not None or entry["manifest_hash"] is not None):
         raise ValueError("run ID must be pre-registered and pending for the requested model")
-    pin = registry["preflights"][args.model]
+    pin = (registry["preflights"][version] if g2 else registry["preflights"])[args.model]
     if (args.preflight_run_id, args.preflight_manifest_hash) != (pin["run_id"], pin["manifest_hash"]):
         raise ValueError("requested preflight differs from the approved pin")
-    preflights = _locked_preflights(root, registry, assignments, dataset, contracts)
-    preflight = preflights[args.model]
+    rosters = _g2_rosters() if g2 else {PILOT_VERSION: (assignments, dataset)}
+    preflight = _locked_preflights(root, registry, rosters, contracts)[version, args.model]
     config = preflight[0]["identity"]["config"]
     if (args.num_ctx, args.max_tokens) != (config["num_ctx"], config["max_tokens"]):
         raise ValueError("requested context or output budget differs from the locked registry")
-    official_dir = root / "official" / PILOT_VERSION
-    if official_dir.exists() and {path.name for path in official_dir.iterdir()} - {run["run_id"] for run in registry["runs"]}:
+    if _official_inventory(root, rosters) - _registered(registry):
         raise ValueError("official cache contains an unregistered run ID")
     return {
         "d05_approval_ref": args.d05_approval_ref, "registry_sha256": args.expected_registry_hash,
@@ -616,19 +770,23 @@ def _admit_official_run(root, args, dataset, assignments, contracts):
 def _reconcile(root, registry, registry_hash):
     registry = _official_registry(registry, registry_hash, reconciling=True)
     runs = registry["runs"]
-    official_dir = root / "official" / PILOT_VERSION
-    all_run_ids = {run["run_id"] for run in runs}
-    if {entry.name for entry in official_dir.iterdir()} != all_run_ids:
+    g2 = registry["version"] == G2_REGISTRY_VERSION
+    versions = [item.version for item in G2_DATASETS.values()] if g2 else [PILOT_VERSION]
+    if _official_inventory(root, versions) != _registered(registry):
         raise ValueError("official cache inventory differs from the trusted run registry")
-    locked = registry["version"] == LOCKED_REGISTRY_VERSION
-    version = registry["prompt_version"] if locked else PILOT_PROMPT_VERSION
-    if locked and version != PILOT_EXPERIMENT_PROMPT_VERSION:
-        raise ValueError("locked registry has the wrong prompt identity")
-    inputs, dataset = load_pilot_inputs(prompt_version=version)
-    assignments = [_assignment(item) for item in inputs]
+    locked = registry["version"] != "official_run_registry/1"
+    prompt_version = registry["prompt_version"] if locked else PILOT_PROMPT_VERSION
+    if g2:
+        rosters = _g2_rosters()
+    else:
+        if locked and prompt_version != PILOT_EXPERIMENT_PROMPT_VERSION:
+            raise ValueError("locked registry has the wrong prompt identity")
+        inputs, dataset = load_pilot_inputs(prompt_version=prompt_version)
+        rosters = {PILOT_VERSION: ([_assignment(item) for item in inputs], dataset)}
     contracts = _contracts() if locked else None
-    preflights = _locked_preflights(root, registry, assignments, dataset, contracts) if locked else None
+    preflights = _locked_preflights(root, registry, rosters, contracts) if locked else None
     lock_hash = _official_lock_hash(registry) if locked else None
+    input_source = "qa_inputs" if g2 else "pilot"
     pairs = []
     manifests = []
     superseded = []
@@ -638,7 +796,9 @@ def _reconcile(root, registry, registry_hash):
     clean = True
     for run in runs:
         run_id, model, approved_hash = (run[key] for key in ("run_id", "model_id", "manifest_hash"))
-        path = run_path(root, "official", PILOT_VERSION, run_id)
+        version = _slot(run)[0]
+        assignments, dataset = rosters[version]
+        path = run_path(root, "official", version, run_id)
         if not path.is_dir():
             raise ValueError("registered official run directory is missing")
         if approved_hash is None:
@@ -650,17 +810,17 @@ def _reconcile(root, registry, registry_hash):
         identity = manifest["identity"]
         if (
             identity["model_id"] != model or identity["model_digest"] != MODEL_DIGESTS[model]
-            or identity["prompt_version"] != version or identity["prompt_hash"] != prompt_hash(version)
+            or identity["prompt_version"] != prompt_version or identity["prompt_hash"] != prompt_hash(prompt_version)
             or manifest["namespace"] != "official" or manifest["mode"] != "run" or manifest.get("dataset") != dataset
             or manifest["assigned_inputs"] != assignments or not manifest["preflight_manifest_hash"]
-            or identity["run_id"] != run_id or identity["dataset_version"] != PILOT_VERSION
-            or any(record["input_source"] != "pilot" or record["candidate_kind"] != "natural" for record in records)
+            or identity["run_id"] != run_id or identity["dataset_version"] != version
+            or any(record["input_source"] != input_source or record["candidate_kind"] != "natural" for record in records)
         ):
-            raise ValueError("run does not match the approved model and pilot assignments")
+            raise ValueError("run does not match the approved model and assignments")
         if locked:
-            preflight, prior_digest, _ = preflights[model]
+            preflight, prior_digest, _ = preflights[version, model]
             if (manifest["preflight_manifest_hash"] != prior_digest or manifest["contracts"] != contracts
-                    or manifest["host"] != preflight["host"]
+                    or _comparable_host(manifest["host"], g2=g2) != _comparable_host(preflight["host"], g2=g2)
                     or any(identity[key] != preflight["identity"][key] for key in COMMON_FIELDS if key != "run_id")):
                 raise ValueError("official run differs from the locked preflight identity")
             if manifest.get("official_admission") != {
@@ -668,11 +828,12 @@ def _reconcile(root, registry, registry_hash):
                 "lock_sha256": lock_hash,
             }:
                 raise ValueError("official run approval or launch registry identity differs from the trusted registry")
+        named = {"dataset_version": version} if g2 else {}
         forms_by_question = dict.fromkeys(manifest["outcomes"], "no_response")
         forms_by_question.update((record["question_id"], _answer_form(record)) for record in records)
         run_forms = dict.fromkeys(answer_forms, 0)
         run_forms.update(Counter(forms_by_question.values()))
-        summary = {"run_id": run_id, "manifest_hash": digest, "model_id": model, "answer_forms": run_forms,
+        summary = {**named, "run_id": run_id, "manifest_hash": digest, "model_id": model, "answer_forms": run_forms,
                    "stats": manifest["stats"], "stop_reason": manifest["stop_reason"]}
         if run["supersession"] is not None:
             superseded.append({**summary, "status": "frozen", "supersession": run["supersession"]})
@@ -680,16 +841,26 @@ def _reconcile(root, registry, registry_hash):
         manifests.append(summary)
         answer_forms.update(run_forms)
         clean &= not manifest["stop_reason"] and not manifest["stats"]["unattempted"]
-        pairs.extend({"question_id": qid, "model_id": model, "outcome": outcome,
+        pairs.extend({**named, "question_id": qid, "model_id": model, "outcome": outcome,
                       "answer_form": forms_by_question[qid]}
                      for qid, outcome in manifest["outcomes"].items())
-    if {entry.name for entry in official_dir.iterdir()} != all_run_ids:
+    if _official_inventory(root, versions) != _registered(registry):
         raise ValueError("official cache inventory changed during reconciliation")
     ok = sum(pair["outcome"] == "OK" for pair in pairs)
-    _print({"assigned": len(pairs), "parsed_ok": ok, "answer_forms": dict(answer_forms), "proposed_minimum": 30,
-            "all_assignments_attempted_and_no_stop": clean, "meets_proposed_count": clean and ok >= 30,
-            "registry_sha256": registry_hash, "runs": manifests, "superseded_runs": superseded, "pairs": pairs})
-    return 0 if clean and ok >= 30 else 1
+    minimum = registry["acceptance"]["min_parsed_ok"] if g2 else 30
+    by_dataset = {"by_dataset": {
+        split: {
+            "dataset_version": item.version,
+            "assigned": sum(pair["dataset_version"] == item.version for pair in pairs),
+            "parsed_ok": sum(pair["dataset_version"] == item.version and pair["outcome"] == "OK" for pair in pairs),
+        }
+        for split, item in G2_DATASETS.items()
+    }} if g2 else {}
+    _print({"assigned": len(pairs), "parsed_ok": ok, "answer_forms": dict(answer_forms), "proposed_minimum": minimum,
+            "all_assignments_attempted_and_no_stop": clean, "meets_proposed_count": clean and ok >= minimum,
+            "registry_sha256": registry_hash, **by_dataset, "runs": manifests, "superseded_runs": superseded,
+            "pairs": pairs})
+    return 0 if clean and ok >= minimum else 1
 
 
 def _print(payload):
@@ -707,11 +878,11 @@ def main(argv=None, *, root: Path = CACHE_ROOT):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     render = commands.add_parser("render", help="show the exact system and user messages")
-    render.add_argument("--split", choices=("fixture", "pilot"), default="fixture")
-    render.add_argument("--prompt-version", choices=PILOT_PROMPT_SHA256)
-    validate = commands.add_parser("validate-inputs", help="validate the approved pilot without contacting Ollama")
-    validate.add_argument("--split", choices=("pilot",), default="pilot")
-    validate.add_argument("--prompt-version", choices=PILOT_PROMPT_SHA256)
+    render.add_argument("--split", choices=("fixture", *PINNED_SPLITS), default="fixture")
+    render.add_argument("--prompt-version", choices=PROMPT_SHA256)
+    validate = commands.add_parser("validate-inputs", help="validate a pinned dataset without contacting Ollama")
+    validate.add_argument("--split", choices=PINNED_SPLITS, default="pilot")
+    validate.add_argument("--prompt-version", choices=PROMPT_SHA256)
     commands.add_parser("inventory", help="read Ollama version and model metadata without inference")
     for name in ("preflight", "run"):
         command = commands.add_parser(name)
@@ -719,14 +890,14 @@ def main(argv=None, *, root: Path = CACHE_ROOT):
                              required=True)
         command.add_argument("--run-id", required=True)
         command.add_argument("--limit", type=_positive_int)
-        command.add_argument("--split", choices=("fixture", "pilot"), default="fixture")
+        command.add_argument("--split", choices=("fixture", *PINNED_SPLITS), default="fixture")
         command.add_argument("--num-ctx", type=_positive_int, default=8192)
         command.add_argument("--max-tokens", type=_positive_int, default=1024)
         if name == "preflight":
-            command.add_argument("--prompt-version", choices=PILOT_PROMPT_SHA256)
+            command.add_argument("--prompt-version", choices=PROMPT_SHA256)
             command.add_argument("--format-mode", choices=("prompt_json", "schema"), default="prompt_json")
             command.add_argument("--context-scan", action="store_true",
-                                 help="measure the full pilot roster through budget and context rejections")
+                                 help="measure the full pinned roster through budget and context rejections")
             command.add_argument("--question-id", help="probe one approved pilot question by ID")
             command.add_argument("--v2-roster", nargs=2, metavar=("QWEN_PROBE_RUN_ID", "SHA256"),
                                  help="require a passing frozen Qwen syntax probe for the v2 context scan")
@@ -734,7 +905,7 @@ def main(argv=None, *, root: Path = CACHE_ROOT):
         else:
             command.add_argument("--preflight-run-id")
             command.add_argument("--preflight-manifest-hash")
-            command.add_argument("--prompt-version", choices=PILOT_PROMPT_SHA256)
+            command.add_argument("--prompt-version", choices=PROMPT_SHA256)
             command.add_argument("--registry", type=Path)
             command.add_argument("--expected-registry-hash")
             command.add_argument("--d05-approval-ref")
@@ -744,7 +915,7 @@ def main(argv=None, *, root: Path = CACHE_ROOT):
     verify.add_argument("--dataset-version", default=DATASET_VERSION)
     verify.add_argument("--run-id", required=True)
     verify.add_argument("--expected-manifest-hash")
-    reconcile = commands.add_parser("reconcile", help="account for the 40 approved pilot assignments")
+    reconcile = commands.add_parser("reconcile", help="account for every assignment of a trusted registry")
     reconcile.add_argument("--registry", type=Path, required=True)
     reconcile.add_argument("--expected-registry-hash", required=True)
     args = parser.parse_args(argv)
