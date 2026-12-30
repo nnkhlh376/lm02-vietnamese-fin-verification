@@ -14,7 +14,7 @@ Nguồn, đồng thời là `d05_approval_ref`: [comment của Linh trên #85, 3
 | 2 | Custodian của registry (D-10) | Linh giữ registry, Long vận hành. Linh đăng SHA-256 của registry bằng comment trên #85; Long đối chiếu với comment, không lấy hash từ file hay từ Drive. |
 | 3 | Tiêu chí chấp nhận | `min_parsed_ok = 324` trên mẫu số cố định 432 (75%). Abstention có cấu trúc (`answer = null`, parse `OK`) vẫn tính là `OK`. |
 | 4 | Ngưỡng riêng cho QA, **kiểm tay** | QA dưới **108/144** (75%, gộp hai model) thì dừng và báo nhóm trước khi chạy B1, B2, P1 trên DEV. Code không tự kiểm ngưỡng này; cách kiểm ở §6. |
-| 5 | Preflight bị cắt cụt ở 1.024 token hoặc còn dư dưới 256 token | Giữ luật D3: preflight đó không dùng được, dừng và mang số liệu tới nhóm. Không có phương án dự phòng duyệt sẵn. |
+| 5 | Preflight bị cắt cụt ở 1.024 token hoặc còn dư dưới 256 token | Giữ luật D3: preflight đó không dùng được, dừng và mang số liệu tới nhóm. Không có phương án dự phòng duyệt sẵn. Đề xuất sửa luật này, chưa duyệt: [PREFLIGHT_OUTPUT_BUDGET.md](PREFLIGHT_OUTPUT_BUDGET.md). |
 | 6 | Thứ tự chạy | Hai run QA trước, hai run U sau. |
 
 `G2_DEV_APPROVAL` ghi link trên, custodian, ngưỡng 324, SHA-256 của prompt và của hai file input. Đổi prompt hoặc input làm phê duyệt mất hiệu lực. Registry phải lặp lại đúng `d05_approval_ref`, custodian và ngưỡng này, nên người vận hành không tự đặt được tiêu chí.

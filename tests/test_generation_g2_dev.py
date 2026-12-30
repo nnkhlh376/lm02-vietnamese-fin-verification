@@ -32,6 +32,9 @@ from src.generation.ollama_client import (
 )
 from src.generation.parse_output import parse_output
 from src.generation.run_generation import MOCK_MODEL, main
+from src.verifiers.llm_judge import judge_view
+from src.verifiers.runner import DEFAULT_VERIFIERS, load_runs
+from src.verifiers.runner import run as run_verifiers
 
 QA, U = G2_DEV_SPLITS
 CANARY = "G2_SENTINEL_NEVER_PRINTED"
@@ -77,11 +80,11 @@ def _install_split(monkeypatch, tmp_path, split_map):
     monkeypatch.setattr(input_builder, "SPLIT_PATH", path)
 
 
-def _approve(monkeypatch, *, min_parsed_ok):
+def _approve(monkeypatch, *, min_parsed_ok, **extra):
     monkeypatch.setattr(run_generation, "G2_DEV_APPROVAL", {
         "d05_approval_ref": "Synthetic approval fixture", "custodian": "Synthetic custodian",
         "min_parsed_ok": min_parsed_ok, "prompt_hash": input_builder.prompt_hash(G2_PROMPT_VERSION),
-        "source_sha256": {split: item.sha256 for split, item in G2_DATASETS.items()},
+        "source_sha256": {split: item.sha256 for split, item in G2_DATASETS.items()}, **extra,
     })
 
 
@@ -96,7 +99,7 @@ def small_dev(monkeypatch, tmp_path):
 def ollama(monkeypatch):
     """One local server; a question is recognized by its text because messages carry no ID."""
     state = {"calls": [], "resident": None, "outputs": {}, "tokens": {}, "transport_once": set(), "http_500": set(),
-             "parameters": "top_k 20\ntop_p 0.95\nmin_p 0"}
+             "parameters": "top_k 20\ntop_p 0.95\nmin_p 0", "eval": {}, "length": set(), "vram": {}}
 
     def request(method, path, payload, timeout):
         if path == "/api/version":
@@ -109,7 +112,8 @@ def ollama(monkeypatch):
                                    "parameters": state["parameters"]})
         if path == "/api/ps":
             model = state["resident"]
-            return canonical_json({"models": [{"name": model, "size": 1, "size_vram": 1, "context_length": 24576}]
+            return canonical_json({"models": [{"name": model, "size": 1, "size_vram": state["vram"].get(model, 1),
+                                               "context_length": 24576}]
                                    if model else []})
         if payload["keep_alive"] == 0:
             state["resident"] = None
@@ -126,8 +130,9 @@ def ollama(monkeypatch):
         state["resident"] = payload["model"]
         return canonical_json({
             "model": payload["model"], "message": {"content": state["outputs"].get(question, ANSWER)}, "done": True,
-            "done_reason": "stop", "prompt_eval_count": state["tokens"].get(question, 600),
-            "prompt_eval_cached_count": 0, "eval_count": 50,
+            "done_reason": "length" if question in state["length"] else "stop",
+            "prompt_eval_count": state["tokens"].get(question, 600),
+            "prompt_eval_cached_count": 0, "eval_count": state["eval"].get(question, 50),
         })
 
     monkeypatch.setattr(run_generation, "OllamaClient",
@@ -173,7 +178,7 @@ def _launch_registry(root, capsys):
             "source_sha256": item.sha256, "assignment_list_hash": inputs["assignment_list_hash"], "assigned": item.assigned,
         }
     registry["acceptance"] = {"assigned": 2 * sum(item.assigned for item in G2_DATASETS.values()),
-                              "min_parsed_ok": approval["min_parsed_ok"]}
+                              **{key: approval[key] for key in ("min_parsed_ok", "max_budget_exceptions") if key in approval}}
     return registry
 
 
@@ -389,6 +394,86 @@ def test_preflight_requires_the_full_roster_and_locked_budget(small_dev, monkeyp
     assert not (tmp_path / "cache").exists()
 
 
+LIMITS = {QA: 1, U: 1}
+LOOP = '{"answer": 1, "unit": "VND", "explanation_vi": "Kiểm lại. Kiểm lại. '
+
+
+def _questions(split, count):
+    return [record["question_vi"] for record in _records(split, count)]
+
+
+def _truncate(ollama, *questions, tokens=1024):
+    for question in questions:
+        ollama["length"].add(question)
+        ollama["eval"][question] = tokens
+        ollama["outputs"][question] = LOOP
+
+
+def _preflight(root, capsys, expected=0, *, split=U, run_id="budget"):
+    result = _cli(_preflight_args(split, MODEL_TAGS[0], run_id), root, capsys, expected)
+    path = run_path(root, "preflight", G2_DATASETS[split].version, run_id)
+    manifest, _, rows = load_frozen_run(path, expected_manifest_hash=result["manifest_hash"])
+    return manifest, rows
+
+
+def test_strict_rule_stays_in_force_without_an_approved_limit(small_dev, ollama, monkeypatch, tmp_path, capsys):
+    assert "max_budget_exceptions" not in run_generation.G2_DEV_APPROVAL
+    _approve(monkeypatch, min_parsed_ok=1)
+    _truncate(ollama, _questions(U, 1)[0])
+    manifest, _ = _preflight(tmp_path, capsys, 1)
+    assert manifest["stop_reason"] == "output_truncated" and manifest["preflight_checks"] == {"no_truncation": True}
+
+
+def test_bounded_truncation_is_a_recorded_parse_failure(small_dev, ollama, monkeypatch, tmp_path, capsys):
+    _approve(monkeypatch, min_parsed_ok=1, max_budget_exceptions=LIMITS)
+    _truncate(ollama, _questions(U, 1)[0])
+    manifest, rows = _preflight(tmp_path, capsys)
+    assert manifest["stop_reason"] is None
+    assert manifest["preflight_checks"] == {"no_truncation": True, "output_budget": True, "deterministic_repeat": True}
+    assert [row["parse_status"] for row in rows] == ["TRUNCATED", "OK", "OK"]
+    assert rows[0]["raw_output"] == LOOP and rows[0]["parsed_answer"] is None
+    assert manifest["stats"]["assigned"] == 3 and manifest["stats"]["by_parse_status"]["OK"] == 2
+
+
+@pytest.mark.parametrize("finished", [769, 1000, 1024])
+def test_truncated_and_nearly_truncated_outputs_share_one_limit(small_dev, ollama, finished, monkeypatch, tmp_path, capsys):
+    _approve(monkeypatch, min_parsed_ok=1, max_budget_exceptions=LIMITS)
+    first, second, _ = _questions(U, 3)
+    ollama["eval"][second] = 768
+    _truncate(ollama, first)
+    assert _preflight(tmp_path, capsys, run_id="at-limit")[0]["stop_reason"] is None
+    ollama["eval"][second] = finished
+    manifest, _ = _preflight(tmp_path, capsys, 1, run_id="over-limit")
+    assert manifest["stop_reason"] == "output_budget_exceptions_exceeded"
+    assert manifest["preflight_checks"] == {"no_truncation": True, "output_budget": False}
+
+
+@pytest.mark.parametrize(("fault", "stop"), [
+    ("early cut", "output_truncated"), ("input", "input_budget_exceeded"), ("gpu", "gpu_placement_unconfirmed"),
+    ("backend", "preflight_assignment_failed"),
+])
+def test_infrastructure_failures_are_never_budget_exceptions(small_dev, ollama, fault, stop, monkeypatch, tmp_path, capsys):
+    _approve(monkeypatch, min_parsed_ok=1, max_budget_exceptions={QA: 1, U: 2})
+    first = _questions(U, 1)[0]
+    if fault == "early cut":
+        _truncate(ollama, first, tokens=700)
+    elif fault == "input":
+        ollama["tokens"][first] = 24576 - 1024
+    elif fault == "gpu":
+        ollama["vram"][MODEL_TAGS[0]] = 0.5
+    else:
+        ollama["http_500"].add(first)
+    assert _preflight(tmp_path, capsys, 1)[0]["stop_reason"] == stop
+
+
+@pytest.mark.parametrize("limits", [{QA: 1}, {QA: 1, U: 3}, {QA: 1, U: -1}, {QA: 1, U: True}, {QA: 1, U: 0.05}, 1])
+def test_malformed_limits_block_every_command(small_dev, limits, monkeypatch, tmp_path, capsys):
+    _approve(monkeypatch, min_parsed_ok=1, max_budget_exceptions=limits)
+    monkeypatch.setattr(run_generation, "OllamaClient", pytest.fail)
+    assert "one count below the roster size" in _cli(_preflight_args(QA, MODEL_TAGS[0], "x"), tmp_path / "c", capsys, 2)
+    assert not (tmp_path / "c").exists()
+
+
 def test_v3_syntax_probe_uses_a_pilot_question(ollama, tmp_path, capsys):
     result = _cli(["preflight", "--split", "pilot", "--model", MODEL_TAGS[0], "--run-id", "probe", "--question-id",
                    "QA_P0016", "--prompt-version", G2_PROMPT_VERSION, "--num-ctx", "24576"], tmp_path, capsys)
@@ -441,6 +526,55 @@ def test_four_runs_account_for_all_432_assignments(ollama, monkeypatch, tmp_path
     assert rows[0]["raw_output"] == malformed and rows[0]["parse_status"] == "PARSE_ERROR"
     assert [attempt["outcome"] for attempt in rows[0]["attempts"]] == ["transport_error", "response"]
     assert manifest["official_admission"]["registry_sha256"] == first["admission_registry_sha256"]
+
+
+def test_truncated_outputs_stay_in_the_registry_and_denominator(small_dev, ollama, monkeypatch, tmp_path, capsys):
+    _approve(monkeypatch, min_parsed_ok=8, max_budget_exceptions=LIMITS)
+    _truncate(ollama, _questions(QA, 1)[0], _questions(U, 1)[0])
+    registry = _launch_registry(tmp_path / "cache", capsys)
+    assert registry["acceptance"] == {"assigned": 10, "min_parsed_ok": 8, "max_budget_exceptions": LIMITS}
+
+    command = _run_args(tmp_path, registry, QA, MODEL_TAGS[0], f"{QA}-0")
+    for acceptance in ({"assigned": 10, "min_parsed_ok": 8},
+                       {**registry["acceptance"], "max_budget_exceptions": {QA: 1, U: 2}}):
+        command[-4:] = _write(tmp_path / "launch.json", {**registry, "acceptance": acceptance})
+        assert "differ from the reviewed decision" in _cli(command, tmp_path / "cache", capsys, 2)
+    # Preflights are bound to the rule they ran under: neither a stricter count nor the strict rule admits them.
+    for limits in ({QA: 0, U: 1}, None):
+        strict = {**registry, "acceptance": {"assigned": 10, "min_parsed_ok": 8}}
+        if limits:
+            strict["acceptance"]["max_budget_exceptions"] = limits
+        _approve(monkeypatch, min_parsed_ok=8, max_budget_exceptions=limits)
+        command[-4:] = _write(tmp_path / "launch.json", strict)
+        assert "approved preflight differs" in _cli(command, tmp_path / "cache", capsys, 2)
+    assert not (tmp_path / "cache" / "official").exists()
+
+    _approve(monkeypatch, min_parsed_ok=8, max_budget_exceptions=LIMITS)
+    _run_all(tmp_path, registry, capsys)
+    report = _reconcile(tmp_path, registry, capsys, 1)
+    # Four truncated outputs in ten assignments: none leaves the denominator, so the threshold is missed.
+    assert (report["assigned"], report["parsed_ok"], report["answer_forms"]["unparsed"]) == (10, 6, 4)
+
+
+def test_verifiers_handle_a_truncated_official_candidate(small_dev, ollama, monkeypatch, tmp_path, capsys):
+    _approve(monkeypatch, min_parsed_ok=6, max_budget_exceptions=LIMITS)
+    first = _records(QA, 1)[0]
+    _truncate(ollama, first["question_vi"])
+    registry = _launch_registry(tmp_path / "cache", capsys)
+    _run_all(tmp_path, registry, capsys)
+    specs = [f"{run_path(tmp_path / 'cache', 'official', run['dataset_version'], run['run_id'])}={run['manifest_hash']}"
+             for run in registry["runs"][:2]]
+    candidates, _ = load_runs(specs)
+    truncated = [row for row in candidates if row["parse_status"] == "TRUNCATED"]
+    assert len(candidates) == 4 and len(truncated) == 2
+    inputs = {record["question_id"]: record for record in _records(QA, 2)}
+    outputs, counts = run_verifiers(candidates, inputs, {"AAA": "DEV"}, split="DEV", verifier_ids=DEFAULT_VERIFIERS)
+    assert counts["run"] == 4 and all(len(rows) == 4 for rows in outputs.values())
+    ids = {row["candidate_id"] for row in truncated}
+    verdicts = {name: {row["verdict"] for row in rows if row["candidate_id"] in ids} for name, rows in outputs.items()}
+    assert verdicts["B0"] == {"ACCEPT"} and verdicts["B2"] == {"ABSTAIN"}
+    assert all(verdicts[name] == {"REJECT"} for name in DEFAULT_VERIFIERS if name.startswith("P1"))
+    assert judge_view(truncated[0], first)["candidate"]["answer"] is None
 
 
 def _swap_preflights(registry):
