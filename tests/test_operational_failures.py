@@ -81,10 +81,10 @@ def test_zero_failures_are_stated():
 def test_sensitivity_counts_failures_as_incorrect_and_is_labelled():
     report = metrics.evaluate(*_case(MAIN))
     block = report["sensitivity_operational_as_incorrect"]
-    assert block["status"] == "PENDING_TEAM_APPROVAL"
+    assert block["status"] == "SECONDARY"
     row = block["tables"]["main"]["B1"]["ALL"]
     assert (_fraction(row["FAR"]), _fraction(row["FRR"])) == ((3, 4), (1, 3))
-    assert "CHỜ NHÓM DUYỆT, không phải kết quả chính" in metrics.to_markdown(report)
+    assert "kết quả phụ, không thay số chính" in metrics.to_markdown(report)
 
 
 def _u(*rows):

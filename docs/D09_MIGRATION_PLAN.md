@@ -1,6 +1,6 @@
 # D-09: B1 ghi `verifier_output/1.1`
 
-> Trạng thái (28/12): **đã có code, chờ review**. Mục 6 liệt kê các điểm chưa được duyệt. Chưa báo cáo số B1 chính thức trước khi các điểm đó được xác nhận.
+> Trạng thái (30/12): **đã có code; Linh đã quyết định mọi điểm ở mục 6** ([review #86](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/86#pullrequestreview-6555310410)).
 
 ## 1. Mục tiêu
 
@@ -11,7 +11,7 @@ Trước D-09 chúng chỉ nằm trong accounting. Evaluator báo chúng ở `mi
 | Nội dung | Căn cứ |
 |---|---|
 | `ABSTAIN` + `VERIFIER_OUTPUT_INVALID` cho reply không hợp lệ và lỗi vận hành; schema 1.1; tính vào coverage; báo số lượng riêng | Linh duyệt trong review #78 (26/12) |
-| `NO_REPLY`; dòng độ nhạy; cách tính trên tập U | **Chờ xác nhận**, mục 6 |
+| `NO_REPLY`; dòng độ nhạy; cách tính trên tập U | Linh duyệt trong review #86 (30/12), mục 6 |
 
 ## 2. Không sửa schema 1.0 tại chỗ
 
@@ -28,7 +28,7 @@ Vì vậy:
 |---|---|---|
 | `verifier_id` | mọi verifier | chỉ `B1` |
 | `reason_codes` | 19 mã | thêm `VERIFIER_OUTPUT_INVALID` |
-| `llm.parse_status` | 5 giá trị | thêm `NO_REPLY` (chờ xác nhận, mục 6) |
+| `llm.parse_status` | 5 giá trị | thêm `NO_REPLY` (mục 6) |
 | `llm` | có thể `null` | bắt buộc |
 
 Ràng buộc trong schema: có `VERIFIER_OUTPUT_INVALID` khi và chỉ khi `parse_status` khác `OK`; khi đó verdict là `ABSTAIN` và đây là mã duy nhất.
@@ -53,7 +53,7 @@ B0, B2, P1 và E3 tiếp tục ghi 1.0. Judge không được tự trả `VERIFI
 | `src/verifiers/judge_run.py` | `export` ghi đủ mọi candidate; `b1_accounting/2` bỏ `proposed_operational_verdict` và `verifier_output_exported`; `b1_export/2` thêm `operational_failures` |
 | `src/eval/io.py` | Nhận thêm 1.1, kiểm theo schema và theo file hoàn tất; `VerifierOutput.reply_status` |
 | `src/eval/metrics.py` | Hai khối mới: `operational_failures` và `sensitivity_operational_as_incorrect` |
-| `docs/FORMULA_POLICY.md`, `docs/GOLD_POLICY.md` | **Chưa sửa**, chờ chủ tài liệu; câu đề xuất ở mục 6 |
+| `docs/FORMULA_POLICY.md`, `docs/GOLD_POLICY.md` | Không sửa trong #86; Linh và Trang cập nhật sau khi merge (mục 6) |
 
 ## 5. Không thiếu, không đếm hai lần
 
@@ -71,23 +71,28 @@ B0, B2, P1 và E3 tiếp tục ghi 1.0. Judge không được tự trả `VERIFI
 | Khối | Nội dung |
 |---|---|
 | `operational_failures` | Số ca và tỉ lệ theo bảng, verifier, model; tách reply không hợp lệ và không có reply; chia theo nhãn. `totals` đối chiếu số ca nằm trong bảng với số ca thuộc output bị loại (mock, `REVIEW_REQUIRED`...). |
-| `sensitivity_operational_as_incorrect` | `status: PENDING_TEAM_APPROVAL`. **Không phải kết quả chính.** Định nghĩa ở mục 6. |
+| `sensitivity_operational_as_incorrect` | `status: SECONDARY`. **Kết quả phụ, không thay số chính.** Định nghĩa ở mục 6. |
 
 **Output cũ.** File 1.0 của B0, B2, P1 và E3 đọc như cũ và phải cho metric giống hệt. Judge run đã freeze (`b1_judge_run/1`) giữ đủ reply và sổ attempt, nên export lại sang 1.1 được **mà không chạy lại inference**. Bản mới dùng tên file mới; bản cũ không bị ghi đè.
 
 Test: `tests/test_llm_judge.py` (schema, export, evaluator từ chối file thiếu hoặc trùng) và `tests/test_operational_failures.py` (metric tính tay).
 
-## 6. Cần Linh xác nhận
+## 6. Quyết định đã duyệt
 
-1. **`NO_REPLY`.** Review ghi "chỉ thêm mã". Tuy vậy, schema bắt B1 có khối `llm` với `parse_status`, và không giá trị nào của 1.0 đúng cho ca không nhận được reply. `EMPTY` nghĩa là đã nhận reply rỗng. Code đang dùng `NO_REPLY`.
-2. **Tập U, bảng chính.** `u_metrics` so thẳng verdict với nhãn, nên trên ca có nhãn `ABSTAIN`, một lỗi vận hành được tính là **đoán đúng** và nâng macro-F1 của B1. Code giữ quy tắc này vì đó là định nghĩa hiện hành.
-3. **Dòng độ nhạy.** Tính mọi lỗi vận hành (cả reply không hợp lệ lẫn không có reply) là sai:
+Nguồn: [review #86 của Linh, 30/12/2026](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/86#pullrequestreview-6555310410).
+
+1. **`NO_REPLY`: đồng ý.** `EMPTY` là đã nhận reply rỗng. `NO_REPLY` là không nhận được reply, và giữ được model, prompt và cấu hình trong bản ghi.
+2. **Tập U, bảng chính: giữ quy tắc chung.** Lỗi vận hành là `ABSTAIN`, nên trên nhãn `ABSTAIN` vẫn tính là đúng và có thể nâng macro-F1 của B1. Vì vậy bảng U luôn kèm số lỗi vận hành của B1 ngay cạnh macro-F1. Báo cáo markdown của evaluator hiện in số này ở khối "Lỗi vận hành của verifier", nên khi dựng bảng U cho paper phải ghép vào cạnh macro-F1.
+3. **Dòng độ nhạy: có, là kết quả phụ** (`SECONDARY`). Phạm vi là mọi lỗi vận hành, cả reply không hợp lệ lẫn không có reply, đều tính là sai:
    - Bảng chính và scope chưa xác minh: trên candidate sai tính là nhận nhầm, trên candidate đúng tính là loại nhầm. Đây là cận xấu nhất của FAR và FRR; coverage và Accepted Precision không tính lại.
    - Tập U: trên nhãn `ABSTAIN` tính là bỏ sót thay vì đoán đúng; trên nhãn khác thì bảng chính vốn đã tính là sai. Vì vậy macro-F1 này không bao giờ cao hơn bảng chính.
+   - Paper chỉ ghi khi B1 có ít nhất một lỗi vận hành trên TEST: một câu hoặc chú thích dưới bảng E1 nêu FAR và FRR của B1 khi tính các ca này là sai, kèm số ca. Không thay số chính.
+4. **Tài liệu chính sách**, làm ngoài #86:
+   - Linh mở PR nhỏ sau khi #86 merge, thêm mục mới vào FORMULA_POLICY, không đổi P1_v1.0: "`VERIFIER_OUTPUT_INVALID` | B1 | ABSTAIN: mã vận hành, chỉ của B1, không phải lỗi tài chính và không dùng khi so sánh theo reason code".
+   - Trang ghi vào GOLD_POLICY §6 rằng các ca này nằm trong mẫu số và được báo riêng.
 
-   Cần chốt: có đưa vào paper không, và phạm vi là mọi lỗi vận hành hay chỉ `NO_REPLY`.
-4. **Tài liệu chính sách.** Đề xuất thêm vào FORMULA_POLICY mục 6: "`VERIFIER_OUTPUT_INVALID` | B1 | ABSTAIN. Mã vận hành, chỉ của B1: judge không cho verdict dùng được. Không phải lỗi tài chính và không dùng khi so sánh theo reason code." GOLD_POLICY mục 6 ghi thêm rằng ca này nằm trong mẫu số và được báo riêng.
+Khi chạy metrics, file nhãn phải khớp đúng tập candidate mà B1 được giao, vì evaluator báo lỗi khi B1 thiếu output cho một candidate có nhãn (mục 5).
 
 ## 7. Thứ tự
 
-Nhánh này xếp chồng trên #78, nên merge sau #78. Có thể chạy inference DEV của B1 trước khi các điểm ở mục 6 được chốt, vì export và metric làm lại được từ run đã freeze. Đổi quyết định 2 hoặc 3 chỉ cần tính lại metric.
+#78 đã merge (`18e8a76`); nhánh này đã rebase lên `main` và chỉ còn phần D-09. Export và metric làm lại được từ run đã freeze, nên run B1 có trước khi #86 merge không cần chạy lại inference.

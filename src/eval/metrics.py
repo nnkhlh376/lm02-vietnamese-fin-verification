@@ -97,7 +97,7 @@ def u_metrics(pairs) -> dict:
     }
 
 
-SENSITIVITY_STATUS = "PENDING_TEAM_APPROVAL"
+SENSITIVITY_STATUS = "SECONDARY"  # approved in the review of #86; never replaces a primary metric
 SENSITIVITY_DEFINITION = (
     "Operational failures counted as incorrect. Main tables: a failure on a wrong candidate is a false accept, on a "
     "correct candidate a false reject. U: a failure on an ABSTAIN label is a miss instead of a hit; a failure on "
@@ -256,7 +256,7 @@ def _operational_markdown(report: dict) -> list[str]:
             for model, m in by_model.items():
                 lines.append(f"| {table} | {verifier} | {model} | {_fmt(m['rate'])} | {m['invalid_reply']} | "
                              f"{m['no_reply']} | {m['by_label']} |")
-    lines += ["", "## Độ nhạy: tính lỗi vận hành là sai (CHỜ NHÓM DUYỆT, không phải kết quả chính)", "",
+    lines += ["", "## Độ nhạy: tính lỗi vận hành là sai (kết quả phụ, không thay số chính)", "",
               ("Bảng chính và scope chưa xác minh: lỗi vận hành trên candidate sai tính là nhận nhầm, trên candidate "
                "đúng tính là loại nhầm. Tập U: lỗi vận hành trên nhãn ABSTAIN không còn được tính là đoán đúng."), "",
               "| Bảng | Verifier | Model | FAR | FRR | macro-F1 |", "|---|---|---|---|---|---|"]

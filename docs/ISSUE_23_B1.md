@@ -209,8 +209,8 @@ Các lệnh trên Colab có trong notebook.
 
 ## 7. Quyết định và việc còn mở
 
-1. **D-09 (Linh đồng ý ngày 26/12).** Reply không hợp lệ và lỗi vận hành là `ABSTAIN` + `VERIFIER_OUTPUT_INVALID` trong `verifier_output/1.1`, tính vào coverage và báo số lượng riêng. Các điểm còn chờ xác nhận (`NO_REPLY`, tập U, dòng độ nhạy) nằm ở mục 6 của [D09_MIGRATION_PLAN.md](D09_MIGRATION_PLAN.md).
-2. **Chưa dùng số B1 cho đánh giá chính thức** trước khi các điểm trên được chốt. Run đã freeze trước D-09 export lại được sang 1.1 dưới tên file mới, không cần chạy lại inference.
+1. **D-09 (Linh đồng ý ngày 26/12).** Reply không hợp lệ và lỗi vận hành là `ABSTAIN` + `VERIFIER_OUTPUT_INVALID` trong `verifier_output/1.1`, tính vào coverage và báo số lượng riêng. `NO_REPLY`, cách tính trên tập U và dòng độ nhạy (kết quả phụ) được duyệt ngày 30/12, ghi ở mục 6 của [D09_MIGRATION_PLAN.md](D09_MIGRATION_PLAN.md).
+2. **Số B1 chính thức** chỉ lấy từ output 1.1 sau khi #86 merge. Run đã freeze trước D-09 export lại được sang 1.1 dưới tên file mới, không cần chạy lại inference.
 3. **Reason code.** B1 liệt kê mọi mã, còn P1 theo P8 là "một lỗi một mã". Verdict không bị ảnh hưởng; paper ghi rõ khi so sánh theo mã.
 4. **Điểm lệch D-16/D-17** ở §2. Cần nhóm ghi nhận.
 
