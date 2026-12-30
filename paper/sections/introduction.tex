@@ -1,8 +1,12 @@
 % Owner: Linh
-% Draft v0.1 (18/12/2026). Sources: PROJECT_CONTEXT 1, 2, 2.1, 11; FORMULA_POLICY v1.3 section 1.
+% Draft v0.2 (26/12/2026), updated to method-v1.0 (#27), Method v0.2 (#77) and the G2 data of #83.
+% Sources: PROJECT_CONTEXT 0 (items 12-13), 1, 2, 2.1, 11; FORMULA_POLICY v1.4 sections 1, 4.3;
+% plan v7 (E3 on DEV); docs/related_work/VeriFin_FinGround_review.md; GENERATION_POLICY (models).
+% Checked 26/12: the example of paragraph 2 is Table~\ref{tab:example}; with P1_v1.0 and B2_v1.0,
+% B2 accepts both B and C (see problem.tex).
+% Counts in the first contribution (168 QA, 28 companies) come from #83 (split v1.1): update them
+% if #83 changes before it is merged.
 % Claims about results are deliberately absent: add the main finding after E1 (TEST).
-% The example in paragraph 2 is the one of Table~\ref{tab:example}; B2's behaviour on it was
-% checked by running the code (18/12).
 
 \section{Introduction}
 \label{sec:intro}
@@ -21,10 +25,11 @@ VeriFin anchors values to XBRL facts and fixes the formula independently of the 
 Our setting differs: the questions are in Vietnamese, the structured data we use provide no XBRL facts to anchor values, and both the reports and the data have their own conventions, e.g.\ scale words such as \vi{tỷ đồng} ($10^9$~VND), separate versus consolidated statements, and costs stored as negative numbers in the data while the reports print them as positive.
 We study how such structured verification can be adapted to numerical table question answering over Vietnamese financial statements, and how it compares with simpler verifiers on errors that LLMs make naturally.
 
-We propose a verifier, P1, that maps each question to a structured specification and checks a candidate answer at the level of table cells.
+Following the three-way verdicts and checks of FinVerify, we build a verifier, P1, that maps each question to a structured specification and checks a candidate answer at the level of table cells.
 It checks the evidence, the period and scope, whether the formula fits the question, the calculation and the unit, and it abstains when the table cannot settle an essential condition.
-We compare P1 with accepting every answer (B0), an LLM judge (B1) and a calculation-only check (B2), all on the same frozen set of LLM answers.
-% TODO(Long): name the generator models once fixed (#14, #60).
+We compare P1 with accepting every answer (B0), an LLM judge that sees the same table (B1) and a calculation-only check (B2), all on one frozen set of answers from two open LLMs.
+% TODO(Long): confirm the generators of the DEV/TEST runs (official pilot: Qwen3.5 9B, Gemma 4 E4B;
+% GENERATION_POLICY) and name them in Experimental Setup.
 We ask three research questions:
 \textbf{RQ1}: how many natural errors does an LLM judge detect?
 \textbf{RQ2} (main): does P1 lower the false accept rate (FAR) relative to B1 and B2 at comparable answer coverage?
@@ -33,10 +38,10 @@ RQ2 is a hypothesis to be tested, not a premise.
 
 Our contributions are:
 \begin{itemize}
-  \item a numerical table QA set in Vietnamese built from Vietnamese listed companies' financial statements, with gold answers generated independently of the verifiers and tables checked by accounting identities and spot checks against the published reports;
-  % TODO(Nhân): keep "spot checks" only if the PDF spot check of #20/#70 is done before submission.
+  \item a numerical table QA set in Vietnamese of 168 questions over 28 listed companies, split by company into DEV and TEST, with gold answers computed by code that shares nothing with the verifiers, and tables checked by accounting identities and against the audited reports for every gold evidence cell;
+  % TODO(Linh, after #83): say who read the report values (LLM reader or person), as in Experimental Setup.
   \item an adaptation of structured verification to this setting: a rules-first Vietnamese Question Specification, a Formula Registry that compares programs by meaning and operand role, and cell-level evidence, period, scope and unit checks over a safe executor;
-  \item a controlled comparison of B0, B1, B2 and P1 on natural errors under one candidate cache, reporting FAR together with coverage, false rejections and abstentions, and an ablation of the check groups;
+  \item a controlled comparison of B0, B1, B2 and P1 on natural errors under one candidate cache, reporting FAR together with coverage, false rejections and abstentions, and an ablation of the three check groups on DEV;
   \item an analysis of the errors by type: operand, period, formula and unit.
 \end{itemize}
 % TODO(Linh, after E1): one sentence with the main finding, stated with its coverage and sample size.
