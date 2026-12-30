@@ -1,12 +1,14 @@
 # Sinh candidate G2 DEV: input, prompt v3, registry và lệnh chạy
 
-Trạng thái: **đã duyệt ngày 30/12/2026, chưa chạy** · Owner: Long · Custodian: Linh · Chính sách chung: [GENERATION_POLICY.md](GENERATION_POLICY.md) · Template registry: [G2_DEV_REGISTRY_TEMPLATE.json](G2_DEV_REGISTRY_TEMPLATE.json)
+Trạng thái: **đã duyệt ngày 30/12/2026, quyết định 5 sửa cùng ngày, chưa có run chính thức** · Owner: Long · Custodian: Linh · Chính sách chung: [GENERATION_POLICY.md](GENERATION_POLICY.md) · Template registry: [G2_DEV_REGISTRY_TEMPLATE.json](G2_DEV_REGISTRY_TEMPLATE.json)
 
-Quyết định của nhóm (§1) được ghi vào `G2_DEV_APPROVAL` trong `src/generation/run_generation.py`. Chỉ chạy preflight từ `main` sau khi #85 đã merge. Chưa có preflight hay inference nào trên G2 DEV.
+Quyết định của nhóm (§1) được ghi vào `G2_DEV_APPROVAL` trong `src/generation/run_generation.py`. Chỉ chạy preflight từ `main` sau khi PR kích hoạt giới hạn output (§1, mục 5) đã merge. Đến nay mới có một preflight trên G2 DEV, Qwen × QA, không đạt theo luật cũ; chi tiết ở [PREFLIGHT_OUTPUT_BUDGET.md](PREFLIGHT_OUTPUT_BUDGET.md) §3.
 
 ## 1. Quyết định đã duyệt
 
-Nguồn, đồng thời là `d05_approval_ref`: [comment của Linh trên #85, 30/12/2026](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8208981658). Hạn phản đối: 21:00 ngày 30/12/2026 (giờ Việt Nam).
+Hai comment của Linh trên #85:
+- [Quyết định 1–6, 30/12/2026](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8208981658). Hạn phản đối: 21:00 ngày 30/12/2026 (giờ Việt Nam).
+- [Sửa quyết định 5, 23:33 ngày 30/12/2026](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8227504683), giữ nguyên 1–4 và 6. Đây là `d05_approval_ref` hiện tại. Hạn phản đối ghi trong comment (22:00 cùng ngày) sớm hơn giờ đăng, nên xác nhận của nhóm được ghi ở PR kích hoạt.
 
 | # | Nội dung | Quyết định |
 |---|---|---|
@@ -14,10 +16,10 @@ Nguồn, đồng thời là `d05_approval_ref`: [comment của Linh trên #85, 3
 | 2 | Custodian của registry (D-10) | Linh giữ registry, Long vận hành. Linh đăng SHA-256 của registry bằng comment trên #85; Long đối chiếu với comment, không lấy hash từ file hay từ Drive. |
 | 3 | Tiêu chí chấp nhận | `min_parsed_ok = 324` trên mẫu số cố định 432 (75%). Abstention có cấu trúc (`answer = null`, parse `OK`) vẫn tính là `OK`. |
 | 4 | Ngưỡng riêng cho QA, **kiểm tay** | QA dưới **108/144** (75%, gộp hai model) thì dừng và báo nhóm trước khi chạy B1, B2, P1 trên DEV. Code không tự kiểm ngưỡng này; cách kiểm ở §6. |
-| 5 | Preflight bị cắt cụt ở 1.024 token hoặc còn dư dưới 256 token | Giữ luật D3: preflight đó không dùng được, dừng và mang số liệu tới nhóm. Không có phương án dự phòng duyệt sẵn. Đề xuất sửa luật này, chưa duyệt: [PREFLIGHT_OUTPUT_BUDGET.md](PREFLIGHT_OUTPUT_BUDGET.md). |
+| 5 | Output vượt ngân sách trong preflight: bị cắt cụt ở 1.024 token hoặc còn dư dưới 256 token, đếm chung | Tối đa **3/72** cho QA và **7/144** cho U, xét riêng từng preflight, không bù trừ. Vượt giới hạn thì dừng và mang số liệu tới nhóm. Lỗi hạ tầng, cấu hình hoặc bị cắt bất thường: không cho phép ca nào. TEST dùng cùng tỉ lệ 5%. Lý do: [PREFLIGHT_OUTPUT_BUDGET.md](PREFLIGHT_OUTPUT_BUDGET.md). |
 | 6 | Thứ tự chạy | Hai run QA trước, hai run U sau. |
 
-`G2_DEV_APPROVAL` ghi link trên, custodian, ngưỡng 324, SHA-256 của prompt và của hai file input. Đổi prompt hoặc input làm phê duyệt mất hiệu lực. Registry phải lặp lại đúng `d05_approval_ref`, custodian và ngưỡng này, nên người vận hành không tự đặt được tiêu chí.
+`G2_DEV_APPROVAL` ghi link thứ hai, custodian, ngưỡng 324, giới hạn 3 và 7, SHA-256 của prompt và của hai file input. Đổi prompt hoặc input làm phê duyệt mất hiệu lực. Registry phải lặp lại đúng `d05_approval_ref`, custodian, ngưỡng và giới hạn này, nên người vận hành không tự đặt được tiêu chí.
 
 ## 2. Input
 
@@ -74,12 +76,16 @@ foreach ($Split in 'g2-dev-qa', 'g2-dev-u') {
 }
 ```
 
-Mỗi lệnh in `manifest_hash`; đăng bốn `run_id` và `manifest_hash` lên #85 để Linh dựng registry. Theo tốc độ pilot, bốn preflight mất khoảng 3 giờ và bốn run chính thức thêm khoảng 3 giờ. Preflight dùng được khi không có `stop_reason`, mọi câu có response, còn dư ≥ 256 token output, từ chối request quá context và lặp lại ra đúng output. Lệnh `preflight` tự dừng khi output bị cắt cụt nhưng **không tự kiểm mức dư 256 token**; mức này chỉ được kiểm khi run chính thức khởi động. Vì vậy kiểm ngay sau mỗi preflight, trước khi đăng hash:
+Mỗi lệnh in `manifest_hash`; đăng bốn `run_id` và `manifest_hash` lên #85 để Linh dựng registry. Theo tốc độ pilot, bốn preflight mất khoảng 3 giờ và bốn run chính thức thêm khoảng 3 giờ. Preflight dùng được khi mã thoát 0, không có `stop_reason`, mọi câu có response, và cả ba check `no_truncation` (từ chối request quá context), `output_budget` (tối đa 3 hoặc 7 output vượt ngân sách, §1 mục 5) và `deterministic_repeat` (lặp lại ra đúng output) đều đạt. Lệnh `preflight` tự kiểm cả ba. Output bị cắt cụt không làm nó dừng sớm: nó chạy hết roster rồi mới đếm, và báo `output_budget_exceptions_exceeded` khi vượt giới hạn. Lỗi hạ tầng vẫn làm preflight hỏng. Bước mở run chính thức đếm lại từ record.
+
+**Chạy lại cả bốn** với `run_id` mới; preflight chạy theo luật cũ không được nhận. Khi đăng hash, báo kèm số output vượt ngân sách và số token dư nhỏ nhất:
 
 ```powershell
 $Report = python -m src.generation.run_generation verify --namespace preflight --dataset-version <dataset_version> `
   --run-id <run_id> --expected-manifest-hash <manifest_hash> | ConvertFrom-Json
-1024 - ($Report.response_checks.runtime.eval_count | Measure-Object -Maximum).Maximum   # phải >= 256
+$Left = @($Report.response_checks.runtime.eval_count | ForEach-Object { 1024 - $_ })
+@($Left | Where-Object { $_ -lt 256 }).Count   # tối đa 3 (QA) hoặc 7 (U)
+($Left | Measure-Object -Minimum).Minimum      # 0 khi có output bị cắt cụt
 ```
 
 Với mỗi model, preflight QA và U phải cùng cấu hình và cùng host.
@@ -88,14 +94,15 @@ So sánh host của G2 theo tên và giá trị của `advertised_parameters`, k
 
 ## 5. Registry `official_run_registry/3`
 
-Template công khai có version `-template` và để trống phê duyệt, custodian, ngưỡng và preflight, nên không chạy được. Custodian tạo bản riêng, không commit:
+Template công khai có version `-template` và để trống phê duyệt, custodian, ngưỡng, giới hạn output và preflight, nên không chạy được. Custodian tạo bản riêng, không commit:
 
 ```powershell
 $Draft = Get-Content -LiteralPath 'docs\G2_DEV_REGISTRY_TEMPLATE.json' -Encoding utf8 -Raw | ConvertFrom-Json
 $Draft.version = 'official_run_registry/3'
-$Draft.d05_approval_ref = 'https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8208981658'
+$Draft.d05_approval_ref = 'https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8227504683'
 $Draft.custodian = 'Linh'
-$Draft.acceptance.min_parsed_ok = 324   # giống G2_DEV_APPROVAL
+$Draft.acceptance.min_parsed_ok = 324   # hai dòng này giống G2_DEV_APPROVAL
+$Draft.acceptance.max_budget_exceptions = [ordered]@{ 'g2-dev-qa' = 3; 'g2-dev-u' = 7 }
 $Pin = $Draft.preflights.'g2_qa_dev_592416d9a736'.'qwen3.5:9b'
 $Pin.run_id = '<run_id>'; $Pin.manifest_hash = '<sha256:...>'
 # ... làm tương tự cho ba preflight còn lại
