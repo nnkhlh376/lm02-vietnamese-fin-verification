@@ -66,7 +66,7 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
 ## Notes on Experimental Setup, data part (30/12/2026)
 
 - **Counts** come from the G2 data on `main` (#83, split v1.1, 168 QA). If a table is removed or the QA set grows, update Table "Dataset by split", the numbers in "Source and tables" and "Verification", and the ticker lists in the Appendix.
-- **Red text** (`\pending{...}`) is not final. One item is open: the blind re-read of the TEST cells by a second model (#31, condition 2). Then fill in the model, the number of cells and how many disagreed. The first read (Claude) saw the source values, so the text must not call it blind or manual. `grep -rn pending paper/sections` must show only the macro definition before submission.
+- **Red text** (`\pending{...}`) is not final. One item is open: the blind re-read of the TEST cells by a second model (#31, condition 2). Then fill in the model, the number of cells and how many disagreed. The first read (Claude) saw the source values, so the text must not call it blind or manual. Before submission, `grep -rn '\\pending{' paper/sections` must find nothing (see the note of 30/12 below).
 - "Generators and configuration" (Long) and "Labels and metrics" (Trang) are placeholders with pointers to their sources.
 
 ## Notes on Limitations, Abstract and Conclusion (30/12/2026)
@@ -76,5 +76,5 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
   - no question of the 168 names a reporting scope, and every table's scope is known, so the scope part of the Period/Scope check never fires on G2.
 - **Abstract and Conclusion** are skeletons: the sentences without results can stay, and the red ones wait for E1, E3 and U. The candidate directions for future work are listed in a comment in `conclusion.tex`, each with the result that would justify it. Keep only those the results support (course item 7).
 - **Summary of the Proposed Method** (course item 8) is a draft; credits as in Method.
-- **`\pending`** is now defined in `main.tex`, so every section can use it; the `\providecommand` in `experimental_setup.tex` is then a no-op. Before submission, `grep -rn '\\pending{' paper/sections` must find nothing.
+- **`\pending`** is now defined in `main.tex`, so every section can use it; the `\providecommand` in `experimental_setup.tex` is then a no-op. Before submission, `grep -rn '\\pending{' paper/sections` must find nothing: comments write `\pending` without a brace so they do not match.
 - **Length.** With Results and the two Experimental Setup placeholders still empty, the main text already reaches the middle of page 5 (about 4.5 pages). Results need about 1 page, so about 1.5 pages must be cut when the paper is assembled.

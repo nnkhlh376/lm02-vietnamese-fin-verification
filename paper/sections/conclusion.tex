@@ -28,11 +28,11 @@ The main limits are the size of the data, templated questions and labels that fo
 \pending{[Future work: two or three directions that follow from the results; see the list in the comment above.]}
 
 \section*{Summary of the Proposed Method}
-% Course item 8. Credits as in Method (PROJECT_CONTEXT 2.1): verdicts, checks and re-execution from
-% FinVerify, the formula fixed independently of the answer from VeriFin.
-The proposed verifier P1 keeps the three-way verdicts, the idea of the checks and the re-execution of the candidate's program from FinVerify \citep{guan2026finverify}, and fixes the formula independently of the answer as VeriFin does \citep{hall2026verifin}.
-Our changes adapt these ideas to Vietnamese statements without XBRL facts: a rules-first parser turns the Vietnamese question into a specification of operation, operand roles, years, scope, direction and unit; a Formula Registry compares the candidate's program with the required formula by meaning and operand role, so a growth rate divided by the wrong year is caught even when its arithmetic is right; evidence is checked cell by cell in a logical table, including Vietnamese scale words and scope; and a whitelisted executor takes the place of a solver.
-Unlike a calculation-only check, P1 asks whether the formula fits the question, and unlike an LLM judge, every verdict comes with the cells and rule it rests on.
+% Course item 8. Credits as in PROJECT_CONTEXT 2.1: verdicts, checks, metric registry and re-execution
+% from FinVerify; the formula fixed independently of the answer from VeriFin; cell-level evidence
+% from FinGround (review #89).
+P1 keeps the three-way verdicts, the idea of the checks and the re-execution of the candidate's program from FinVerify \citep{guan2026finverify}, and fixes the formula independently of the answer as VeriFin does \citep{hall2026verifin}.
+We adapt these ideas to Vietnamese statements without XBRL facts: a rules-first parser turns the Vietnamese question into a specification of operation, operand roles, years, scope and unit; FinVerify's metric registry becomes a Formula Registry that compares programs by meaning and operand role, so a growth rate divided by the wrong year is caught even when its arithmetic is right; evidence is checked cell by cell, as in FinGround \citep{guo2026finground}, with Vietnamese scale words and scope; and a whitelisted executor takes the place of a solver.
 
 \section*{Data, Source Code and Notebook}
 % Course item 9. TODO(Linh, Long): zip of the repository at the submission tag, the G2 inputs and

@@ -1,8 +1,9 @@
 % Owner: everyone (draft v0.1 by Linh, 30/12/2026). ACL Limitations: does not count toward the
-% 4 pages. Red \pending{...} text waits for E1 (TEST), the blind re-read (#31), the label audit
+% 4 pages. Red \pending text waits for E1 (TEST), the blind re-read (#31), the label audit
 % (Trang) or the U review (Trang).
 % Sources, checked 30/12 on main 29ef8b2:
-% - size, templates, selection, sign, U: docs/G2_DATASET_CARD.md sections 4, 6, 7, 8;
+% - size, templates, selection, sign, U: docs/G2_DATASET_CARD.md sections 4, 6, 7, 8 (scope changes:
+%   TV2 skipped in the draw, BKC and VFG removed in the PDF check);
 % - "no SPEC_UNKNOWN on DEV": build_spec run on data/inputs/g2/qa_inputs_dev.jsonl (inputs only,
 %   no gold): 72/72 parsed, operations 14/15/15/28 as in Table "Dataset by split";
 % - "no question names a scope": question text of the 168 inputs (DEV and TEST inputs, no gold,
@@ -31,8 +32,8 @@ We did not paraphrase questions, because the inputs were frozen before any candi
 The source dataset does not link its values to the reports, and accounting identities cannot show that a value matches the report.
 The report values were read by an LLM that could see the source values, so the agreement of the first pass may be overstated.
 \pending{[After \#31: the result of the blind re-read of the TEST cells.]}
-We kept non-financial companies with positive gross profit and equity, and removed one company with a fiscal year ending in September and two whose reports change scope.
-Loss-making firms and firms with unusual reporting are therefore under-represented, and our results do not extend to banks, insurers, securities firms or the market as a whole.
+We kept non-financial companies with positive gross profit and equity, and removed one company whose fiscal year ends in September and three whose reports switch between separate and consolidated statements.
+Firms with a gross loss or negative equity are excluded, firms with unusual reporting are under-represented, and our results do not extend to banks, insurers, securities firms or the market as a whole.
 The questions use seven line items whose sign is the same in the data and the reports, so the sign convention of costs is not tested.
 
 \paragraph{Coverage of the checks.}
@@ -42,7 +43,7 @@ Formula equivalence is tested on four pseudo-random assignments of cell values, 
 The alias lexicon and the keyword rules are written by hand for Vietnamese and would need extending for new items or phrasings.
 
 \paragraph{Labels and baselines.}
-The validity labels follow the same written policy as P1 (tolerances, operand roles, one code per error).
+The validity labels follow the same written policy as P1 (tolerances, operand roles and the same attribution rules).
 They come from a separate labeler that reads the gold answer, formula and evidence and does not call verifier code, \pending{and a team member audited [x]\% of them, including every ambiguous case}.
 P1 is thus scored against the criteria it was built to enforce, and B1 receives the same rules in its prompt, so the comparison tests how reliably each verifier applies one definition of validity, not which definition is right.
 B1 is a single judge model with a single prompt, and it sees the parsed answer rather than the digits the generator wrote, so it may misjudge rounding.
