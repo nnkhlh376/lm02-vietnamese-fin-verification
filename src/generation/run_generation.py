@@ -69,6 +69,8 @@ LOCKED_REGISTRY_VERSION = "official_run_registry/2"
 G2_REGISTRY_VERSION = "official_run_registry/3"
 # The team's decision of 30 December 2026. None blocks every real-model G2 command. The digests are written out
 # rather than derived, so a changed prompt or input invalidates the approval. Change this only in a reviewed commit.
+# An optional "max_budget_exceptions" ({split: count per preflight}) turns on the bounded output-budget rule of
+# docs/PREFLIGHT_OUTPUT_BUDGET.md. Without it, one truncated output fails a preflight, as for D3.
 G2_DEV_APPROVAL = {
     "d05_approval_ref": "https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8208981658",
     "custodian": "Linh",
@@ -226,6 +228,29 @@ def _health(record, *, fresh):
     return None
 
 
+def _budget_exception(record):
+    """The model used its output budget up or finished with less than the required headroom."""
+    return record["config"]["max_tokens"] - record["runtime"]["eval_count"] < MIN_OUTPUT_HEADROOM
+
+
+def _natural_truncation(record):
+    """The model spent the whole output budget; a shorter cut points to the context or the server instead."""
+    runtime = record["runtime"]
+    return runtime["done_reason"] == "length" and runtime["eval_count"] == record["config"]["max_tokens"]
+
+
+def _budget_limit(approval, split):
+    """Approved budget exceptions per preflight of one split, or None for the strict rule."""
+    limits = approval.get("max_budget_exceptions")
+    if limits is None:
+        return None
+    if not isinstance(limits, dict) or limits.keys() != G2_DATASETS.keys() or any(
+        type(limit) is not int or not 0 <= limit < G2_DATASETS[name].assigned for name, limit in limits.items()
+    ):
+        raise ValueError("max_budget_exceptions requires one count below the roster size for each G2 DEV split")
+    return limits[split]
+
+
 def _comparable_host(host, *, g2):
     """Ollama 0.40.22 reorders advertised parameters between server starts, so G2 compares names and values."""
     if not g2:
@@ -377,8 +402,9 @@ def _run(args, root):
         raise ValueError("official pilot generation is blocked pending preflight verification and team approval")
     if not official and not preflight and any((args.registry, args.expected_registry_hash, args.d05_approval_ref)):
         raise ValueError("official admission options require a real pilot or G2 run")
+    budget_limit = None
     if g2 and real:
-        _require_g2_approval()
+        budget_limit = _budget_limit(_require_g2_approval(), args.split)
         if preflight and not scan:
             raise ValueError("G2 DEV preflight requires the full-roster context scan")
         if (args.num_ctx, args.max_tokens) != (V2_ROSTER_CONTEXT, BATCH_CONFIG.max_tokens):
@@ -467,7 +493,8 @@ def _run(args, root):
                 stop = health or "prompt_token_count_changed_since_preflight"
                 break
             if scan and health in {"input_budget_exceeded", "output_truncated"}:
-                scan_failure = scan_failure or health
+                if budget_limit is None or health != "output_truncated" or not _natural_truncation(record):
+                    scan_failure = scan_failure or health
                 continue
             if health and health != "output_truncated":
                 stop = health
@@ -477,6 +504,12 @@ def _run(args, root):
                 break
             if pinned and preflight and repeat_basis is None and record["parse_status"] == "OK":
                 repeat_basis = item, record
+        if preflight and budget_limit is not None and not (stop or scan_failure):
+            exceptions = [record["question_id"] for record in cache.records if _budget_exception(record)]
+            checks.append({"check": "output_budget", "passed": len(exceptions) <= budget_limit, "limit": budget_limit,
+                           "minimum_headroom": MIN_OUTPUT_HEADROOM, "question_ids": exceptions})
+            if len(exceptions) > budget_limit:
+                scan_failure = "output_budget_exceptions_exceeded"
         if pinned and preflight and not (stop or scan_failure):
             check = (
                 _repeat_check(client, *repeat_basis, identity, split=args.split)
@@ -594,6 +627,8 @@ def _check_g2_registry(registry):
         "assigned": sum(item.assigned for item in G2_DATASETS.values()) * len(MODEL_DIGESTS),
         "min_parsed_ok": approval["min_parsed_ok"],
     }
+    if approval.get("max_budget_exceptions") is not None:
+        criteria["max_budget_exceptions"] = approval["max_budget_exceptions"]
     if (registry["acceptance"] != criteria or registry["custodian"] != approval["custodian"]
             or registry["d05_approval_ref"] != approval["d05_approval_ref"]):
         raise ValueError("registry approval, custodian or acceptance criteria differ from the reviewed decision")
@@ -638,7 +673,17 @@ def _official_registry(path, expected_hash, *, reconciling):
     return registry
 
 
-def _approved_preflight(root, registry, version, model, pin, assignments, dataset, contracts):
+def _output_budget_met(rows, budget_limit):
+    if budget_limit is None:
+        return not any(_health(row, fresh=True) or _budget_exception(row) for row in rows)
+    for row in rows:
+        health = _health(row, fresh=True)
+        if health and not (health == "output_truncated" and _natural_truncation(row)):
+            return False
+    return sum(map(_budget_exception, rows)) <= budget_limit
+
+
+def _approved_preflight(root, registry, version, model, pin, assignments, dataset, contracts, *, budget_limit=None):
     path = run_path(root, "preflight", version, pin["run_id"])
     manifest, digest, rows = load_frozen_run(path, expected_manifest_hash=pin["manifest_hash"])
     identity = manifest["identity"]
@@ -654,9 +699,11 @@ def _approved_preflight(root, registry, version, model, pin, assignments, datase
         or config["temperature"] != BATCH_CONFIG.temperature or config["seed"] != BATCH_CONFIG.seed
         or config["quantization"] != "Q4_K_M" or config["format_mode"] != "prompt_json"
         or config["think"] is not False or config["truncate"] is not False or config["shift"] is not False
-        or manifest["preflight_checks"] != {"no_truncation": True, "deterministic_repeat": True}
-        or any(_health(row, fresh=True) or config["max_tokens"] - row["runtime"]["eval_count"] < MIN_OUTPUT_HEADROOM
-               for row in rows)
+        or manifest["preflight_checks"] != {
+            "no_truncation": True, "deterministic_repeat": True,
+            **({} if budget_limit is None else {"output_budget": True}),
+        }
+        or not _output_budget_met(rows, budget_limit)
     ):
         raise ValueError("approved preflight differs from the locked model, roster, prompt, or configuration")
     return manifest, digest, rows
@@ -709,8 +756,10 @@ def _g2_locked_preflights(root, registry, rosters, contracts):
         dataset["split_map_hash"] != registry["split_map_hash"] for _, dataset in rosters.values()
     ):
         raise ValueError("locked registry has the wrong G2 split, dataset or assignment roster")
+    limits = {item.version: _budget_limit(_require_g2_approval(), split) for split, item in G2_DATASETS.items()}
     preflights = {
-        (version, model): _approved_preflight(root, registry, version, model, pin, *rosters[version], contracts)
+        (version, model): _approved_preflight(root, registry, version, model, pin, *rosters[version], contracts,
+                                              budget_limit=limits[version])
         for version, pins in registry["preflights"].items() for model, pin in pins.items()
     }
     for model in MODEL_DIGESTS:
