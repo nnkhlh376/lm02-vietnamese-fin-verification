@@ -1,0 +1,5 @@
+{
+  "note": "Fictional tickers of qa_inputs_phase_a.jsonl, for the mock judge only.",
+  "DEV": ["FICTA", "FICTB"],
+  "TEST": ["LOCKD"]
+}
