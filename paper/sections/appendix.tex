@@ -1,9 +1,80 @@
 % Owner: Cả nhóm
 % Chỉ nội dung phụ trợ: prompt, ví dụ dữ liệu, bảng reason code đầy đủ, kết quả chi tiết. Không đưa nội dung quan trọng xuống đây (yêu cầu của thầy).
 
+% Owner: Linh. Source: docs/FORMULA_POLICY.md v1.4 sections 6-7 (frozen, tag method-v1.0).
 \section{Reason codes}
 \label{app:codes}
-\textit{[Full reason-code table from FORMULA\_POLICY section 6.]}
+
+Table~\ref{tab:codes} lists the reason codes shared by P1, B2 and the gold labels.
+A verdict is \code{REJECT} if any code leads to \code{REJECT}, otherwise \code{ABSTAIN} if any code leads to \code{ABSTAIN}, otherwise \code{ACCEPT}; every code found is listed.
+\code{SCOPE\_UNVERIFIED} is a flag only and does not change the verdict.
+
+\begin{table}[h]
+  \centering\small
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}lll@{}}
+    \toprule
+    Code & Check & Verdict \\
+    \midrule
+    \code{EVIDENCE\_NOT\_FOUND} & Evidence & \code{REJECT} \\
+    \code{WRONG\_OPERAND\_ITEM} & Evidence & \code{REJECT} \\
+    \code{WRONG\_PERIOD} & Period & \code{REJECT} \\
+    \code{WRONG\_SCOPE} & Period/Scope & \code{REJECT} \\
+    \code{WRONG\_FORMULA\_OPERATION} & Formula & \code{REJECT} \\
+    \code{WRONG\_FORMULA\_DENOMINATOR} & Formula & \code{REJECT} \\
+    \code{WRONG\_FORMULA\_ORDER} & Formula & \code{REJECT} \\
+    \code{CALC\_MISMATCH} & Calculation & \code{REJECT} \\
+    \code{CALC\_ERROR} & Calculation & \code{REJECT} \\
+    \code{NO\_ANSWER} & Calculation & \code{REJECT} \\
+    \code{WRONG\_UNIT\_SCALE} & Unit & \code{REJECT} \\
+    \code{WRONG\_UNIT\_TYPE} & Unit & \code{REJECT} \\
+    \code{MISSING\_EVIDENCE} & Evidence & \code{ABSTAIN} \\
+    \code{PROGRAM\_NOT\_GROUNDED} & Calculation & \code{ABSTAIN} \\
+    \code{METADATA\_UNKNOWN} & Period/Unit & \code{ABSTAIN} \\
+    \code{SPEC\_UNKNOWN} & Question Spec. & \code{ABSTAIN} \\
+    \code{OUT\_OF\_SCOPE\_OPERATION} & Question Spec. & \code{ABSTAIN} \\
+    \code{UNDEFINED\_BASE\_ZERO} & Formula & \code{ABSTAIN} \\
+    \code{NO\_PROGRAM} & Calculation & \code{ABSTAIN} \\
+    \bottomrule
+  \end{tabular}
+  \caption{Reason codes and the verdict each leads to. A candidate with neither a program nor an answer is \code{ABSTAIN} (\code{NO\_PROGRAM}) in B2 but \code{REJECT} (\code{NO\_PROGRAM}, \code{NO\_ANSWER}) in P1 and the gold labels.}
+  \label{tab:codes}
+\end{table}
+
+% Owner: Linh. Moved from Method v0.2 (22/12/2026) without change of content.
+\section{Details of P1}
+\label{app:p1}
+
+\paragraph{Attribution.}
+Each error is reported once, by the check responsible for it: a wrong year is a period error even if it also makes the formula look wrong, and an answer that copies a reversed program is an order error, not a second calculation error.
+A missing required cell does not hide independent errors: a wrong item, a wrong year, a wrong formula or a missing answer are still reported, and the candidate is rejected.
+
+\paragraph{Formula matching.}
+Two more cases give \code{WRONG\_FORMULA\_OPERATION}: a negated program for lookup or share/margin, and a constant ratio $|k| \neq 1$ that no scale factor explains.
+Two refinements keep the comparison sound.
+First, roles are read from the specification; when a cell has a wrong year it has no role of its own, so it is read both chronologically and by the cell that matches the specification, and the program is accepted as the right formula if either reading agrees.
+The wrong year is then reported only by the Period check.
+Second, synthetic draws can miss a term that is negligible on them but not on the real table, so the matched program is also run on the visible cells and must equal $k$ times the formula there, up to floating-point rounding.
+
+\paragraph{Executor and tolerance.}
+Programs have at most depth~10 and 20 leaves.
+Multiplying a ratio by 100 converts it to percent once, while a leftover factor is arithmetic, so a double $\times 100$ is caught.
+Constants must be 100 or a scale factor ($10^3$, $10^6$, $10^9$); the only exception is the ``ratio $-\,1$'' form of growth.
+The stated answer must match the result within $\pm\max(0.1, \min(h, 0.5))$ points for percentages, where $h$ is half a unit of the last digit written (used only for answers with at least two significant digits), and within $\pm 0.5\%$ relative for money.
+When the Formula check passes, the answer must also match the registry formula evaluated on the table with the same tolerance, so an extra term too small to change the formula match cannot change the accepted answer.
+
+\paragraph{Sign.}
+The answer must agree in sign with the result, except that a ``decrease'' question may be answered by the size of the decline; such a question requires a real decline in the data.
+When the two cells are equal, the only correct answer is 0, whatever the question's direction.
+
+\paragraph{Scope flag.}
+If the question names no scope and the table's scope is unknown, the candidate is only flagged (\code{SCOPE\_UNVERIFIED}), and such questions are reported separately from the main test.
+
+\paragraph{Ablations.}
+An ablation only stops its checks: the remaining checks keep their own rules unchanged, and nothing is added to compensate.
+For example, Calculation always leaves an answer off by an exact scale factor to the Unit check, so E3-C can accept such an answer even though B2 rejects it; a scale factor left inside the program, however, is still caught by the Formula check.
+Likewise, without Formula (E3-B), a program that is a multiple of the formula is still caught when the answer keeps the formula's value (by Calculation, or by Unit for an exact scale factor), but not when the answer copies the program.
+E3 therefore measures the errors lost when a group is removed, under fixed attribution rules for the other checks.
 
 % Owner: Nhân (#33). Split: data/splits/g2_ticker_split.json; hashes: data/audit/source_manifest.csv.
 \section{Data sources}
