@@ -24,7 +24,7 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
 | `sections/method.tex` | Linh (3.1–3.6), Long (Implementation) | draft v0.1 done |
 | `sections/introduction.tex`, `problem.tex` | Linh | draft v0.2 (26/12) |
 | `sections/related_work.tex`, `results.tex` | Trang | |
-| `sections/experimental_setup.tex` | Nhân (data), Long (models, config), Trang (metrics) | |
+| `sections/experimental_setup.tex` | Nhân (data), Long (models, config), Trang (metrics) | data draft v0.3 (30/12); text in red (`\pending`) is not final |
 | `sections/limitations.tex`, `appendix.tex` | everyone | |
 | `references.bib` | everyone | prefer the official ACL Anthology BibTeX |
 
@@ -59,6 +59,12 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
   - The data contribution gives the counts of #83: 168 QA, 28 companies, split by company.
   - The Problem section states that a null answer is rejected (`NO_ANSWER`) and that the U set never yields ACCEPT.
 - **Open TODOs:**
-  - Who read the PDF values (#83).
+  - Who read the PDF values: an LLM that saw the source values, so the first read is not blind (#83, #82). The blind re-read of the TEST cells is pending (#31). Make the first contribution match Experimental Setup once it is done.
   - The generator names for the DEV/TEST runs (Long).
   - The main finding after E1.
+
+## Notes on Experimental Setup, data part (30/12/2026)
+
+- **Counts** come from the G2 data on `main` (#83, split v1.1, 168 QA). If a table is removed or the QA set grows, update Table "Dataset by split", the numbers in "Source and tables" and "Verification", and the ticker lists in the Appendix.
+- **Red text** (`\pending{...}`) is not final. One item is open: the blind re-read of the TEST cells by a second model (#31, condition 2). Then fill in the model, the number of cells and how many disagreed. The first read (Claude) saw the source values, so the text must not call it blind or manual. `grep -rn pending paper/sections` must show only the macro definition before submission.
+- "Generators and configuration" (Long) and "Labels and metrics" (Trang) are placeholders with pointers to their sources.
