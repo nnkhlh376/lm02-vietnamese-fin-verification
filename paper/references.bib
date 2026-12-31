@@ -73,3 +73,24 @@
     year = "2026",
     url = "https://huggingface.co/datasets/thanhnp-uel/vietnam-listed-companies-financial-statements"
 }
+
+% PDF readers of the G2 data check (Appendix "Data details and sources").
+% First pass: Claude through Claude Code (commit messages of f6ab925, 165d96f); the model
+% version is not recorded there; fill it in (Nhân ran that pass) and replace the generic entry.
+@misc{anthropic2026claude,
+    title = "Claude",
+    author = "{Anthropic}",
+    year = "2026",
+    howpublished = "Large language model, used through Claude Code",
+    url = "https://www.anthropic.com/claude"
+}
+
+% Blind re-read: GPT-6.2, reasoning High, in ChatGPT (data/gold/g2/pdf_blindread_report.json).
+% System card checked 01/01/2027 on the OpenAI Deployment Safety Hub (published 17/11/2026).
+@misc{openai2026gpt62,
+    title = "{GPT-6.2} System Card",
+    author = "{OpenAI}",
+    year = "2026",
+    month = nov,
+    url = "https://deploymentsafety.openai.com/gpt-6-2-astra-sol"
+}

@@ -28,9 +28,9 @@ Gold answers, formulas and evidence cells come from a script that shares no code
 
 \paragraph{Verification.}
 All accounting identities we test hold, but the provider may have derived totals itself, so every gold evidence cell is also compared with the audited report in PDF.
-In a first pass, an LLM (Claude) that could see the source values read the reports, and 264 of 270 cells match.
+In a first pass, an LLM (Claude; \citealp{anthropic2026claude}) that could see the source values read the reports, and 264 of 270 cells match.
 We drop three companies: one with all six mismatches, whose fiscal year ends in September, and two whose reports switch between separate and consolidated scope.
-A second LLM (GPT-6.2), shown neither the source values nor the first readings, then re-read the 141 remaining TEST cells; all agree with the source and the first pass.
+A second LLM (GPT-6.2; \citealp{openai2026gpt62}), shown neither the source values nor the first readings, then re-read the 141 remaining TEST cells; all agree with the source and the first pass (procedure in Appendix~\ref{app:data}).
 
 \paragraph{Splits and missing evidence.}
 We split by company (Table~\ref{tab:data}); DEV includes our pilot companies and was used to develop prompts and rules, and nothing is run on TEST before the method and configurations are frozen.
