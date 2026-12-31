@@ -103,7 +103,7 @@ Ca U nhận split từ câu QA gốc (DEV 144, TEST 192). 39 ca (DEV 18, TEST 21
 | Đáp án tính lại từ công thức | khớp cả 186 câu đã sinh (script dừng nếu lệch) |
 | Đối chiếu PDF, Claude đọc | 270/270 ô: 264 khớp, 6 lệch (đều của CAP), 0 ô phải sửa |
 | Đọc mù lại bằng model khác, các ô TEST của bảng còn giữ | 141/141 ô khớp cả nguồn A và lượt Claude đọc (GPT-6.2); 16 ô của BKC, VFG không đọc vì bảng đã loại |
-| Người xem 6 ô lệch của CAP | chưa **[CHỜ]** |
+| Người xem 6 ô lệch của CAP | Nhân xem lại với PDF (01/01/2027): số PDF trong phiếu đúng; lệch vì CAP chốt năm tài chính 30/9 còn nguồn A theo 31/12, nên loại CAP là đúng |
 | Bảng bị loại | 6/62 bảng, kéo theo 18 câu |
 | Người duyệt câu hỏi và đáp án | chưa, mọi câu còn `PENDING_REVIEW` **[CHỜ]** |
 
@@ -132,7 +132,7 @@ Mức kiểm chứng ghi ở `verification_level`: `SOURCE_A_ONLY` (chưa kiểm
 - **Nên dùng:** đánh giá verifier và hệ hỏi đáp trên bảng BCTC tiếng Việt.
 - **Không dùng:** ra quyết định đầu tư, hoặc làm nguồn số liệu tài chính. Hãy đọc BCTC gốc.
 - **Không dùng TEST** để chỉnh prompt, công thức, ngưỡng hay policy. Không đưa file `gold/` vào prompt.
-- **Giấy phép:** trang nguồn A ghi "Open Data / Public Domain" và nhắc người dùng tự kiểm tra điều khoản của tài liệu gốc. Repo không chứa file Parquet hay PDF gốc. Câu hỏi, đáp án và nhãn do nhóm tạo: đề xuất CC BY 4.0 (review #81), chờ nhóm xác nhận **[CHỜ]**. Giấy phép này không áp dụng cho số liệu của nguồn A.
+- **Giấy phép:** trang nguồn A ghi "Open Data / Public Domain" và nhắc người dùng tự kiểm tra điều khoản của tài liệu gốc. Repo không chứa file Parquet hay PDF gốc. Câu hỏi, đáp án và nhãn do nhóm tạo: đề xuất CC BY 4.0 (review #81); Nhân đồng ý (01/01/2027), chờ các thành viên còn lại xác nhận **[CHỜ]**. Giấy phép này **không** áp dụng cho số liệu của nguồn A và các file PDF gốc; hai phần đó theo điều khoản của nguồn tương ứng.
 - **Dữ liệu cá nhân:** chỉ có số liệu cấp doanh nghiệp.
 - **Trích dẫn nguồn A:** khóa `thanhnp2025vnfs` trong [`paper/references.bib`](../paper/references.bib).
 
@@ -151,7 +151,6 @@ python -m src.data.build_u_stress --qa-gold data/gold/g2/qa_gold.jsonl \
 
 | Việc | Người làm |
 |---|---|
-| Xem tay 6 ô lệch của CAP để xác nhận lý do loại | Nhân |
 | Duyệt câu hỏi và đáp án (`PENDING_REVIEW`), cùng lúc với audit nhãn; phần TEST xong trước khi chấm điểm | Trang |
 | Xem 39 ca U gắn cờ `REVIEW` trước khi báo kết quả U; ca nào suy lại được số đã bỏ thì loại và ghi lý do | Trang |
-| Xác nhận giấy phép CC BY 4.0 cho phần QA | nhóm |
+| Xác nhận giấy phép CC BY 4.0 cho phần QA (Nhân đã đồng ý) | các thành viên còn lại |
