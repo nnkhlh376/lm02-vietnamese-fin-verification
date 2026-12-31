@@ -7,7 +7,7 @@
 % Counts in the first contribution (168 QA, 28 companies) come from #83 (split v1.1): update them
 % if #83 changes before it is merged.
 % Claims about results are deliberately absent: add the main finding after E1 (TEST).
-% v0.3 (31/12/2026): cut from ~620 to ~450 words for the 4-page limit; content unchanged except that
+% v0.3 (31/12/2026): cut from ~620 to ~490 words (after the review of #95) for the 4-page limit; content unchanged except that
 % the contributions are three (comparison and error analysis merged) and inline. The details on
 % VeriFin, FinGround and FinVerify are left to Related Work (Trang).
 
@@ -21,7 +21,7 @@ An answer can look right and still fail this test.
 Asked how much net revenue grew in 2023 compared with 2022, a model may divide by the 2023 value instead of the 2022 value, or take the 2022 figure from gross revenue, which equals net revenue in a year without deductions.
 In both cases the model's own calculation reproduces its answer, so a check that only recomputes it accepts both, and in the second case the number is even correct; an LLM judge, in turn, gives no trace of the cells and formula its verdict rests on.
 
-Structured verification addresses this for English financial documents: VeriFin fixes the formula independently of the answer \citep{hall2026verifin}, FinGround cites evidence at the level of passages and table cells \citep{guo2026finground}, and FinVerify checks claims against evidence and constraints, returning accept, reject or abstain \citep{guan2026finverify}.
+Structured verification addresses this for English financial documents: VeriFin anchors values to XBRL facts and fixes the formula independently of the answer \citep{hall2026verifin}, FinGround cites evidence at the level of passages and table cells \citep{guo2026finground}, and FinVerify checks claims against evidence and constraints, returning accept, reject or abstain \citep{guan2026finverify}.
 We study how to adapt it to Vietnamese questions over Vietnamese statements, where no XBRL facts anchor the values and the data have their own conventions: scale words such as \vi{tỷ đồng} ($10^9$~VND), separate versus consolidated statements, and costs stored as negative numbers although the reports print them as positive.
 
 Following the three-way verdicts and checks of FinVerify, our verifier P1 maps each question to a structured specification and checks a candidate's evidence, period and scope, formula, calculation and unit at the level of table cells, abstaining when the table cannot settle an essential condition.
@@ -31,7 +31,7 @@ We compare it with accepting every answer (B0), an LLM judge that sees the same 
 \textbf{RQ3}: which errors do the evidence/period, formula and unit checks catch, and how many abstentions do they cause?
 
 Our contributions are
-(i) a Vietnamese numerical table QA set of 168 questions over 28 listed companies, split by company, with gold answers computed by code independent of the verifiers and every gold evidence cell compared with the audited reports;
+(i) a Vietnamese numerical table QA set of 168 questions over 28 listed companies, split by company, with gold answers computed by code independent of the verifiers, tables checked by accounting identities, and every gold evidence cell compared with the audited reports;
 % TODO(Linh, after #31): say who read the report values (LLM reader, blind re-read), as in Experimental Setup.
 (ii) an adaptation of structured verification to this setting: a rules-first Vietnamese Question Specification, a Formula Registry that compares programs by meaning and operand role, and cell-level checks over a safe executor; and
 (iii) a controlled comparison of B0, B1, B2 and P1 on natural errors, reporting FAR with coverage, false rejections and abstentions, with an ablation of the check groups on DEV and an analysis of errors by type.

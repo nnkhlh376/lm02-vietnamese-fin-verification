@@ -17,7 +17,7 @@ A \emph{logical table} $T$ covers one company, one statement (income statement o
 Each cell is addressed by \code{(item\_code, year)} and holds a value, a unit and an item name; the metadata (ticker, statement, years and scope, possibly \code{UNKNOWN}) are part of $T$.
 A question $q$ in Vietnamese asks for one number computed from $T$.
 A generator LLM answers with a candidate $c$: a number with its unit and scale, the cells it cites, a calculation over cell references and a short explanation.
-A deterministic parser turns the calculation into a program without recomputing it, so the verifier checks the number the model wrote; an empty answer (\code{null}) is never valid and is rejected (\code{NO\_ANSWER}).
+A deterministic parser turns the calculation into a program without recomputing it, so the verifier checks the number the model wrote; a candidate without a number, empty or unreadable, is never valid (\code{NO\_ANSWER}).
 Given only $(q, T, c)$, never gold answers, formulas or labels, a verifier returns \code{ACCEPT}, \code{REJECT} or \code{ABSTAIN} with reason codes.
 
 \paragraph{Validity.}

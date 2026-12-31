@@ -81,7 +81,7 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
 
 ## Notes on the Introduction and Problem cut (31/12/2026)
 
-- **Introduction v0.3:** from about 620 to about 480 words.
+- **Introduction v0.3:** from about 620 to about 490 words (after the review of #95: XBRL, accounting identities in contribution (i)).
   - The contributions are three and inline: the comparison and the error analysis are merged.
   - The details on VeriFin, FinGround and FinVerify are left to Related Work.
 - **Problem v0.3:** from about 540 to about 470 words, Table 1 included.
