@@ -1,5 +1,5 @@
 % Owner: everyone (draft v0.1 by Linh, 30/12/2026). ACL Limitations: does not count toward the
-% 4 pages. Red \pending text waits for E1 (TEST), the blind re-read (#31), the label audit
+% 4 pages. Red \pending text waits for E1 (TEST), the label audit
 % (Trang) or the U review (Trang).
 % Sources, checked 30/12 on main 29ef8b2:
 % - size, templates, selection, sign, U: docs/G2_DATASET_CARD.md sections 4, 6, 7, 8 (scope changes:
@@ -31,7 +31,7 @@ We did not paraphrase questions, because the inputs were frozen before any candi
 \paragraph{Data quality and selection.}
 The source dataset does not link its values to the reports, and accounting identities cannot show that a value matches the report.
 The report values were read by an LLM that could see the source values, so the agreement of the first pass may be overstated.
-\pending{[After \#31: the result of the blind re-read of the TEST cells.]}
+A second LLM re-read the TEST cells blind and agreed on all of them, but both readers are LLMs, its page hints came from the first pass, and DEV cells were not re-read.
 We kept non-financial companies with positive gross profit and equity, and removed one company whose fiscal year ends in September and three whose reports switch between separate and consolidated statements.
 Firms with a gross loss or negative equity are excluded, firms with unusual reporting are under-represented, and our results do not extend to banks, insurers, securities firms or the market as a whole.
 The questions use seven line items whose sign is the same in the data and the reports, so the sign convention of costs is not tested.

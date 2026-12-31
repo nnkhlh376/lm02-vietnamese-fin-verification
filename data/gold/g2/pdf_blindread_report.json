@@ -1,0 +1,26 @@
+{
+  "version": "g2_blindread/1.0",
+  "issue": "#31 (G3, điều kiện 2)",
+  "scope": "ô bằng chứng TEST của các bảng KEEP (split g2_split/1.1); BKC và VFG không đọc vì bảng đã loại",
+  "reader": {
+    "model": "GPT-6.2",
+    "reasoning": "High",
+    "interface": "ChatGPT, Temporary Chat, mỗi mã một cuộc trò chuyện, upload PDF gốc của mã đó",
+    "read_at": "2026-12-31/2027-01-01",
+    "operator": "Linh"
+  },
+  "form": "data/gold/g2/pdf_blindread_form_test.csv",
+  "form_sha256": "d68c7daf86c41992d1924f35f195d9fad886ef00040acd0d46dbb04e9fa7d3b1",
+  "form_has_values": false,
+  "page_hints_from": "lượt đọc đầu (Claude), cột page của pdf_spotcheck_done.csv",
+  "blind_read": "data/gold/g2/pdf_blindread_test.csv",
+  "blind_read_sha256": "e13fb8ee66032dc6c8467513048ca7b040b62282981bfa0c1f90eac6d70474c2",
+  "n_cells": 141,
+  "n_tickers": 16,
+  "n_pdfs": 48,
+  "counts": {"CONFIRMED": 141},
+  "rule": "CONFIRMED khi số đọc mù khớp nguồn A và khớp lượt Claude đọc, dung sai g2_gold.compare_cell (một đơn vị in hoặc 0,05%)",
+  "stamp_notes": 4,
+  "human_review": "không cần: không có ô lệch, UNREADABLE hay thiếu",
+  "dev_cells_blind_read": false
+}
