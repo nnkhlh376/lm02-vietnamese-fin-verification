@@ -80,7 +80,7 @@ Judge thật phải khai `--dataset`:
 | `g2-dev` | Input DEV; không nhận input, run hay prompt generator của D3; mọi run candidate cùng một prompt | DEV chính thức |
 | `g2-test` | Như trên, cho TEST | Khóa |
 
-`dataset`, `split` và hash của bảng mã → split nằm trong identity của run và trong điều kiện khớp preflight; file hoàn tất ghi `dataset` và `split`. `--inputs` lặp lại được, mỗi file kèm SHA-256, nên QA và U của G2 DEV nằm trong cùng một run.
+`dataset`, `split` và hash của bảng mã → split nằm trong identity của run và trong điều kiện khớp preflight; file hoàn tất ghi `dataset` và `split`. `--inputs` lặp lại được, mỗi file kèm SHA-256. Notebook chạy QA và U của G2 DEV thành hai run riêng, QA trước (§9).
 
 ## 3. Reason code
 
@@ -226,9 +226,7 @@ Notebook `notebooks/b1_gpt_oss_colab.ipynb` ghim cấu hình judge (`gpt-oss:20b
 
 ### Ghim commit
 
-`COMMIT` đang là `None`, nên notebook dừng ngay ở cell 1. Sau khi #78 squash-merge:
-1. Lấy SHA thật: `git fetch origin && git log -1 --format=%H origin/main` (kiểm đúng là commit của #78).
-2. Mở một PR nhỏ chỉ sửa dòng `COMMIT`. Nếu chạy `g2-dev`, commit được ghim phải nằm sau cả #83, vì split v1.1 và input DEV lấy từ repo.
+`COMMIT` ghim `ec40251e043466426a614e4b63d673fbe2349bd6` trên main. Commit này đã có #78 (judge), #83 (split v1.1 và input DEV) và #86 (`verifier_output/1.1`). Nó chỉ quyết định code judge chạy trên Colab, nên thay đổi sau đó ở nơi khác không cần ghim lại. Nếu `judge_run.py`, `llm_judge.py`, schema hoặc input đổi, sửa dòng `COMMIT` trong một PR riêng.
 
 Cell 4 từ chối mọi commit không nằm trên `origin/main`.
 
@@ -236,7 +234,8 @@ Cell 4 từ chối mọi commit không nằm trên `origin/main`.
 
 | Tham số | Ý nghĩa |
 |---|---|
-| `DATASET` | `d3` hoặc `g2-dev` |
+| `DATASET` | Profile: `d3`, `g2-dev-qa` hoặc `g2-dev-u` |
+| `PROFILES[...]["dataset"]`, `["dataset_version"]` | Giá trị `--dataset` của runner (`d3`, `g2-dev`), và `dataset_version` mà mọi run candidate phải có |
 | `DRIVE_ROOT` | Thư mục `lm02_private`. `None`: cell 3 tự dò |
 | `RESULTS_ROOT` | Nơi ghi kết quả, trong My Drive của người chạy; không được nằm trong thư mục dùng chung |
 | `PROFILES[...]["inputs"]` | `drive:<đường dẫn>` hoặc `repo:<đường dẫn>` kèm SHA-256 |
@@ -244,7 +243,7 @@ Cell 4 từ chối mọi commit không nằm trên `origin/main`.
 | `PROFILES[...]["generator_prompt"]` | Tên prompt generator đúng như trong manifest |
 | `PROFILES[...]["run_id"]`, `["preflight_id"]` | Run ID riêng cho từng dataset |
 
-Profile `d3` đã đủ. Profile `g2-dev` còn trống hash, run và tên prompt: các artifact đó chưa có, và notebook từ chối chạy khi còn thiếu. Kết quả, cache và snapshot nằm ở thư mục riêng theo `DATASET`.
+Profile `d3` đã đủ. Hai profile `g2-dev-qa` và `g2-dev-u` chỉ còn thiếu hash manifest của run candidate: các run đó chưa có, và notebook từ chối chạy khi còn thiếu. Điền hash theo registry mà Linh công bố, trong một PR riêng, và chạy QA trước. Tách hai profile để B1 trên QA không phải chờ tập U; mỗi profile cho một export, và runner #30 nhận cả hai (xem dưới). Kết quả, cache và snapshot nằm ở thư mục riêng theo `DATASET`.
 
 ### Gắn Drive
 
@@ -284,6 +283,26 @@ Không đưa lên Drive gold, nhãn, dữ liệu TEST hay run `qwen-01` (run b�
    Nếu không đạt thì dừng và báo lại, không chạy tiếp.
 4. Cell 11 chạy run chính với `--preflight-run-id`. Runner tự từ chối nếu preflight không đạt, khác cấu hình hoặc khác dataset.
 5. Cell 12 làm freeze và export. Kết quả nằm ở `RESULTS_ROOT/<DATASET>/final/<RUN_ID>/`, kèm `*.accounting.jsonl` và `*.export.json`.
+
+### Đưa kết quả vào runner #30
+
+Tải cả ba file export về cùng một thư mục, giữ nguyên tên, rồi chạy (mỗi export một `--b1`):
+
+```bash
+python -m src.verifiers.runner \
+    --run <run QA>=<manifest_hash> --run <run U>=<manifest_hash> ... \
+    --inputs data/inputs/g2/qa_inputs_dev.jsonl=<hash> --inputs data/inputs/g2/u_inputs_dev.jsonl=<hash> \
+    --b1 <dir QA>/verifier_outputs.export.json=<hash> --b1 <dir U>/verifier_outputs.export.json=<hash> \
+    --split DEV --out outputs/<thư mục mới>
+```
+
+Runner không gọi judge. Nó dừng, và không ghi gì, nếu:
+- hash của file export, output hoặc accounting khác giá trị đã ghim;
+- export thuộc split khác, judge khác, hoặc run candidate không nằm trong `--run`;
+- có candidate thiếu bản ghi B1 hoặc có hai bản ghi;
+- output và accounting không khớp nhau.
+
+Ba file được chép nguyên byte vào `<out>/B1/<judge run id>/`; evaluator đọc `verifier_outputs.jsonl` ở đó. `created_at` của B0, B2 và P1 là giờ chạy, nên muốn so hai lần chạy thì so `content_sha256` trong `summary.json`, không so hash file. Lệnh in ra `manifest_hash`: SHA-256 của `MANIFEST.json`, file ghi hash của mọi file còn lại.
 
 ### Khi mất runtime
 
