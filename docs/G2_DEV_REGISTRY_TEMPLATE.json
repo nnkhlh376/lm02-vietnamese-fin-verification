@@ -4,7 +4,8 @@
   "custodian": null,
   "acceptance": {
     "assigned": 432,
-    "min_parsed_ok": null
+    "min_parsed_ok": null,
+    "max_budget_exceptions": null
   },
   "prompt_version": "gen_v3",
   "prompt_hash": "sha256:2a80e41654adaeddfdcad2ecd18a1def9f51b2b65b6bb338382fd7573b8e5255",

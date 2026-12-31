@@ -69,12 +69,14 @@ LOCKED_REGISTRY_VERSION = "official_run_registry/2"
 G2_REGISTRY_VERSION = "official_run_registry/3"
 # The team's decision of 30 December 2026. None blocks every real-model G2 command. The digests are written out
 # rather than derived, so a changed prompt or input invalidates the approval. Change this only in a reviewed commit.
-# An optional "max_budget_exceptions" ({split: count per preflight}) turns on the bounded output-budget rule of
+# "max_budget_exceptions" ({split: count per preflight}) turns on the bounded output-budget rule of
 # docs/PREFLIGHT_OUTPUT_BUDGET.md. Without it, one truncated output fails a preflight, as for D3.
+# The reference is the revision of decision 5; it keeps decisions 1-4 and 6 of the first approval comment.
 G2_DEV_APPROVAL = {
-    "d05_approval_ref": "https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8208981658",
+    "d05_approval_ref": "https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8227504683",
     "custodian": "Linh",
     "min_parsed_ok": 324,  # of 432; docs/G2_DEV_GENERATION.md §1 adds a manual floor of 108/144 for QA
+    "max_budget_exceptions": {"g2-dev-qa": 3, "g2-dev-u": 7},  # 5% of 72 and 144, rounded down
     "prompt_hash": "sha256:2a80e41654adaeddfdcad2ecd18a1def9f51b2b65b6bb338382fd7573b8e5255",
     "source_sha256": {
         "g2-dev-qa": "sha256:592416d9a736b9ef5a80ea160ca196d6ede65f4b36692fa393b055bc18470a03",
