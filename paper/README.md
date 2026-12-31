@@ -24,7 +24,7 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
 | `sections/method.tex` | Linh (3.1–3.6), Long (Implementation) | draft v0.1 done |
 | `sections/introduction.tex`, `problem.tex` | Linh | draft v0.2 (26/12) |
 | `sections/related_work.tex`, `results.tex` | Trang | |
-| `sections/experimental_setup.tex` | Nhân (data), Long (models, config), Trang (metrics) | data draft v0.3 (30/12); text in red (`\pending`) is not final |
+| `sections/experimental_setup.tex` | Nhân (data), Long (models, config), Trang (metrics) | data part v0.4 (01/01), cut for the page limit |
 | `sections/limitations.tex`, `appendix.tex` | everyone | |
 | `references.bib` | everyone | prefer the official ACL Anthology BibTeX |
 
@@ -59,15 +59,17 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
   - The data contribution gives the counts of #83: 168 QA, 28 companies, split by company.
   - The Problem section states that a null answer is rejected (`NO_ANSWER`) and that the U set never yields ACCEPT.
 - **Open TODOs:**
-  - Who read the PDF values: an LLM that saw the source values, so the first read is not blind (#83, #82). The blind re-read of the TEST cells is pending (#31). Make the first contribution match Experimental Setup once it is done.
+  - Who read the PDF values: an LLM that saw the source values, so the first read is not blind (#83, #82). The blind re-read of the TEST cells is done (#31, #96: GPT-6.2, 141/141 agree). Make the first contribution match Experimental Setup.
   - The generator names for the DEV/TEST runs (Long).
   - The main finding after E1.
 
 ## Notes on Experimental Setup, data part (30/12/2026)
 
 - **Counts** come from the G2 data on `main` (#83, split v1.1, 168 QA). If a table is removed or the QA set grows, update Table "Dataset by split", the numbers in "Source and tables" and "Verification", and the ticker lists in the Appendix.
-- **Red text** (`\pending{...}`) is not final. One item is open: the blind re-read of the TEST cells by a second model (#31, condition 2). Then fill in the model, the number of cells and how many disagreed. The first read (Claude) saw the source values, so the text must not call it blind or manual. Before submission, `grep -rn '\\pending{' paper/sections` must find nothing (see the note of 30/12 below).
+- **Red text** (`\pending{...}`) is not final. The blind re-read of the TEST cells by a second model (#31, condition 2) is done and written in (GPT-6.2, 141 cells, none disagreed; #96). The first read (Claude) saw the source values, so the text must not call it blind or manual. Before submission, `grep -rn '\\pending{' paper/sections` must find nothing (see the note of 30/12 below).
 - "Generators and configuration" (Long) and "Labels and metrics" (Trang) are placeholders with pointers to their sources.
+
+- **Cut of 01/01/2027 (v0.4).** Selection rules, excluded items, sign, the two-way gold computation, the identity counts and the match tolerance moved to the Appendix "Data details and sources". Kept in the main text: size, independence of the gold, both LLM readings of the reports, the split and U. If a count changes, update both places.
 
 ## Notes on Limitations, Abstract and Conclusion (30/12/2026)
 
@@ -78,3 +80,13 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
 - **Summary of the Proposed Method** (course item 8) is a draft; credits as in Method.
 - **`\pending`** is now defined in `main.tex`, so every section can use it; the `\providecommand` in `experimental_setup.tex` is then a no-op. Before submission, `grep -rn '\\pending{' paper/sections` must find nothing: comments write `\pending` without a brace so they do not match.
 - **Length.** With Results and the two Experimental Setup placeholders still empty, the main text already reaches the middle of page 5 (about 4.5 pages). Results need about 1 page, so about 1.5 pages must be cut when the paper is assembled.
+
+## Notes on the Introduction and Problem cut (31/12/2026)
+
+- **Introduction v0.3:** from about 620 to about 490 words (after the review of #95: XBRL, accounting identities in contribution (i)).
+  - The contributions are three and inline: the comparison and the error analysis are merged.
+  - The details on VeriFin, FinGround and FinVerify are left to Related Work.
+- **Problem v0.3:** from about 540 to about 470 words, Table 1 included.
+  - Input and Output are merged; Constraints is folded into them and into Validity; Scope is shorter.
+  - No rule changed.
+- **Effect:** the whole PDF goes from 8 to 7 pages, and Method now starts in the middle of column 2 on page 2. With Results still empty, the main text ends around the top of page 5, so Results and the remaining sections must fit in about one page.

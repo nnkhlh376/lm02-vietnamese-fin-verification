@@ -160,11 +160,20 @@ python -m src.generation.run_generation reconcile --registry <g2-dev-final-regis
 | Phê duyệt của nhóm | `G2_TEST_APPROVAL` trong `src/generation/run_generation.py` | `None` |
 | SHA-256 của hai file input | `G2_TEST_DATASETS` trong `src/generation/input_builder.py` | `None`, chưa ai tính |
 
-Mở cổng là một PR riêng, sau khi khóa phương pháp và có kết quả DEV. PR đó cần quyết định của nhóm về:
+**Điều kiện G3 ([#31](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/issues/31)), phải đạt trước khi mở PR mở cổng:**
+
+| Điều kiện | Nội dung | Trạng thái ngày 01/01/2027 |
+|---|---|---|
+| 2 | Đọc mù xong các ô bằng chứng TEST. SHA-256 của input TEST chỉ được lấy **sau** bước này, vì đọc mù có thể loại bảng và làm đổi input. | Đạt: 141/141 ô khớp ([#96](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/96)) |
+| 4 | B0, B1, B2, P1 và E3-A/B/C chạy xong trên G2 DEV (QA và U), và phương pháp không đổi sau khi xem kết quả DEV: prompt, model, cấu hình, parser, spec, công thức, dung sai, verifier và quy tắc chấm. | **Chưa đạt** |
+
+Nếu phương pháp đổi sau khi xem DEV thì điều kiện 4 chưa đạt: chạy lại DEV bằng phương pháp mới trước.
+
+Mở cổng là một PR riêng, sau khi cả hai điều kiện đạt. PR đó cần quyết định của nhóm về:
 
 1. **SHA-256 của hai file input TEST.** Lấy từ comment của nhóm, không tự tính trong PR.
 2. **Ngưỡng chấp nhận** `min_parsed_ok` trên 576 lượt (96 + 192 câu, hai model), và có đặt ngưỡng riêng cho QA hay không.
-3. **Giới hạn output vượt ngân sách.** Quyết định 5 sửa đổi nêu TEST dùng cùng tỷ lệ 5%, tức 4/96 và 9/192 nếu làm tròn xuống như DEV; cần ghi rõ số trong phê duyệt.
+3. **Giới hạn output vượt ngân sách:** tối đa **4/96** cho mỗi preflight QA và **9/192** cho mỗi preflight U, tức 5% làm tròn xuống như DEV (quyết định 5 sửa đổi). Phê duyệt TEST ghi lại đúng hai số này: `max_budget_exceptions = {"g2-test-qa": 4, "g2-test-u": 9}`.
 4. **Custodian** và link tới quyết định (`d05_approval_ref`).
 
-PR đó cũng thêm hai file vào `.gitattributes` (`-text`, như §2) và sửa `test_repository_keeps_the_test_gate_closed`. Registry của DEV không dùng được cho TEST và ngược lại. Prompt, model và cấu hình phải giống DEV.
+PR đó cũng sửa `test_repository_keeps_the_test_gate_closed`. Hai file TEST đã có `-text` trong `.gitattributes`; checkout cũ trên Windows cần sửa CRLF như §2 trước khi ai đó tính hash. Registry của DEV không dùng được cho TEST và ngược lại. Prompt, model và cấu hình phải giống DEV. Khi chạy verifier trên TEST, `src.verifiers.runner` bắt buộc `--inputs PATH=SHA256`.

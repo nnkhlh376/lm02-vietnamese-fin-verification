@@ -159,6 +159,71 @@ def test_fixture_metrics_hand_computed(fx_labels, tmp_path):
     assert "Scope chưa xác minh" in md and "undefined (0/0)" in md
 
 
+def test_fixture_d07_numeric_only_and_counts(fx_labels, tmp_path):
+    """D-07 (scoring, #22): the numeric-only table, the counts next to N, the NO_ANSWER verdicts."""
+    out_json = tmp_path / "m.json"
+    assert metrics.main(["--labels", str(fx_labels), "--candidates", str(FX / "candidates.jsonl"),
+                         "--outputs", str(FX / "verifier_outputs_b2.jsonl"), "--gold", str(FX / "qa_gold.jsonl"),
+                         "--with-b0", "--out-json", str(out_json), "--out-md", str(tmp_path / "m.md")]) == 0
+    rep = json.loads(out_json.read_text(encoding="utf-8"))
+
+    # C06 (TRUNCATED, NO_ANSWER) stays in N but leaves the numeric-only table: C01 correct, C02 and C05 wrong
+    b2 = rep["numeric_only"]["main"]["B2"]["ALL"]
+    assert (b2["N"], b2["FAR"]["num"], b2["FAR"]["den"], b2["coverage"]["num"], b2["coverage"]["den"]) == (3, 2, 2, 3, 3)
+    assert rep["tables"]["main"]["B2"]["ALL"]["N"] == 4
+    assert rep["numeric_only"]["scope_unverified"]["B2"]["ALL"]["N"] == 2
+    # B0: FAR is 100% on both tables; what the NO_ANSWER case dilutes is its Accepted Precision (D-07 a)
+    assert rep["tables"]["main"]["B0"]["ALL"]["accepted_precision"]["value"] == 1 / 4
+    assert rep["numeric_only"]["main"]["B0"]["ALL"]["accepted_precision"]["value"] == 1 / 3
+
+    counts = rep["candidate_counts"]["main"]
+    assert counts["ALL"]["N"] == 4 and counts["ALL"]["numeric_answer"] == 3 and counts["ALL"]["no_numeric_answer"] == 1
+    assert counts["ALL"]["answer_forms"]["unparsed"] == 1
+    assert counts["ALL"]["parse_status"] == {"OK": 3, "TRUNCATED": 1}
+    assert counts["fx-model-1"]["N"] == 2 and counts["fx-model-2"]["parse_status"] == {"OK": 1, "TRUNCATED": 1}
+    assert rep["candidate_counts"]["scope_unverified"]["ALL"]["N"] == 2
+
+    na = rep["no_answer_verdicts"]["main"]
+    assert na["B2"]["ALL"] == {"ACCEPT": 0, "REJECT": 0, "ABSTAIN": 1}
+    assert na["B0"]["fx-model-2"] == {"ACCEPT": 1, "REJECT": 0, "ABSTAIN": 0}
+    assert "fx-model-1" not in na["B2"]
+
+    md = (tmp_path / "m.md").read_text(encoding="utf-8")
+    assert "chỉ candidate có đáp án số" in md and "Số đếm cạnh N" in md and "NO_ANSWER (D-07 f)" in md
+
+
+def test_missing_output_of_any_verifier_stops_the_evaluation():
+    """D-07 point 5: B2, P1 and the E3 variants are held to the rule B1 already had."""
+    cands = {c.candidate_id: c for c in load_candidates(FX / "candidates.jsonl")}
+    labels = [{"candidate_id": cid, "question_id": "Q_FX_1", "eval_set": "main", "gold_verdict": "REJECT"}
+              for cid in ("C_FX_02", "C_FX_05")]
+    outs = [VerifierOutput("P1-E3C", "C_FX_02", "Q_FX_1", None, "ACCEPT"),
+            VerifierOutput("P1-E3C", "C_FX_05", "Q_FX_1", None, "ACCEPT"),
+            VerifierOutput("B2", "C_FX_02", "Q_FX_1", None, "ACCEPT")]
+    with pytest.raises(ValueError, match=r"\{'B2': 1\}"):
+        metrics.evaluate(labels, cands, outs, load_question_meta(FX / "qa_gold.jsonl"))
+    rep = metrics.evaluate(labels, cands, outs[:2], load_question_meta(FX / "qa_gold.jsonl"))
+    assert rep["missing_outputs"] == {}
+
+
+@pytest.mark.parametrize("fields, form", [
+    ({}, "numeric_answer"),
+    ({"parse_status": "PARSE_ERROR"}, "unparsed"),
+    ({"parsed_answer": None, "claimed_unit": "UNKNOWN", "program": None, "evidence_refs": ()}, "structured_abstention"),
+    ({"parsed_answer": None}, "other_null_answer"),  # null answer that still cites cells and a program
+    ({"parsed_answer": float("inf")}, "non_finite_answer"),
+])
+def test_answer_form_matches_has_numeric_answer(fields, form):
+    import dataclasses
+
+    from src.eval.io import answer_form, has_numeric_answer
+
+    base = {c.candidate_id: c for c in load_candidates(FX / "candidates.jsonl")}["C_FX_01"]
+    cand = dataclasses.replace(base, **fields)
+    assert answer_form(cand) == form
+    assert has_numeric_answer(cand) == (form == "numeric_answer")
+
+
 def test_audit_sample(fx_labels, tmp_path):
     out = tmp_path / "audit.csv"
     rc = audit_sample.main(["--labels", str(fx_labels), "--candidates", str(FX / "candidates.jsonl"),

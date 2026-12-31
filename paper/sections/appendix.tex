@@ -77,10 +77,28 @@ Likewise, without Formula (E3-B), a program that is a multiple of the formula is
 E3 therefore measures the errors lost when a group is removed, under fixed attribution rules for the other checks.
 
 % Owner: Nhân (#33). Split: data/splits/g2_ticker_split.json; hashes: data/audit/source_manifest.csv.
-\section{Data sources}
+\section{Data details and sources}
 \label{app:data}
+
 \paragraph{Dataset.}
-Revision v1.0.0 of \citet{thanhnp2025vnfs}; the SHA-256 hash of each source file is recorded in our repository.\footnote{\url{https://github.com/nnkhlh376/lm02-vietnamese-fin-verification}}
+We use revision v1.0.0 of \citet{thanhnp2025vnfs}, which covers 693 companies on two exchanges (HSX and HNX); the SHA-256 hash of each source file is recorded in our repository.\footnote{\url{https://github.com/nnkhlh376/lm02-vietnamese-fin-verification}}
+
+\paragraph{Selection and tables.}
+Companies must have complete 2023--2025 data and are skipped if they fail basic consistency checks or yield too few questions; one more was skipped because its report covers show a change of scope.
+An income statement has 22~items and a balance sheet 118.
+We exclude earnings per share (inconsistent units in the source), EBIT and EBITDA (computed by the provider), and items tied to one reporting regime.
+Costs are stored as negative numbers in the source, while the reports print them as positive; we keep the source sign.
+
+\paragraph{Gold answers.}
+Each answer is computed in two ways, directly and by evaluating the gold formula on the table, and the two must agree.
+A continuous-integration check enforces that the gold script imports no verifier code.
+
+\paragraph{Checks.}
+Four accounting identities per statement, e.g.\ total assets equal current plus non-current assets, are tested in every year; all 744 tests on the 62 tables of the 31 drawn companies pass.
+A cell matches a report if it differs by at most one printed unit or 0.05\%; page, unit, scope and fiscal year end are logged.
+The three dropped companies take 18 questions with them.
+Each company was assigned to a split before its values were compared with the reports.
+
 \paragraph{Companies (ticker symbols).}
 DEV: ADC, CAG, FRT, HAH, HCC, NAP, PGN, PVC, SMC, TDP, THT, VRE.
 TEST: CMX, CX8, DGW, HCT, HDC, HHS, HII, HJS, KHP, KKC, LCG, NRC, PGT, SHI, TOT, TTT.

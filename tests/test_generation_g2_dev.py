@@ -351,6 +351,8 @@ def test_repository_keeps_the_test_gate_closed():
     assert run_generation.G2_TEST_APPROVAL is None
     assert tuple(G2_TEST_DATASETS) == G2_TEST_SPLITS and not set(G2_TEST_SPLITS) & set(G2_DATASETS)
     assert [(item.sha256, item.assigned) for item in G2_TEST_DATASETS.values()] == [(None, 96), (None, 192)]
+    # The 5% output-budget limits stated in docs/G2_DEV_GENERATION.md §7, for the future approval.
+    assert [item.assigned * 5 // 100 for item in G2_TEST_DATASETS.values()] == [4, 9]
 
 
 def _test_commands(split):

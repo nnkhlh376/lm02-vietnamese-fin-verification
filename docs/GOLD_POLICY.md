@@ -1,6 +1,6 @@
 # GOLD_POLICY: nhãn chuẩn, auto-label, audit và metrics (issue #3)
 
-Trạng thái: **v0.6, nháp** (v0.4 sửa theo review #51 ngày 09/12 và 12/12; v0.5 đồng bộ FORMULA_POLICY v1.3, xem mục 8; v0.6 đồng bộ v1.4, xem mục 9) · Owner: Trang · Dựa trên [FORMULA_POLICY.md](FORMULA_POLICY.md) **v1.4** (#75), kế hoạch v7 mục 5, PROJECT_CONTEXT mục 6.
+Trạng thái: **v0.7, nháp** (v0.4 sửa theo review #51 ngày 09/12 và 12/12; v0.5 đồng bộ FORMULA_POLICY v1.3, xem mục 8; v0.6 đồng bộ v1.4, xem mục 9; v0.7 ghi D-07 (chấm điểm), xem mục 10) · Owner: Trang · Dựa trên [FORMULA_POLICY.md](FORMULA_POLICY.md) **v1.4** (#75), kế hoạch v7 mục 5, PROJECT_CONTEXT mục 6.
 
 Chỉ code evaluator và người audit đọc nhãn. Generator và verifier không đọc `data/gold/`, `data/labels/`. Không đổi policy sau khi đã nhìn kết quả TEST.
 
@@ -70,7 +70,7 @@ Tập U (`u_stress.jsonl`) có `case_id`, `base_question_id` và `context_remove
 - **Câu hỏi `direction = decrease`** với `operation` là `difference` hoặc `growth` (FORMULA_POLICY v1.3 mục 2.1): bước 3 so `|answer|` với `|gold_answer|`, nên "giảm 94,6 tỷ" khớp gold `−94.592.400.624`. Bước 5 chấp nhận `program` bằng `gold_formula` **hoặc** bằng `−gold_formula` (vd `base − compare`, `(base − compare) / base × 100`). Mẫu số sai vẫn bị bắt vì không bằng ±gold. Câu `direction = increase` mà ra `−gold_formula` vẫn là `WRONG_FORMULA_ORDER`. Câu `increase`/`none` và mọi câu `lookup`, `share_margin` so **có dấu**: đáp án ngược dấu là sai (cùng hướng với FORMULA_POLICY v1.3 mục 2.1).
 - **Program đảo thứ tự** (câu `difference`/`growth`, bước 5 ra tỷ số −1 hoặc −10^k): bước 6 chấp nhận đáp án bằng kết quả `program` hoặc bằng kết quả đó đổi dấu. Đáp án đúng như gold hay chép đúng giá trị (âm) của `program` thì chỉ ghi `WRONG_FORMULA_ORDER` (một lỗi, một mã: FORMULA_POLICY v1.4 P8, giống P1); đáp án khác cả hai thì ghi thêm `CALC_MISMATCH`. `lookup` và `share_margin` không đổi dấu.
 
-**`NO_ANSWER`:** cùng tên và cùng hệ quả với verifier (B2 ở #54; FORMULA_POLICY v1.2): không có đáp án số thì không thể là "đúng", nên `REJECT`. Không dùng `WRONG_ANSWER` vì `WRONG_ANSWER` nghĩa là *có* số nhưng sai, tách riêng để thống kê lỗi. Mọi ca `NO_ANSWER` vào audit 100% để phân biệt model không trả lời với parser đọc sót (mục 4); parser đọc sót thì sửa parser, không sửa nhãn. Candidate **không có cả chương trình lẫn đáp án**: nhãn `REJECT` (`NO_ANSWER`, kèm cờ `NO_PROGRAM`), giống P1; B2 ra ABSTAIN (`NO_PROGRAM`) theo FORMULA_POLICY v1.3 mục 6.
+**`NO_ANSWER`:** cùng tên và cùng hệ quả với verifier (B2 ở #54; FORMULA_POLICY v1.2): không có đáp án số thì không thể là "đúng", nên `REJECT`. Không dùng `WRONG_ANSWER` vì `WRONG_ANSWER` nghĩa là *có* số nhưng sai, tách riêng để thống kê lỗi. Mọi ca `NO_ANSWER` vào audit 100% để phân biệt model không trả lời với parser đọc sót (mục 4). Parser đọc sót thì sửa parser, không sửa nhãn, và **chỉ sửa trên DEV** *(v0.7, D-07 điểm 6)*: parser đóng băng trước TEST. Trên TEST, ca parser đọc sót vẫn giữ nhãn `NO_ANSWER`, được đếm theo model và ghi vào Limitations; không sửa parser rồi chấm lại TEST. Candidate **không có cả chương trình lẫn đáp án**: nhãn `REJECT` (`NO_ANSWER`, kèm cờ `NO_PROGRAM`), giống P1; B2 ra ABSTAIN (`NO_PROGRAM`) theo FORMULA_POLICY v1.3 mục 6.
 
 `WRONG_SCOPE` có trong từ vựng nhưng auto-label không sinh ra (ô chỉ có `item_code`, `year`; mọi bảng nguồn A có `scope = UNKNOWN`). Nhãn này chỉ dùng khi audit tay.
 
@@ -162,7 +162,30 @@ Schema: [`schemas/label_schema.json`](../schemas/label_schema.json). Mỗi dòng
 - Mọi so sánh FAR đi kèm FRR, ABSTAIN rate và Coverage.
 - RQ2: chỉ nói "cùng coverage" khi coverage khớp; nếu verdict rời rạc thì báo điểm gần nhất và độ lệch.
 - Tập U báo riêng: macro-F1 và confusion matrix 3 lớp.
-- Khoảng tin cậy: bootstrap ghép cặp theo `question_id` (làm ở T04). Thêm phân tích độ nhạy bằng bootstrap theo cụm **doanh nghiệp** khi đủ cluster; TEST chỉ có ≥4 doanh nghiệp nên đây là phân tích phụ, ghi rõ giới hạn.
+### 6.1. D-07 (chấm điểm): candidate không có đáp án số *(v0.7)*
+
+Chốt trên #22 (30/12/2026), điểm 1–7 và a–g. Gọi là "D-07 (chấm điểm)" để không lẫn với D-07 admission của B2 (GENERATION_POLICY).
+
+1. **Giữ trong N.** Candidate `EMPTY`, `PARSE_ERROR`, `SCHEMA_INVALID`, `TRUNCATED` và abstention có cấu trúc (`answer = null`, parse `OK`) vẫn nằm trong N, nhãn `REJECT` `NO_ANSWER` (mục 3, bước 1). Không loại khỏi N: hệ thống thật vẫn trả ra những output này, và loại đi thì N đổi theo generator.
+2. **Bảng phụ bắt buộc, đăng ký trước: "chỉ đáp án số".** Mọi bảng (main, scope chưa xác minh, U) được tính lại trên các candidate có đáp án số (parse `OK`, `answer` hữu hạn). Điều kiện chọn ca là `io.has_numeric_answer`, cũng là hàm auto-label dùng cho `NO_ANSWER`, nên nhãn và bảng phụ không lệch định nghĩa. Bảng chính vẫn là bảng trên toàn N.
+   - Lý do (a, b): các ca `NO_ANSWER` không bao giờ được ACCEPT, trừ ở B0, nên chúng kéo FAR của B1, B2 và P1 xuống cùng một kiểu, làm mờ chênh lệch giữa các verifier. Với B0, FAR luôn là 100%; cái bị pha loãng là Accepted Precision. Coverage cũng bị pha loãng (N tăng mà số ACCEPT không đổi), nên bảng phụ tính đủ bộ metric và bootstrap như bảng chính.
+3. **Số đếm cạnh N, theo từng model và từng bảng:** số candidate có đáp án số, số không có (abstention có cấu trúc, `null` khác, đáp án không hữu hạn, không parse được), và số ca theo từng `parse_status` (`candidate_counts`). Báo thêm số ca `NO_ANSWER` mà mỗi verifier ACCEPT / REJECT / ABSTAIN (`no_answer_verdicts`). Với B1 đây là số đo thật, vì judge không buộc phải theo quy tắc `NO_ANSWER` của prompt (f).
+4. **Lượt gọi không ra candidate** (lỗi HTTP/backend cuối, transport hết lượt thử, slot chưa chạy): không vào metric của verifier vì không có gì để kiểm, nhưng được đếm và báo theo model, cạnh N. Ở E4 (theo câu hỏi), câu đó tính là không có đáp án được chấp nhận và vẫn nằm trong mẫu số. Không chạy lại có chọn lọc; muốn thay thế thì phải qua supersession được duyệt (D-06 mục 4–5). *Evaluator chưa đếm phần này: chờ Long xác nhận nguồn số liệu (câu (d) trên #22).*
+5. **Mọi verifier phải có output cho mọi candidate,** kể cả candidate lỗi cấu trúc: B0, B1, B2, P1 và các biến thể E3. Thiếu output là lỗi run và evaluator dừng (`metrics.py`, `bootstrap.py`), không phải lý do loại candidate. Vì vậy, trên DEV, runner chạy trên **cả QA và tập U** trong cùng một lần, để E3-A/B/C (tất định, rẻ) có output cho mọi candidate U như B0, B2, P1 (review #99, cách (a)). TEST không chạy E3 (runner chỉ chạy B0, B2, P1), nên không có output E3 nào và quy tắc này không đòi E3 trên TEST.
+6. **Parser đóng băng trước TEST** (e): xem câu `NO_ANSWER` ở mục 3.
+7. **Tập U:** cùng quy tắc. Báo riêng số lần generator tự abstain trên U (bảng U của `candidate_counts`). Đây là hành vi đúng của generator khi thiếu bằng chứng, nhưng nhãn vẫn là `REJECT` `NO_ANSWER`, vì nhãn chỉ trả lời câu hỏi "đáp án có đúng không" (mục 1).
+
+**Chiều của RQ2 (c).** Hai bảng "cùng chiều" nghĩa là chênh lệch FAR ghép cặp (P1 − B1, P1 − B2) cùng dấu trên bảng N và bảng chỉ đáp án số. Bảng có khoảng tin cậy chứa 0 thì ghi "chưa kết luận được" cho bảng đó. Chênh lệch đúng bằng 0 thì ghi "không khác biệt". Chỉ kết luận RQ2 khi hai bảng cùng chiều; nếu khác chiều thì báo cả hai và nói rõ. Kết luận RQ2 luôn ghi kèm khoảng cách coverage của từng bảng. Cách tính ở dòng bootstrap bên dưới.
+
+### 6.2. Khoảng tin cậy
+
+- Khoảng tin cậy: bootstrap ghép cặp theo cụm (`src/eval/bootstrap.py`, #34). Mỗi lần lặp rút **cụm** có hoàn lại, số cụm bằng số cụm gốc. Mọi candidate của cụm được rút đi cùng nhau, kèm verdict của **mọi** verifier, nên các verifier luôn được so trên cùng một mẫu (ghép cặp). Khoảng tin cậy percentile 95%, B = 2000, seed cố định `20261216`.
+  - Cụm chính là `question_id`: hai candidate của cùng một câu không bị coi là độc lập.
+  - Cụm phụ là **doanh nghiệp** (phân tích độ nhạy). Theo split v1.1, DEV có 12 doanh nghiệp và TEST có 16, nên cụm ít và đây chỉ là phân tích phụ. Báo cáo luôn ghi nhãn "phân tích phụ" cho bảng theo doanh nghiệp, bất kể số cụm, và ghi thêm "ít cụm" khi có dưới 10 cụm.
+  - Mỗi verifier có FAR, FRR, Accepted Precision, Coverage, ABSTAIN rate, gồm giá trị điểm, tử/mẫu và khoảng tin cậy. Mỗi cặp so sánh (mặc định P1 − B1, P1 − B2) có chênh lệch ghép cặp của từng metric. Lần lặp có mẫu số bằng 0 thì không cho giá trị của metric đó; báo cáo ghi số lần lặp hợp lệ (`n_valid`) và liệt kê mọi khoảng tin cậy dựng trên ít hơn B lần lặp. Results phải ghi lại các trường hợp này.
+  - Tập N dùng đúng bộ lọc của evaluator (`metrics.classify_output`), tính riêng bảng main và bảng scope chưa xác minh. Verifier thiếu output cho một candidate của N là lỗi chạy, không được bỏ candidate (D-07).
+  - Chạy cho N và cho bảng phụ "chỉ đáp án số" (`io.has_numeric_answer`, đúng quy tắc `NO_ANSWER` của bước 1), gộp và theo từng model.
+  - Chiều của RQ2 theo D-07 (c) trên #22: mỗi bảng xét dấu của chênh lệch FAR ghép cặp. Chênh lệch đúng bằng 0 là "không khác biệt". Khoảng tin cậy chứa 0, **kể cả khi một đầu mút bằng đúng 0** (ví dụ [−0,3; 0,0]), là "chưa kết luận được". Chỉ kết luận khi cả hai bảng (N và chỉ đáp án số) cùng chiều và đều không chứa 0. Hai bảng khác dấu thì báo cả hai, không kết luận. Luôn ghi kèm chênh lệch coverage của từng bảng.
 
 ## 7. Cần chốt với nhóm
 
@@ -172,7 +195,7 @@ Schema: [`schemas/label_schema.json`](../schemas/label_schema.json). Mỗi dòng
 - [x] Không có đáp án số → `REJECT` với mã `NO_ANSWER`, khớp B2 (#54) (review #51, 12/12).
 - [x] Linh: đưa `NO_ANSWER` vào FORMULA_POLICY v1.2 mục 6 như đã hẹn ở #54 (#56).
 - [x] Linh, Trang: hằng số `1` trong `growth` và phương án (b) cho thiếu bằng chứng (#56, FORMULA_POLICY v1.3 #64).
-- [ ] Long, Linh: D-07, cách tính candidate có `parse_status ≠ OK` và lượt gọi lỗi không ra candidate (#60).
+- [x] Linh, Trang, Long: D-07 (chấm điểm), cách tính candidate có `parse_status ≠ OK` và lượt gọi lỗi không ra candidate (#22, 30/12; mục 6.1). Còn mở: nguồn số liệu để evaluator đếm lượt gọi không ra candidate (câu (d), chờ Long).
 - [ ] Nhân: xác nhận danh sách cặp chỉ tiêu tương đương (D4, #9).
 
 ## 8. Thay đổi v0.5 (17/12/2026)
@@ -199,3 +222,15 @@ Schema: [`schemas/label_schema.json`](../schemas/label_schema.json). Mỗi dòng
 | 3.1 | Sửa ca `base − compare` với đáp án âm cho khớp P8. |
 
 P6 (dữ liệu không đổi) và P7 (sai năm chỉ là lỗi Period) không đổi nhãn gold: bước 3 so đáp án với `gold_answer` = 0, và quy tắc "ô sai kéo theo công thức khác" ở mục 3 vốn chỉ ghi lỗi ô.
+
+## 10. Thay đổi v0.7 (01/01/2027)
+
+Ghi D-07 (chấm điểm) đã chốt trên #22. Chưa có kết quả TEST nào, nên không vi phạm quy tắc khóa. Không nhãn nào đổi.
+
+| Mục | Thay đổi |
+|---|---|
+| 3, `NO_ANSWER` | Chỉ sửa parser trên DEV; trên TEST giữ nhãn `NO_ANSWER`, đếm theo model và ghi vào Limitations (D-07 điểm 6). |
+| 6.1 | Mới: D-07 điểm 1–7 và quy tắc "cùng chiều" của RQ2 (c). Bảng phụ "chỉ đáp án số", số đếm cạnh N, verdict trên các ca `NO_ANSWER`, và kiểm thiếu output cho mọi verifier đã có trong `metrics.py`. |
+| 6.1, điểm 5 | Trên DEV, runner chạy cả QA và U để E3 có output cho mọi candidate U; TEST không chạy E3 (review #99). |
+| 6.2 | Bootstrap ghép cặp theo cụm (#34, PR #97). Theo review #97: số doanh nghiệp theo split v1.1 (DEV 12, TEST 16), bảng theo doanh nghiệp luôn ghi "phân tích phụ", khoảng tin cậy chạm đúng 0 là "chưa kết luận được", liệt kê khoảng tin cậy dựng trên ít hơn B lần lặp. |
+| 7 | Đánh dấu D-07 (chấm điểm); còn câu (d). |

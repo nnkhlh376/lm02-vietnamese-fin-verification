@@ -1,0 +1,142 @@
+check_id,pdf_value_as_printed,pdf_unit,page_found,pdf_label,note
+DGW_balance_sheet_2023_2025#3,5.487.325.625.083,VND,9,C. NỢ PHẢI TRẢ,
+DGW_balance_sheet_2023_2025#4,8.499.324.394.371,VND,9,TỔNG CỘNG NGUỒN VỐN,
+DGW_income_statement_2023_2025#2,22.078.832.142.166,VND,10,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ,
+DGW_balance_sheet_2023_2025#6,11.259.354.886.919,VND,8,TỔNG CỘNG TÀI SẢN,
+DGW_income_statement_2023_2025#3,26.631.545.770.247,VND,10,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ,
+DGW_income_statement_2023_2025#4,2.310.995.057.427,VND,10,5. Lợi nhuận gộp về bán hàng và cung cấp dịch vụ,
+DGW_balance_sheet_2023_2025#1,2.626.850.436.290,VND,9,D. VỐN CHỦ SỞ HỮU,
+DGW_balance_sheet_2023_2025#2,7.459.032.967.112,VND,9,TỔNG CỘNG NGUỒN VỐN,Con dấu đỏ đè lên một phần số nhưng vẫn đọc rõ từng chữ số
+DGW_balance_sheet_2023_2025#5,7.459.032.967.112,VND,8,TỔNG CỘNG TÀI SẢN,
+DGW_income_statement_2023_2025#1,18.817.475.347.721,VND,10,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ,
+CMX_balance_sheet_2023_2025#5,3.716.531.565.479,VND,7,TỔNG CỘNG TÀI SẢN,
+CMX_income_statement_2023_2025#3,2.980.878.052.706,VND,10,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ,
+CMX_income_statement_2023_2025#4,377.747.116.725,VND,10,5. Lợi nhuận gộp về bán hàng và cung cấp dịch vụ,
+CMX_balance_sheet_2023_2025#3,1.931.588.880.986,VND,9,C - NỢ PHẢI TRẢ,
+CMX_balance_sheet_2023_2025#4,3.425.762.286.441,VND,10,TỔNG CỘNG NGUỒN VỐN,
+CMX_income_statement_2023_2025#2,2.040.090.385.409,VND,11,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ,
+CMX_balance_sheet_2023_2025#1,1.751.498.075.798,VND,9,D - VỐN CHỦ SỞ HỮU,
+CMX_balance_sheet_2023_2025#2,4.790.834.899.965,VND,9,TỔNG CỘNG NGUỒN VỐN,
+CMX_balance_sheet_2023_2025#6,4.790.834.899.965,VND,7,TỔNG CỘNG TÀI SẢN,
+CMX_income_statement_2023_2025#1,2.941.143.325.552,VND,10,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ,
+HCT_balance_sheet_2023_2025#1,43.337.880.916,VND,5,TỔNG CỘNG TÀI SẢN,Đọc trực tiếp cột 31/12/2023
+HCT_income_statement_2023_2025#1,56.596.717.225,VND,7,Doanh thu thuần về bán hàng và cung cấp dịch vụ,Đọc trực tiếp cột Năm 2023
+HCT_balance_sheet_2023_2025#2,38.657.386.181,VND,6,VỐN CHỦ SỞ HỮU,Đọc trực tiếp cột 31/12/2024
+HCT_income_statement_2023_2025#2,31.116.166.890,VND,7,Doanh thu thuần về bán hàng và cung cấp dịch vụ,Đọc trực tiếp cột Năm 2024
+HCT_income_statement_2023_2025#3,215.526.736,VND,7,Lợi nhuận sau thuế thu nhập doanh nghiệp,Đọc trực tiếp cột Năm 2024
+HCT_balance_sheet_2023_2025#3,38.968.262.907,VND,10,VỐN CHỦ SỞ HỮU,Đọc trực tiếp cột 31/12/2025
+HCT_balance_sheet_2023_2025#4,42.900.249.752,VND,10,TỔNG CỘNG NGUỒN VỐN,Đọc trực tiếp cột 31/12/2025
+HCT_income_statement_2023_2025#4,30.397.904.933,VND,11,Doanh thu thuần về bán hàng và cung cấp dịch vụ,Đọc trực tiếp cột Năm 2025
+CX8_balance_sheet_2023_2025#2,27.946.550.068,VND,10,D - VỐN CHỦ SỞ HỮU,
+CX8_income_statement_2023_2025#1,88.020.789.065,VND,11,3. Doanh thu thuần bán hàng và cung cấp dịch vụ (10=01-02),
+CX8_income_statement_2023_2025#3,317.065.201,VND,11,17. Lợi nhuận sau thuế thu nhập doanh nghiệp (60=50-51-52),
+CX8_balance_sheet_2023_2025#3,28.188.745.075,VND,42,D - VỐN CHỦ SỞ HỮU,
+CX8_balance_sheet_2023_2025#4,83.536.529.168,VND,42,TỔNG CỘNG NGUỒN VỐN (440=300+400),
+CX8_income_statement_2023_2025#4,89.689.542.628,VND,43,3. Doanh thu thuần bán hàng và cung cấp dịch vụ (10=01-02),
+CX8_balance_sheet_2023_2025#1,85.005.714.749,VND,9,TỔNG CỘNG TÀI SẢN (270=100+200),
+CX8_income_statement_2023_2025#2,102.528.850.338,VND,11,3. Doanh thu thuần bán hàng và cung cấp dịch vụ (10=01-02),
+HDC_balance_sheet_2023_2025#1,2.605.267.968.738,VND,10,C. NỢ PHẢI TRẢ,
+HDC_balance_sheet_2023_2025#2,4.877.377.354.862,VND,10,TỔNG CỘNG NGUỒN VỐN (440=300+400),Con dấu đỏ đè lên một phần số nhưng vẫn đọc rõ từng chữ số
+HDC_income_statement_2023_2025#1,546.228.347.393,VND,11,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ (10=01-02),
+HDC_balance_sheet_2023_2025#3,4.698.875.086.826,VND,10,TỔNG CỘNG TÀI SẢN,
+HDC_income_statement_2023_2025#4,665.457.382.553,VND,13,Doanh thu thuần về bán hàng và cung cấp dịch vụ,
+HDC_balance_sheet_2023_2025#4,6.082.166.783.535,VND,8,TỔNG CỘNG TÀI SẢN (270 = 100 + 200),
+HDC_income_statement_2023_2025#2,456.497.816.007,VND,10,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ (10 = 01 - 02),
+HDC_income_statement_2023_2025#3,96.504.797.518,VND,10,5. Lợi nhuận gộp về bán hàng và cung cấp dịch vụ (20 = 10 - 11),
+HHS_balance_sheet_2023_2025#1,4.501.280.877.390,VND,8,VỐN CHỦ SỞ HỮU,Đọc trực tiếp mã 400 cột 31/12/2023
+HHS_balance_sheet_2023_2025#3,4.673.591.233.738,VND,8,TỔNG CỘNG NGUỒN VỐN,Đọc trực tiếp mã 440 cột 31/12/2023
+HHS_income_statement_2023_2025#3,366.575.255.679,VND,9,Doanh thu thuần về bán hàng và cung cấp dịch vụ,Đọc trực tiếp mã 10 cột Năm 2023
+HHS_balance_sheet_2023_2025#2,16.452.359.434.211,VND,9,VỐN CHỦ SỞ HỮU,Đọc trực tiếp mã 400 cột 31/12/2025
+HHS_income_statement_2023_2025#1,3.529.759.552.231,VND,10,Lợi nhuận sau thuế thu nhập doanh nghiệp,Đọc trực tiếp mã 60 cột Năm 2025
+HHS_income_statement_2023_2025#2,892.760.410.909,VND,10,Doanh thu thuần về bán hàng và cung cấp dịch vụ,Đọc trực tiếp mã 10 cột Năm 2025
+HHS_balance_sheet_2023_2025#4,630.381.462.738,VND,8,NỢ PHẢI TRẢ,Đọc trực tiếp mã 300 cột 31/12/2024
+HHS_balance_sheet_2023_2025#5,5.476.784.639.289,VND,8,TỔNG CỘNG NGUỒN VỐN,Đọc trực tiếp mã 440 cột 31/12/2024
+HHS_income_statement_2023_2025#4,571.225.175.340,VND,9,Doanh thu thuần về bán hàng và cung cấp dịch vụ,Đọc trực tiếp mã 10 cột Năm 2024
+HII_balance_sheet_2023_2025#2,1.927.949.143.940,VND,9,TỔNG CỘNG TÀI SẢN,
+HII_income_statement_2023_2025#3,7.206.209.389.479,VND,11,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ,
+HII_balance_sheet_2023_2025#4,899.068.522.375,VND,10,D. VỐN CHỦ SỞ HỮU,
+HII_income_statement_2023_2025#4,7.539.240.208.378,VND,11,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ,
+HII_income_statement_2023_2025#5,56.340.375.240,VND,11,18. Lợi nhuận sau thuế TNDN,
+HII_balance_sheet_2023_2025#1,1.892.722.127.504,VND,9,TỔNG CỘNG TÀI SẢN,
+HII_balance_sheet_2023_2025#3,963.417.728.374,VND,10,D. VỐN CHỦ SỞ HỮU,
+HII_income_statement_2023_2025#1,419.258.371.688,VND,11,5. Lợi nhuận gộp về bán hàng và cung cấp dịch vụ,
+HII_income_statement_2023_2025#2,7.881.596.432.722,VND,11,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ,
+KHP_balance_sheet_2023_2025#2,699.877.219.235,VND,8,D. VỐN CHỦ SỞ HỮU,
+KHP_balance_sheet_2023_2025#4,2.299.408.502.509,VND,8,TỔNG CỘNG NGUỒN VỐN (440 = 300 + 400),
+KHP_income_statement_2023_2025#4,6.205.324.513.409,VND,9,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ,
+KHP_balance_sheet_2023_2025#3,700.632.469.150,VND,10,D. VỐN CHỦ SỞ HỮU,
+KHP_income_statement_2023_2025#2,7.750.839.406.607,VND,11,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ,
+KHP_income_statement_2023_2025#3,56.711.602.531,VND,11,17. Lợi nhuận sau thuế thu nhập doanh nghiệp,
+KHP_balance_sheet_2023_2025#1,2.260.411.630.729,VND,10,TỔNG CỘNG TÀI SẢN (270 = 100 + 200),
+KHP_income_statement_2023_2025#1,7.118.614.609.836,VND,12,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ,
+KKC_balance_sheet_2023_2025#5,69.863.638.649,VND,7,TỔNG CỘNG TÀI SẢN (270 = 100 + 200),Đọc trực tiếp mã 270 cột Số cuối năm 2023
+KKC_income_statement_2023_2025#2,103.196.794.073,VND,9,Doanh thu thuần về bán hàng và cung cấp dịch vụ,Đọc trực tiếp mã 10 cột Năm nay 2023
+KKC_income_statement_2023_2025#4,5.628.220.930,VND,9,Lợi nhuận gộp về bán hàng và cung cấp dịch vụ,Đọc trực tiếp mã 20 cột Năm nay 2023
+KKC_balance_sheet_2023_2025#1,47.143.938.738,VND,8,NGUỒN VỐN CHỦ SỞ HỮU,Đọc trực tiếp mã 400 cột Số cuối năm 2024
+KKC_balance_sheet_2023_2025#2,78.325.390.581,VND,8,TỔNG CỘNG NGUỒN VỐN (440=300+400),Đọc trực tiếp mã 440 cột Số cuối năm 2024
+KKC_balance_sheet_2023_2025#6,78.325.390.581,VND,7,TỔNG CỘNG TÀI SẢN (270 = 100+200),Đọc trực tiếp mã 270 cột Số cuối năm 2024
+KKC_income_statement_2023_2025#1,88.587.513.537,VND,9,Doanh thu thuần về bán hàng và cung cấp dịch vụ (10= 01-02),Đọc trực tiếp mã 10 cột Năm nay 2024
+KKC_balance_sheet_2023_2025#3,60.063.012.233,VND,8,NỢ PHẢI TRẢ,Đọc trực tiếp mã 300 cột Số cuối năm 2025
+KKC_balance_sheet_2023_2025#4,115.280.647.706,VND,8,TỔNG CỘNG NGUỒN VỐN (440=300+400),Đọc trực tiếp mã 440 cột Số cuối năm 2025 sau khi phóng to và lọc màu dấu mộc đỏ
+KKC_income_statement_2023_2025#3,18.365.172.976,VND,9,Doanh thu thuần về bán hàng và cung cấp dịch vụ (10= 01-02),Đọc trực tiếp mã 10 cột Năm nay 2025
+HJS_balance_sheet_2023_2025#1,363.840.083.548,VND,9,TỔNG TÀI SẢN,
+HJS_income_statement_2023_2025#1,158.624.640.569,VND,11,Doanh thu thuần bán hàng và cung cấp dịch vụ,
+HJS_balance_sheet_2023_2025#2,321.976.075.569,VND,11,VỐN CHỦ SỞ HỮU,
+HJS_income_statement_2023_2025#2,149.000.069.681,VND,12,Doanh thu thuần bán hàng và cung cấp dịch vụ,
+HJS_income_statement_2023_2025#3,47.185.289.710,VND,12,Lợi nhuận sau thuế thu nhập doanh nghiệp,
+HJS_balance_sheet_2023_2025#3,315.531.296.359,VND,15,VỐN CHỦ SỞ HỮU,
+HJS_balance_sheet_2023_2025#4,357.537.280.688,VND,15,TỔNG NGUỒN VỐN,
+HJS_income_statement_2023_2025#4,121.980.043.247,VND,16,Doanh thu thuần bán hàng và cung cấp dịch vụ,
+NRC_balance_sheet_2023_2025#1,2.083.205.153.219,VND,9,TỔNG CỘNG TÀI SẢN,
+NRC_income_statement_2023_2025#3,4.628.774.256,VND,12,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ,
+NRC_balance_sheet_2023_2025#3,1.155.973.977.028,VND,11,D. VỐN CHỦ SỞ HỮU,
+NRC_income_statement_2023_2025#4,5.149.234.224,VND,12,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ,
+NRC_balance_sheet_2023_2025#2,1.970.302.668.286,VND,9,TỔNG CỘNG TÀI SẢN,
+NRC_balance_sheet_2023_2025#4,1.167.502.288.260,VND,11,D. VỐN CHỦ SỞ HỮU,
+NRC_income_statement_2023_2025#1,18.437.058.159,VND,12,5. Lợi nhuận gộp về bán hàng và cung cấp dịch vụ (20 = 10 -11),
+NRC_income_statement_2023_2025#2,91.607.976.368,VND,12,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ,
+LCG_balance_sheet_2023_2025#1,2.591.111.832.752,VND,11,NGUỒN VỐN CHỦ SỞ HỮU,Đọc trực tiếp mã 400 cột Số cuối năm 2024
+LCG_balance_sheet_2023_2025#2,6.019.865.872.228,VND,11,TỔNG CỘNG NGUỒN VỐN,Đọc trực tiếp mã 440 cột Số cuối năm 2024
+LCG_balance_sheet_2023_2025#6,6.019.865.872.228,VND,10,TỔNG CỘNG TÀI SẢN,Đọc trực tiếp mã 270 cột Số cuối năm 2024
+LCG_income_statement_2023_2025#1,2.817.129.128.166,VND,12,Doanh thu thuần về bán hàng và cung cấp dịch vụ,Đọc trực tiếp mã 10 cột Năm nay 2024
+LCG_balance_sheet_2023_2025#5,5.979.135.351.215,VND,9,TỔNG CỘNG TÀI SẢN,Đọc trực tiếp mã 270 cột Số cuối năm 2023
+LCG_income_statement_2023_2025#2,2.007.948.933.386,VND,11,Doanh thu thuần về bán hàng và cung cấp dịch vụ,Đọc trực tiếp mã 10 cột Năm nay 2023
+LCG_income_statement_2023_2025#4,285.169.375.630,VND,11,Lợi nhuận gộp về bán hàng và cung cấp dịch vụ,Đọc trực tiếp mã 20 cột Năm nay 2023
+LCG_balance_sheet_2023_2025#3,4.785.537.380.343,VND,8,NỢ PHẢI TRẢ,Đọc trực tiếp mã 300 cột 31/12/2025
+LCG_balance_sheet_2023_2025#4,7.567.257.304.379,VND,8,TỔNG CỘNG NGUỒN VỐN,Đọc trực tiếp mã 440 cột 31/12/2025
+LCG_income_statement_2023_2025#3,3.002.045.749.324,VND,9,Doanh thu thuần về bán hàng và cung cấp dịch vụ (10=01-02),Đọc trực tiếp mã 10 cột Năm 2025
+PGT_balance_sheet_2023_2025#1,38.433.378.384,VND,10,D. VỐN CHỦ SỞ HỮU (400 = 410 +430),
+PGT_balance_sheet_2023_2025#3,62.625.243.579,VND,10,TỔNG CỘNG NGUỒN VỐN (440 = 300 + 400),
+PGT_income_statement_2023_2025#3,22.772.448.051,VND,11,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ (10= 01-02),
+PGT_balance_sheet_2023_2025#4,25.090.738.228,VND,9,C. NỢ PHẢI TRẢ (300 = 310 + 330),
+PGT_balance_sheet_2023_2025#5,69.577.407.635,VND,10,TỔNG CỘNG NGUỒN VỐN (440 = 300 + 400),
+PGT_income_statement_2023_2025#4,36.226.259.588,VND,11,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ (10= 01-02),
+PGT_balance_sheet_2023_2025#2,52.846.873.148,VND,10,D. VỐN CHỦ SỞ HỮU (400 = 410 +430),
+PGT_income_statement_2023_2025#1,6.961.172.360,VND,11,18. Lợi nhuận sau thuế thu nhập doanh nghiệp (60= 50-51-52),
+PGT_income_statement_2023_2025#2,48.552.224.155,VND,11,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ (10= 01-02),
+TOT_balance_sheet_2023_2025#1,90.458.308.188,VND,9,D. VỐN CHỦ SỞ HỮU,
+TOT_balance_sheet_2023_2025#3,183.510.547.682,VND,9,TỔNG CỘNG NGUỒN VỐN,
+TOT_income_statement_2023_2025#3,248.428.898.783,VND,10,1. Doanh thu thuần từ cung cấp dịch vụ,
+TOT_balance_sheet_2023_2025#4,90.786.216.955,VND,11,C. NỢ PHẢI TRẢ,
+TOT_balance_sheet_2023_2025#5,226.080.351.207,VND,11,TỔNG CỘNG NGUỒN VỐN,Con dấu đỏ đè lên một phần số nhưng vẫn đọc rõ từng chữ số
+TOT_income_statement_2023_2025#4,255.129.524.908,VND,12,3. Doanh thu thuần từ cung cấp dịch vụ,
+TOT_balance_sheet_2023_2025#2,141.181.445.941,VND,10,VỐN CHỦ SỞ HỮU,
+TOT_income_statement_2023_2025#1,24.302.995.689,VND,11,Lợi nhuận sau thuế TNDN,
+TOT_income_statement_2023_2025#2,290.204.840.421,VND,11,Doanh thu thuần về cung cấp dịch vụ,
+SHI_balance_sheet_2023_2025#3,9.453.438.472.289,VND,8,TỔNG CỘNG TÀI SẢN,Đọc trực tiếp mã 270 cột Số cuối năm 2024
+SHI_income_statement_2023_2025#2,11.257.066.116.591,VND,11,Doanh thu thuần về bán hàng và cung cấp dịch vụ,Đọc trực tiếp mã 10 cột Năm nay 2024
+SHI_income_statement_2023_2025#3,951.312.250.317,VND,11,Lợi nhuận gộp về bán hàng và cung cấp dịch vụ,Đọc trực tiếp mã 20 cột Năm nay 2024
+SHI_balance_sheet_2023_2025#1,5.574.367.496.271,VND,10,NỢ PHẢI TRẢ,Đọc trực tiếp mã 300 cột Số cuối năm 2023
+SHI_balance_sheet_2023_2025#2,7.581.785.262.691,VND,11,TỔNG CỘNG NGUỒN VỐN,Đọc trực tiếp mã 440 cột Số cuối năm 2023
+SHI_income_statement_2023_2025#1,9.605.345.279.055,VND,12,Doanh thu thuần về bán hàng và cung cấp dịch vụ,Đọc trực tiếp mã 10 cột Năm nay 2023
+SHI_balance_sheet_2023_2025#4,10.301.375.034.787,VND,8,TỔNG CỘNG TÀI SẢN,Đọc trực tiếp mã 270 cột Số cuối năm 2025
+SHI_income_statement_2023_2025#4,11.764.700.928.686,VND,11,Doanh thu thuần về bán hàng và cung cấp dịch vụ,Đọc trực tiếp mã 10 cột Năm nay 2025
+TTT_balance_sheet_2023_2025#1,482.305.069.257,VND,8,TỔNG CỘNG TÀI SẢN,
+TTT_income_statement_2023_2025#3,141.588.102.355,VND,10,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ,
+TTT_balance_sheet_2023_2025#3,445.436.545.876,VND,10,B. NGUỒN VỐN CHỦ SỞ HỮU,
+TTT_income_statement_2023_2025#4,124.434.586.569,VND,11,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ,
+TTT_income_statement_2023_2025#5,26.282.262.506,VND,11,16. Lợi nhuận sau thuế TNDN,
+TTT_balance_sheet_2023_2025#2,508.554.137.727,VND,8,TỔNG CỘNG TÀI SẢN,
+TTT_balance_sheet_2023_2025#4,475.994.080.903,VND,9,B. NGUỒN VỐN CHỦ SỞ HỮU,
+TTT_income_statement_2023_2025#1,35.603.318.167,VND,10,5. Lợi nhuận gộp về bán hàng và cung cấp dịch vụ,
+TTT_income_statement_2023_2025#2,154.347.845.157,VND,10,3. Doanh thu thuần về bán hàng và cung cấp dịch vụ,
