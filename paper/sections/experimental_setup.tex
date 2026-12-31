@@ -1,5 +1,6 @@
 % Owner: Nhân (Data) + Long (Generators and configuration) + Trang (Labels and metrics)
-% Data part v0.4 (01/01/2027, #33): cut for the 4-page limit; details moved to Appendix "Data". Sources: data/audit/D2_source_decision.md,
+% Data part v0.4 (01/01/2027, #33): cut for the 4-page limit; details moved to the Appendix.
+% Sources: data/audit/D2_source_decision.md,
 % D4_audit_note.md, docs/G2_PDF_SPOTCHECK.md, src/data/{generate_gold_qa,g2_gold,build_u_stress}.py.
 % Counts: main after PR #83: data/splits/g2_ticker_split.json v1.1, data/gold/g2/{g2_report,
 % pdf_spotcheck_report,u_report}.json; checked cells per split: pdf_spotcheck_done.csv, kept tables.
@@ -29,12 +30,12 @@ Gold answers, formulas and evidence cells come from a script that shares no code
 All accounting identities we test hold, but the provider may have derived totals itself, so every gold evidence cell is also compared with the audited report in PDF.
 In a first pass, an LLM (Claude) that could see the source values read the reports, and 264 of 270 cells match.
 We drop three companies: one with all six mismatches, whose fiscal year ends in September, and two whose reports switch between separate and consolidated scope.
-A second LLM (GPT-6.2), shown no values, then re-read the 141 remaining TEST cells; all agree with the source and the first pass.
+A second LLM (GPT-6.2), shown neither the source values nor the first readings, then re-read the 141 remaining TEST cells; all agree with the source and the first pass.
 
 \paragraph{Splits and missing evidence.}
-We split by company (Table~\ref{tab:data}); DEV includes our pilot companies, and nothing is run on TEST before the method and configurations are frozen.
+We split by company (Table~\ref{tab:data}); DEV includes our pilot companies and was used to develop prompts and rules, and nothing is run on TEST before the method and configurations are frozen.
 To test abstention, a separate set U derives two cases from each question: one hides an operand cell and the cells from which identities could recover it, the other hides the operand's whole year.
-The expected verdict is \code{ABSTAIN} unless the candidate contains an independent error.
+The expected verdict is \code{ABSTAIN} unless the candidate contains an independent error; U is reported separately.
 
 \begin{table}[t]
   \centering\small
