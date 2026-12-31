@@ -78,3 +78,13 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
 - **Summary of the Proposed Method** (course item 8) is a draft; credits as in Method.
 - **`\pending`** is now defined in `main.tex`, so every section can use it; the `\providecommand` in `experimental_setup.tex` is then a no-op. Before submission, `grep -rn '\\pending{' paper/sections` must find nothing: comments write `\pending` without a brace so they do not match.
 - **Length.** With Results and the two Experimental Setup placeholders still empty, the main text already reaches the middle of page 5 (about 4.5 pages). Results need about 1 page, so about 1.5 pages must be cut when the paper is assembled.
+
+## Notes on the Introduction and Problem cut (31/12/2026)
+
+- **Introduction v0.3:** from about 620 to about 490 words (after the review of #95: XBRL, accounting identities in contribution (i)).
+  - The contributions are three and inline: the comparison and the error analysis are merged.
+  - The details on VeriFin, FinGround and FinVerify are left to Related Work.
+- **Problem v0.3:** from about 540 to about 470 words, Table 1 included.
+  - Input and Output are merged; Constraints is folded into them and into Validity; Scope is shorter.
+  - No rule changed.
+- **Effect:** the whole PDF goes from 8 to 7 pages, and Method now starts in the middle of column 2 on page 2. With Results still empty, the main text ends around the top of page 5, so Results and the remaining sections must fit in about one page.
