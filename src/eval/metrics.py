@@ -292,6 +292,7 @@ def evaluate(labels: list[dict], cands: dict[str, Candidate], outputs: list[Veri
     report = {"tables": _metric_tables(groups), "numeric_only": _metric_tables(numeric),
               "candidate_counts": candidate_counts(_counted_candidates(labels, cands, meta)),
               "no_answer_verdicts": {table: {} for table in ("main", "scope_unverified", "U")},
+              # kept for a stable schema: a missing output now stops the evaluation above (D-07 point 5)
               "excluded_outputs": dict(excluded), "missing_outputs": {}}
     for (table, verifier, model), verdicts in sorted(no_answer.items()):
         report["no_answer_verdicts"][table].setdefault(verifier, {})[model] = {v: verdicts[v] for v in VERDICTS}

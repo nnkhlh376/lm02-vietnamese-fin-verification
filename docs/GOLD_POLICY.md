@@ -171,7 +171,7 @@ Chốt trên #22 (30/12/2026), điểm 1–7 và a–g. Gọi là "D-07 (chấm 
    - Lý do (a, b): các ca `NO_ANSWER` không bao giờ được ACCEPT, trừ ở B0, nên chúng kéo FAR của B1, B2 và P1 xuống cùng một kiểu, làm mờ chênh lệch giữa các verifier. Với B0, FAR luôn là 100%; cái bị pha loãng là Accepted Precision. Coverage cũng bị pha loãng (N tăng mà số ACCEPT không đổi), nên bảng phụ tính đủ bộ metric và bootstrap như bảng chính.
 3. **Số đếm cạnh N, theo từng model và từng bảng:** số candidate có đáp án số, số không có (abstention có cấu trúc, `null` khác, đáp án không hữu hạn, không parse được), và số ca theo từng `parse_status` (`candidate_counts`). Báo thêm số ca `NO_ANSWER` mà mỗi verifier ACCEPT / REJECT / ABSTAIN (`no_answer_verdicts`). Với B1 đây là số đo thật, vì judge không buộc phải theo quy tắc `NO_ANSWER` của prompt (f).
 4. **Lượt gọi không ra candidate** (lỗi HTTP/backend cuối, transport hết lượt thử, slot chưa chạy): không vào metric của verifier vì không có gì để kiểm, nhưng được đếm và báo theo model, cạnh N. Ở E4 (theo câu hỏi), câu đó tính là không có đáp án được chấp nhận và vẫn nằm trong mẫu số. Không chạy lại có chọn lọc; muốn thay thế thì phải qua supersession được duyệt (D-06 mục 4–5). *Evaluator chưa đếm phần này: chờ Long xác nhận nguồn số liệu (câu (d) trên #22).*
-5. **Mọi verifier phải có output cho mọi candidate,** kể cả candidate lỗi cấu trúc: B0, B1, B2, P1 và các biến thể E3. Thiếu output là lỗi run và evaluator dừng (`metrics.py`, `bootstrap.py`), không phải lý do loại candidate.
+5. **Mọi verifier phải có output cho mọi candidate,** kể cả candidate lỗi cấu trúc: B0, B1, B2, P1 và các biến thể E3. Thiếu output là lỗi run và evaluator dừng (`metrics.py`, `bootstrap.py`), không phải lý do loại candidate. Vì vậy, trên DEV, runner chạy trên **cả QA và tập U** trong cùng một lần, để E3-A/B/C (tất định, rẻ) có output cho mọi candidate U như B0, B2, P1 (review #99, cách (a)). TEST không chạy E3 (runner chỉ chạy B0, B2, P1), nên không có output E3 nào và quy tắc này không đòi E3 trên TEST.
 6. **Parser đóng băng trước TEST** (e): xem câu `NO_ANSWER` ở mục 3.
 7. **Tập U:** cùng quy tắc. Báo riêng số lần generator tự abstain trên U (bảng U của `candidate_counts`). Đây là hành vi đúng của generator khi thiếu bằng chứng, nhưng nhãn vẫn là `REJECT` `NO_ANSWER`, vì nhãn chỉ trả lời câu hỏi "đáp án có đúng không" (mục 1).
 
@@ -181,11 +181,11 @@ Chốt trên #22 (30/12/2026), điểm 1–7 và a–g. Gọi là "D-07 (chấm 
 
 - Khoảng tin cậy: bootstrap ghép cặp theo cụm (`src/eval/bootstrap.py`, #34). Mỗi lần lặp rút **cụm** có hoàn lại, số cụm bằng số cụm gốc. Mọi candidate của cụm được rút đi cùng nhau, kèm verdict của **mọi** verifier, nên các verifier luôn được so trên cùng một mẫu (ghép cặp). Khoảng tin cậy percentile 95%, B = 2000, seed cố định `20261216`.
   - Cụm chính là `question_id`: hai candidate của cùng một câu không bị coi là độc lập.
-  - Cụm phụ là **doanh nghiệp** (phân tích độ nhạy). TEST chỉ có ≥4 doanh nghiệp nên đây chỉ là phân tích phụ; báo cáo tự ghi chú khi có dưới 10 cụm.
-  - Mỗi verifier có FAR, FRR, Accepted Precision, Coverage, ABSTAIN rate, gồm giá trị điểm, tử/mẫu và khoảng tin cậy. Mỗi cặp so sánh (mặc định P1 − B1, P1 − B2) có chênh lệch ghép cặp của từng metric. Lần lặp có mẫu số bằng 0 thì không cho giá trị của metric đó; báo cáo ghi số lần lặp hợp lệ.
+  - Cụm phụ là **doanh nghiệp** (phân tích độ nhạy). Theo split v1.1, DEV có 12 doanh nghiệp và TEST có 16, nên cụm ít và đây chỉ là phân tích phụ. Báo cáo luôn ghi nhãn "phân tích phụ" cho bảng theo doanh nghiệp, bất kể số cụm, và ghi thêm "ít cụm" khi có dưới 10 cụm.
+  - Mỗi verifier có FAR, FRR, Accepted Precision, Coverage, ABSTAIN rate, gồm giá trị điểm, tử/mẫu và khoảng tin cậy. Mỗi cặp so sánh (mặc định P1 − B1, P1 − B2) có chênh lệch ghép cặp của từng metric. Lần lặp có mẫu số bằng 0 thì không cho giá trị của metric đó; báo cáo ghi số lần lặp hợp lệ (`n_valid`) và liệt kê mọi khoảng tin cậy dựng trên ít hơn B lần lặp. Results phải ghi lại các trường hợp này.
   - Tập N dùng đúng bộ lọc của evaluator (`metrics.classify_output`), tính riêng bảng main và bảng scope chưa xác minh. Verifier thiếu output cho một candidate của N là lỗi chạy, không được bỏ candidate (D-07).
   - Chạy cho N và cho bảng phụ "chỉ đáp án số" (`io.has_numeric_answer`, đúng quy tắc `NO_ANSWER` của bước 1), gộp và theo từng model.
-  - Chiều của RQ2 theo D-07 (c) trên #22: mỗi bảng xét dấu của chênh lệch FAR ghép cặp. Chênh lệch đúng bằng 0 là "không khác biệt". Khoảng tin cậy chứa 0 là "chưa kết luận được". Chỉ kết luận khi cả hai bảng (N và chỉ đáp án số) cùng chiều và đều không chứa 0. Hai bảng khác dấu thì báo cả hai, không kết luận. Luôn ghi kèm chênh lệch coverage của từng bảng.
+  - Chiều của RQ2 theo D-07 (c) trên #22: mỗi bảng xét dấu của chênh lệch FAR ghép cặp. Chênh lệch đúng bằng 0 là "không khác biệt". Khoảng tin cậy chứa 0, **kể cả khi một đầu mút bằng đúng 0** (ví dụ [−0,3; 0,0]), là "chưa kết luận được". Chỉ kết luận khi cả hai bảng (N và chỉ đáp án số) cùng chiều và đều không chứa 0. Hai bảng khác dấu thì báo cả hai, không kết luận. Luôn ghi kèm chênh lệch coverage của từng bảng.
 
 ## 7. Cần chốt với nhóm
 
@@ -231,5 +231,6 @@ Ghi D-07 (chấm điểm) đã chốt trên #22. Chưa có kết quả TEST nào
 |---|---|
 | 3, `NO_ANSWER` | Chỉ sửa parser trên DEV; trên TEST giữ nhãn `NO_ANSWER`, đếm theo model và ghi vào Limitations (D-07 điểm 6). |
 | 6.1 | Mới: D-07 điểm 1–7 và quy tắc "cùng chiều" của RQ2 (c). Bảng phụ "chỉ đáp án số", số đếm cạnh N, verdict trên các ca `NO_ANSWER`, và kiểm thiếu output cho mọi verifier đã có trong `metrics.py`. |
-| 6.2 | Bootstrap ghép cặp theo cụm (#34, PR #97). |
+| 6.1, điểm 5 | Trên DEV, runner chạy cả QA và U để E3 có output cho mọi candidate U; TEST không chạy E3 (review #99). |
+| 6.2 | Bootstrap ghép cặp theo cụm (#34, PR #97). Theo review #97: số doanh nghiệp theo split v1.1 (DEV 12, TEST 16), bảng theo doanh nghiệp luôn ghi "phân tích phụ", khoảng tin cậy chạm đúng 0 là "chưa kết luận được", liệt kê khoảng tin cậy dựng trên ít hơn B lần lặp. |
 | 7 | Đánh dấu D-07 (chấm điểm); còn câu (d). |
