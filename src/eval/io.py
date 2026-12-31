@@ -219,6 +219,13 @@ class Candidate:
         return SCALE_FACTORS.get(self.claimed_scale, 1.0)
 
 
+def has_numeric_answer(cand: Candidate) -> bool:
+    """A finite numeric answer from a parse OK (else NO_ANSWER: GOLD_POLICY step 1, D-07).
+
+    The one definition shared by the labeler and the "numeric answers only" table."""
+    return cand.parse_status == "OK" and cand.parsed_answer is not None and math.isfinite(cand.parsed_answer)
+
+
 def _candidate_kind(rec: dict) -> str:
     kind = rec.get("candidate_kind")
     if kind in ("natural", "mock"):

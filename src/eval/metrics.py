@@ -162,6 +162,34 @@ def _operational_report(outputs, tracked) -> dict:
     return {"totals": totals, "tables": _by_table(tracked, lambda _, rows: operational_counts(rows))}
 
 
+def classify_output(out: VerifierOutput, lab: dict | None, cand: Candidate | None, meta: dict) -> tuple[str | None, str | None]:
+    """(table, None) for an output that is counted, or (None, why it is left out).
+
+    The one rule for the counted set N, shared by ``evaluate`` and ``src.eval.bootstrap``."""
+    if lab is None or cand is None:
+        return None, "no_label_or_candidate"
+    if out.question_id != cand.question_id or lab["question_id"] != cand.question_id:
+        return None, "question_id_mismatch"
+    if out.candidate_cache_key and cand.cache_key and out.candidate_cache_key != cand.cache_key:
+        return None, "cache_key_mismatch"
+    if cand.kind != "natural":
+        return None, "mock"
+    if lab["gold_verdict"] is None:
+        return None, "review_required"
+    q = meta.get(cand.question_id)
+    if q is None:
+        return None, "no_question_meta"
+    if lab["eval_set"] == "U":
+        table = "U"
+    elif q["verification_level"] == UNVERIFIED_LEVEL:
+        table = "scope_unverified"
+    else:
+        table = "main"
+    if table != "U" and lab["gold_verdict"] not in ("ACCEPT", "REJECT"):
+        return None, "bad_main_label"
+    return table, None
+
+
 def evaluate(labels: list[dict], cands: dict[str, Candidate], outputs: list[VerifierOutput], meta: dict) -> dict:
     lab_by_id = {lab["candidate_id"]: lab for lab in labels}
     excluded = Counter()
@@ -171,33 +199,9 @@ def evaluate(labels: list[dict], cands: dict[str, Candidate], outputs: list[Veri
     for out in outputs:
         lab = lab_by_id.get(out.candidate_id)
         cand = cands.get(out.candidate_id)
-        if lab is None or cand is None:
-            excluded["no_label_or_candidate"] += 1
-            continue
-        if out.question_id != cand.question_id or lab["question_id"] != cand.question_id:
-            excluded["question_id_mismatch"] += 1
-            continue
-        if out.candidate_cache_key and cand.cache_key and out.candidate_cache_key != cand.cache_key:
-            excluded["cache_key_mismatch"] += 1
-            continue
-        if cand.kind != "natural":
-            excluded["mock"] += 1
-            continue
-        if lab["gold_verdict"] is None:
-            excluded["review_required"] += 1
-            continue
-        q = meta.get(cand.question_id)
-        if q is None:
-            excluded["no_question_meta"] += 1
-            continue
-        if lab["eval_set"] == "U":
-            table = "U"
-        elif q["verification_level"] == UNVERIFIED_LEVEL:
-            table = "scope_unverified"
-        else:
-            table = "main"
-        if table != "U" and lab["gold_verdict"] not in ("ACCEPT", "REJECT"):
-            excluded["bad_main_label"] += 1
+        table, why = classify_output(out, lab, cand, meta)
+        if table is None:
+            excluded[why] += 1
             continue
         pair = (lab["gold_verdict"], out.verdict)
         groups[(table, out.verifier_id, cand.model_id)].append(pair)
