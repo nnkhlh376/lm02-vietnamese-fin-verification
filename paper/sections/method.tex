@@ -107,9 +107,6 @@ All rules, tolerances and versions (P1 v1.0, Question Specification v1.0, B2 v1.
 \subsection{Implementation}
 \label{sec:implementation}
 
-% Long, draft v0.1 (31/12/2026). Sources: docs/GENERATION_POLICY.md sections 2-3, docs/ISSUE_23_B1.md
+% Long, draft v0.2 (01/01/2027). Sources: docs/GENERATION_POLICY.md sections 2-3, docs/ISSUE_23_B1.md
 % sections 1 and 5, src/verifiers/runner.py (#30). Models and settings are in Experimental Setup.
-Generation and verification are separate stages.
-The candidates of each generator are frozen before any verifier runs, and every verifier reads the same question, table and candidate, identified by hash, so differences between verdicts come from the verifiers alone.
-B0, B2 and P1 are deterministic Python programs that run offline on the frozen files; the replies of B1 are frozen in the same way.
-If B1 gives no usable reply, we count the case as \code{ABSTAIN} and report how often this happens.
+B0, B2 and P1 are deterministic programs that run offline on the frozen candidates; the replies of B1 are frozen the same way, and a case without a usable B1 reply counts as \code{ABSTAIN} and is reported separately.

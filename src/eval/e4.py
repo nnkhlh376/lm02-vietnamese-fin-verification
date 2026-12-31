@@ -19,8 +19,10 @@ Rates, all over N:
   incorrect_accepted the user is shown a wrong or unsupported answer
   accepted           the sum of both (a label still open is in neither)
 
-"generator" holds what does not depend on the verifier: the parse statuses, and the share of
-correct answers before verification. Main, scope-unverified (SOURCE_A_ONLY) and U questions
+"generator" holds what does not depend on the verifier: the parse statuses, the answer forms
+(``io.answer_form``, as in ``candidate_counts`` of E1), how often the generator abstained by
+itself (D-07, point 7), and the share of correct answers before verification. That share is
+null for U: no U label is ACCEPT, so it could only be 0. Main, scope-unverified (SOURCE_A_ONLY) and U questions
 stay apart as in the other tables, and "ALL" adds the question counts of all generators.
 
 The evaluation stops when a candidate has no label, a verifier misses a candidate, or two runs
@@ -44,9 +46,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from src.eval.io import (
+    ANSWER_FORMS,
     Candidate,
     VerifierOutput,
     _sha256,
+    answer_form,
     load_frozen_run,
     load_question_meta,
     load_verifier_outputs,
@@ -71,7 +75,7 @@ class Run:
     model_id: str
     assigned: tuple[str, ...]
     candidates: Mapping[str, Candidate]  # question_id -> candidate; a question without one is absent
-    source: Mapping[str, str]
+    source: Mapping[str, str | int]
 
 
 def load_run(spec: str) -> Run:
@@ -93,9 +97,14 @@ def load_run(spec: str) -> Run:
         raise ValueError(f"{run_dir}: candidates and assigned questions do not match one to one")
     if any(c.model_id != identity["model_id"] for c in cands):
         raise ValueError(f"{run_dir}: a candidate names another model than the manifest")
+    # D-07, point 4: every assigned question without a candidate is a counted final failure.
+    stats = manifest["stats"]
+    failed = {name: stats[name] for name in ("backend_failed_inputs", "transport_exhausted_inputs")}
+    if (stats["assigned"], stats["responses"]) != (len(assigned), len(cands)) or sum(failed.values()) != len(assigned) - len(cands):
+        raise ValueError(f"{run_dir}: the manifest counts do not match its assigned questions and candidates")
     return Run(identity["model_id"], assigned, by_question, {
         "run_id": identity["run_id"], "dataset_version": identity["dataset_version"], "model_id": identity["model_id"],
-        "namespace": manifest["namespace"], "manifest_hash": _sha256(blob),
+        "namespace": manifest["namespace"], "manifest_hash": _sha256(blob), "assigned": len(assigned), **failed,
     })
 
 
@@ -134,11 +143,14 @@ def _summary(table: str, rows: Sequence[tuple[str, bool]]) -> dict:
     }
 
 
-def _generator(rows: Sequence[tuple[Candidate | None, Mapping | None]]) -> dict:
+def _generator(table: str, rows: Sequence[tuple[Candidate | None, Mapping | None]]) -> dict:
     correct = sum(label is not None and label["gold_verdict"] == "ACCEPT" for _, label in rows)
+    forms = Counter(answer_form(c) for c, _ in rows if c)
     return {
         "N": len(rows),
-        "correct": ratio(correct, len(rows)),
+        "correct": None if table == "U" else ratio(correct, len(rows)),
+        "self_abstained": ratio(forms["structured_abstention"], len(rows)),
+        "answer_forms": {form: forms[form] for form in ANSWER_FORMS},
         "parse_status": dict(sorted(Counter(c.parse_status if c else "NO_CANDIDATE" for c, _ in rows).items())),
     }
 
@@ -193,7 +205,7 @@ def evaluate(runs: Sequence[Run], labels: Iterable[Mapping], outputs: Iterable[V
             if not own:
                 continue
             pairs = [(c, label_of[c.candidate_id] if c else None) for c in own]
-            report["generator"].setdefault(table, {})[model] = _generator(pairs)
+            report["generator"].setdefault(table, {})[model] = _generator(table, pairs)
             for verifier in sorted(verdicts):
                 rows = []
                 for cand, lab in pairs:
@@ -226,10 +238,11 @@ def to_markdown(report: dict) -> str:
         if table not in report["generator"]:
             continue
         lines += [f"## {TITLES[table]}", "",
-                  _row(["Model", "N", "Đúng trước khi kiểm", "Trạng thái parse"]), _row(["---"] * 4)]
+                  _row(["Model", "N", "Đúng trước khi kiểm", "Generator tự abstain", "Trạng thái parse"]), _row(["---"] * 5)]
         for model, g in report["generator"][table].items():
             status = ", ".join(f"{name} {count}" for name, count in g["parse_status"].items())
-            lines.append(_row([model, g["N"], _fmt(g["correct"]), status]))
+            correct = "—" if g["correct"] is None else _fmt(g["correct"])
+            lines.append(_row([model, g["N"], correct, _fmt(g["self_abstained"]), status]))
         header = ["Verifier", "Model", "N", "Đúng và được nhận / N", "Không đúng mà được nhận / N",
                   *(COLUMNS[name] for name in OUTCOMES[table]), "Lỗi vận hành (trong ABSTAIN)"]
         lines += ["", _row(header), _row(["---"] * len(header))]

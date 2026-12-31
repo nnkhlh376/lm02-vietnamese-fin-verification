@@ -354,13 +354,17 @@ def test_pinned_constants_cover_432_assignments():
 def test_recorded_approval_is_the_reviewed_decision():
     assert run_generation.G2_DEV_APPROVAL == {
         "d05_approval_ref": ("https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85"
-                             "#issuecomment-8208981658"),
-        "custodian": "Linh", "min_parsed_ok": 324,
+                             "#issuecomment-8227504683"),
+        "custodian": "Linh", "min_parsed_ok": 324, "max_budget_exceptions": {QA: 3, U: 7},
         "prompt_hash": "sha256:2a80e41654adaeddfdcad2ecd18a1def9f51b2b65b6bb338382fd7573b8e5255",
         "source_sha256": {QA: "sha256:592416d9a736b9ef5a80ea160ca196d6ede65f4b36692fa393b055bc18470a03",
                           U: "sha256:964fe6613948a98a0c8eb4a9fc9d95ed47b37654a660168c0d03c0e8a36dadf6"},
     }
     assert run_generation._require_g2_approval() is run_generation.G2_DEV_APPROVAL
+    # The approved rate is 5% of each preflight, rounded down.
+    assert {split: run_generation._budget_limit(run_generation.G2_DEV_APPROVAL, split) for split in G2_DEV_SPLITS} == {
+        split: item.assigned * 5 // 100 for split, item in G2_DATASETS.items()
+    }
 
 
 def test_no_real_g2_command_starts_without_a_recorded_approval(small_dev, monkeypatch, tmp_path, capsys):
@@ -417,7 +421,6 @@ def _preflight(root, capsys, expected=0, *, split=U, run_id="budget"):
 
 
 def test_strict_rule_stays_in_force_without_an_approved_limit(small_dev, ollama, monkeypatch, tmp_path, capsys):
-    assert "max_budget_exceptions" not in run_generation.G2_DEV_APPROVAL
     _approve(monkeypatch, min_parsed_ok=1)
     _truncate(ollama, _questions(U, 1)[0])
     manifest, _ = _preflight(tmp_path, capsys, 1)
@@ -433,6 +436,26 @@ def test_bounded_truncation_is_a_recorded_parse_failure(small_dev, ollama, monke
     assert [row["parse_status"] for row in rows] == ["TRUNCATED", "OK", "OK"]
     assert rows[0]["raw_output"] == LOOP and rows[0]["parsed_answer"] is None
     assert manifest["stats"]["assigned"] == 3 and manifest["stats"]["by_parse_status"]["OK"] == 2
+
+
+@pytest.mark.parametrize(("split", "limit"), [(QA, 3), (U, 7)])
+def test_recorded_limits_hold_on_full_rosters(ollama, split, limit, monkeypatch, tmp_path, capsys):
+    count = G2_DATASETS[split].assigned
+    approved = run_generation.G2_DEV_APPROVAL["max_budget_exceptions"]
+    _install(monkeypatch, tmp_path, QA, _records(QA, 72))
+    _install(monkeypatch, tmp_path, U, _records(U, 144))
+    _install_split(monkeypatch, tmp_path, SPLIT_MAP)
+    _approve(monkeypatch, min_parsed_ok=324, max_budget_exceptions=approved)
+    questions = _questions(split, count)
+    _truncate(ollama, *questions[:limit])
+    manifest, rows = _preflight(tmp_path, capsys, split=split, run_id="at-limit")
+    assert manifest["stop_reason"] is None and len(rows) == manifest["stats"]["assigned"] == count
+    assert manifest["stats"]["by_parse_status"] == {
+        "OK": count - limit, "PARSE_ERROR": 0, "SCHEMA_INVALID": 0, "TRUNCATED": limit, "EMPTY": 0,
+    }
+    _truncate(ollama, questions[limit])
+    manifest, _ = _preflight(tmp_path, capsys, 1, split=split, run_id="over-limit")
+    assert manifest["stop_reason"] == "output_budget_exceptions_exceeded"
 
 
 @pytest.mark.parametrize("finished", [769, 1000, 1024])
@@ -703,6 +726,7 @@ def test_template_cannot_authorize_a_run(small_dev, monkeypatch, tmp_path, capsy
     template = strict_json(blob.decode("utf-8"))
     assert template["version"] == "official_run_registry/3-template"
     assert template["d05_approval_ref"] is template["custodian"] is template["acceptance"]["min_parsed_ok"] is None
+    assert template["acceptance"] == {"assigned": 432, "min_parsed_ok": None, "max_budget_exceptions": None}
     assert template["prompt_hash"] == input_builder.prompt_hash(G2_PROMPT_VERSION)
     assert template["model_digests"] == MODEL_DIGESTS and len(template["runs"]) == 4
     _approve(monkeypatch, min_parsed_ok=1)

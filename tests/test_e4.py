@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -71,10 +72,26 @@ def test_every_assigned_question_is_counted_once(case):
     for by_verifier in report["tables"].values():
         for by_model in by_verifier.values():
             assert all(sum(m["outcomes"].values()) == m["N"] for m in by_model.values())
+    forms = {"numeric_answer": 4, "structured_abstention": 0, "other_null_answer": 0, "non_finite_answer": 0, "unparsed": 0}
     assert report["generator"]["main"]["m1"] == {
-        "N": 5, "correct": {"num": 2, "den": 5, "value": 0.4}, "parse_status": {"NO_CANDIDATE": 1, "OK": 4}}
+        "N": 5, "correct": {"num": 2, "den": 5, "value": 0.4}, "self_abstained": {"num": 0, "den": 5, "value": 0.0},
+        "answer_forms": forms, "parse_status": {"NO_CANDIDATE": 1, "OK": 4}}
     text = e4.to_markdown(report)
     assert "Không có candidate" in text and "0.200 (1/5)" in text and "mock" not in text
+
+
+def test_generator_abstentions_on_u_are_counted_apart(case):
+    """D-07, point 7. Same rule as candidate_counts of E1: a bare null answer is not a structured abstention."""
+    runs, labels, outputs = case
+    u1, u2 = (runs[1].candidates[q] for q in ("U1", "U2"))
+    runs[1] = replace(runs[1], candidates={**runs[1].candidates, "U1": replace(u1, parsed_answer=None, claimed_unit="UNKNOWN"),
+                                           "U2": replace(u2, parsed_answer=None)})
+    labels[-2] = label("m2-U1", "REJECT", "U")  # NO_ANSWER
+    report = e4.evaluate(runs, labels, outputs, META)
+    u = report["generator"]["U"]["m2"]
+    assert u["self_abstained"] == {"num": 1, "den": 2, "value": 0.5} and u["answer_forms"]["other_null_answer"] == 1
+    assert u["correct"] is None and u["parse_status"] == {"OK": 2}
+    assert "| m2 | 2 | — | 0.500 (1/2) | OK 2 |" in e4.to_markdown(report)
 
 
 def test_a_run_without_any_candidate_still_counts(case):
@@ -199,7 +216,22 @@ def test_a_run_must_be_pinned_and_complete(tmp_path, mock_case):
     path, _, digest = mock_case[0].rpartition("=")
     run = e4.load_run(f"{path}={digest}")
     assert len(run.assigned) == 3 and len(run.candidates) == 2 and run.source["manifest_hash"] == digest
+    assert {k: run.source[k] for k in ("assigned", "backend_failed_inputs", "transport_exhausted_inputs")} == {
+        "assigned": 3, "backend_failed_inputs": 1, "transport_exhausted_inputs": 0}
     with pytest.raises(ValueError, match="expects DIR"):
         e4.load_run(path)
     with pytest.raises(ValueError, match="manifest SHA-256"):
         e4.load_run(f"{path}=sha256:{'0' * 64}")
+
+
+def test_manifest_counts_must_explain_every_missing_candidate(tmp_path, mock_case):
+    """The no-candidate slots of E4 are the final failures of the manifest (D-07, point 4)."""
+    frozen = Path(mock_case[0].rpartition("=")[0])  # read-only, so the edited manifests go to a copy
+    path = tmp_path / "edited" / "MANIFEST.json"
+    path.parent.mkdir()
+    (path.parent / "candidates.jsonl").write_bytes((frozen / "candidates.jsonl").read_bytes())
+    manifest = json.loads((frozen / "MANIFEST.json").read_text(encoding="utf-8"))
+    for change in ({"backend_failed_inputs": 0}, {"responses": 3}, {"assigned": 2}):
+        path.write_text(json.dumps({**manifest, "stats": {**manifest["stats"], **change}}), encoding="utf-8")
+        with pytest.raises(ValueError, match="manifest counts"):
+            e4.load_run(f"{path.parent}={sha256(path.read_bytes())}")
