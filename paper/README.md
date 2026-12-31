@@ -21,7 +21,7 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
 | File | Owner | Content |
 |---|---|---|
 | `sections/abstract.tex`, `introduction.tex`, `problem.tex`, `conclusion.tex` | Linh | problem, RQs, contributions, conclusion; course items 8 and 9 are at the end of `conclusion.tex` |
-| `sections/method.tex` | Linh (3.1–3.6), Long (Implementation) | draft v0.1 done |
+| `sections/method.tex` | Linh (4.1–4.4), Long (4.5 Implementation) | v0.4 (01/01), cut for the page limit |
 | `sections/introduction.tex`, `problem.tex` | Linh | draft v0.2 (26/12) |
 | `sections/related_work.tex`, `results.tex` | Trang | |
 | `sections/experimental_setup.tex` | Nhân (data), Long (models, config), Trang (metrics) | data part v0.4 (01/01), cut for the page limit |
@@ -90,3 +90,9 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
   - Input and Output are merged; Constraints is folded into them and into Validity; Scope is shorter.
   - No rule changed.
 - **Effect:** the whole PDF goes from 8 to 7 pages, and Method now starts in the middle of column 2 on page 2. With Results still empty, the main text ends around the top of page 5, so Results and the remaining sections must fit in about one page.
+
+## Notes on the Method cut (01/01/2027)
+
+- **Method v0.4:** prose from about 790 to about 650 words (figure unchanged); Experimental Setup now starts on page 3. Nothing about the method changed. Dropped from the main text because Appendix A or B already has them: the codes `UNDEFINED_BASE_ZERO`, `WRONG_UNIT_TYPE`, `NO_ANSWER`, `PROGRAM_NOT_GROUNDED` by name, the tolerance values, the "B so với A / từ A đến B" rule and the `(c-b)/b x 100` example.
+- **Implementation (4.5)** is untouched, so #94 (Long) still applies.
+- **Introduction, contribution (i):** the TODO after #31 is resolved: the report values were read by an LLM, and the TEST cells a second time by another LLM blind to the source values (#96), as in Experimental Setup.
