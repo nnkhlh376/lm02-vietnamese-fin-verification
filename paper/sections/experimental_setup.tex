@@ -63,6 +63,22 @@ The expected verdict is \code{ABSTAIN} unless the candidate contains an independ
 
 \subsection{Labels and metrics}
 \label{sec:metrics}
-% TODO(Trang): candidate labels and audit, FAR, FRR, Accepted Precision, Coverage, ABSTAIN rate,
-% bootstrap. Source: docs/GOLD_POLICY.md sections 3, 4 and 6.
-\textit{[Trang: candidate labels, audit, FAR, FRR, Accepted Precision, Coverage, bootstrap.]}
+% Owner: Trang. v0.1 (01/01/2027, #34). Source: docs/GOLD_POLICY.md v0.7 sections 3, 4 and 6
+% (6.1 is D-07 (scoring), decided on #22; 6.2 the bootstrap, src/eval/bootstrap.py).
+% Audit counts are pending until the DEV and TEST labels exist.
+
+\paragraph{Labels.}
+An auto-labeler compares each candidate with the gold, never with a verifier's verdict, and labels it correct (\code{ACCEPT}) or wrong (\code{REJECT}): it checks the numeric answer, unit and scale, the answer within the tolerance of Section~\ref{sec:registry}, the cited cells, the program against the gold formula and its result against the answer, with one reason code per error.
+A candidate without a numeric answer, abstained or unparsable, stays in the set as wrong (\code{NO\_ANSWER}).
+Every case the rules cannot settle, every \code{NO\_ANSWER}, every rejected candidate with the gold number and a stratified sample of at least 20\% of the rest are audited without the verdicts \pending{[counts after the DEV and TEST audit]}.
+On the stress set the label is \code{REJECT} for an error that does not depend on the removed cells and \code{ABSTAIN} otherwise.
+
+\paragraph{Metrics.}
+Over the labelled natural candidates $N$, FAR is the share of wrong candidates accepted, the false reject rate (FRR) the share of correct candidates rejected, Accepted Precision the share of accepted candidates that are correct, and Coverage the share of $N$ accepted.
+\code{ABSTAIN}, including an invalid judge reply, stays in every denominator and is reported as a rate; every verifier must judge every candidate.
+The stress set gets a three-class confusion matrix and macro-F1.
+Candidates without a number lower the FAR and coverage of P1 and B2 alike, so every table is also reported on the candidates with a numeric answer, a secondary table fixed before any run.
+
+\paragraph{Intervals and decision rule.}
+We use 95\% percentile intervals from a paired bootstrap over questions (2{,}000 replicates), redrawing each question with all its candidates and every verifier's verdict; resampling companies (12 on DEV, 16 on TEST) is a sensitivity check.
+P1 is said to lower FAR relative to B1 or B2 only if the paired difference has the same sign on $N$ and on the numeric-only table and its interval excludes 0 on both (touching 0 is not conclusive), always with the coverage gap of each table.
