@@ -162,7 +162,13 @@ Schema: [`schemas/label_schema.json`](../schemas/label_schema.json). Mỗi dòng
 - Mọi so sánh FAR đi kèm FRR, ABSTAIN rate và Coverage.
 - RQ2: chỉ nói "cùng coverage" khi coverage khớp; nếu verdict rời rạc thì báo điểm gần nhất và độ lệch.
 - Tập U báo riêng: macro-F1 và confusion matrix 3 lớp.
-- Khoảng tin cậy: bootstrap ghép cặp theo `question_id` (làm ở T04). Thêm phân tích độ nhạy bằng bootstrap theo cụm **doanh nghiệp** khi đủ cluster; TEST chỉ có ≥4 doanh nghiệp nên đây là phân tích phụ, ghi rõ giới hạn.
+- Khoảng tin cậy: bootstrap ghép cặp theo cụm (`src/eval/bootstrap.py`, #34). Mỗi lần lặp rút **cụm** có hoàn lại, số cụm bằng số cụm gốc. Mọi candidate của cụm được rút đi cùng nhau, kèm verdict của **mọi** verifier, nên các verifier luôn được so trên cùng một mẫu (ghép cặp). Khoảng tin cậy percentile 95%, B = 2000, seed cố định `20261216`.
+  - Cụm chính là `question_id`: hai candidate của cùng một câu không bị coi là độc lập.
+  - Cụm phụ là **doanh nghiệp** (phân tích độ nhạy). TEST chỉ có ≥4 doanh nghiệp nên đây chỉ là phân tích phụ; báo cáo tự ghi chú khi có dưới 10 cụm.
+  - Mỗi verifier có FAR, FRR, Accepted Precision, Coverage, ABSTAIN rate, gồm giá trị điểm, tử/mẫu và khoảng tin cậy. Mỗi cặp so sánh (mặc định P1 − B1, P1 − B2) có chênh lệch ghép cặp của từng metric. Lần lặp có mẫu số bằng 0 thì không cho giá trị của metric đó; báo cáo ghi số lần lặp hợp lệ.
+  - Tập N dùng đúng bộ lọc của evaluator (`metrics.classify_output`), tính riêng bảng main và bảng scope chưa xác minh. Verifier thiếu output cho một candidate của N là lỗi chạy, không được bỏ candidate (D-07).
+  - Chạy cho N và cho bảng phụ "chỉ đáp án số" (`io.has_numeric_answer`, đúng quy tắc `NO_ANSWER` của bước 1), gộp và theo từng model.
+  - Chiều của RQ2 theo D-07 (c) trên #22: mỗi bảng xét dấu của chênh lệch FAR ghép cặp. Chênh lệch đúng bằng 0 là "không khác biệt". Khoảng tin cậy chứa 0 là "chưa kết luận được". Chỉ kết luận khi cả hai bảng (N và chỉ đáp án số) cùng chiều và đều không chứa 0. Hai bảng khác dấu thì báo cả hai, không kết luận. Luôn ghi kèm chênh lệch coverage của từng bảng.
 
 ## 7. Cần chốt với nhóm
 

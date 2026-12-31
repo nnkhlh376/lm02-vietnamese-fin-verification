@@ -23,7 +23,6 @@ CLI:
 from __future__ import annotations
 
 import argparse
-import math
 import subprocess
 import sys
 from collections import Counter
@@ -40,6 +39,7 @@ from src.eval.io import (
     Cell,
     GoldItem,
     collect_candidates,
+    has_numeric_answer,
     load_gold_index,
     validate_labels,
     write_jsonl,
@@ -128,9 +128,7 @@ class _Labeler:
         self.unit = gold.answer_unit
         self.use_abs = gold.direction == "decrease" and gold.operation in DIRECTIONAL_OPS
         # FORMULA_POLICY v1.3: a non-finite or unrepresentable answer is NO_ANSWER too
-        self.no_answer = (
-            cand.parsed_answer is None or not math.isfinite(cand.parsed_answer) or cand.parse_status != "OK"
-        )
+        self.no_answer = not has_numeric_answer(cand)
         self.program = cand.program
         self.program_valid = self.program is not None and prog.is_valid(self.program)
         self.precision = None
@@ -408,7 +406,7 @@ def label_candidate(cand: Candidate, gold: GoldItem, labeler_version: str) -> di
 
 def answer_matches_gold(cand: Candidate, gold: GoldItem) -> bool:
     """Step-3 comparison regardless of eval set and unit type (used to pick audit cases)."""
-    if cand.parsed_answer is None or not math.isfinite(cand.parsed_answer) or cand.parse_status != "OK":
+    if not has_numeric_answer(cand):
         return False
     lab = _Labeler(cand, gold)
     return compare_value(lab.answer_value, gold.gold_answer, gold.answer_unit, lab.precision, lab.use_abs) == "MATCH"
