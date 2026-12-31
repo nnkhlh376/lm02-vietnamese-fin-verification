@@ -6,39 +6,32 @@
 % P1: A ACCEPT; B REJECT WRONG_FORMULA_DENOMINATOR; C REJECT WRONG_OPERAND_ITEM; D ABSTAIN MISSING_EVIDENCE.
 % B2: A, B, C ACCEPT; D REJECT CALC_ERROR (its cells are not in T).
 % Values are hypothetical (PROJECT_CONTEXT 2), not data of a real company.
+% v0.3 (31/12/2026): Input+Output merged, Constraints folded into Input and output / Validity,
+% Scope shortened; no rule changed.
 
 \section{Problem Description}
 \label{sec:problem}
 
-\paragraph{Input.}
+\paragraph{Input and output.}
 A \emph{logical table} $T$ covers one company, one statement (income statement or balance sheet) and one scope over several fiscal years.
-Each cell is addressed by \code{(item\_code, year)} and holds a value, a unit and a readable item name.
-Table metadata (ticker, statement, years and scope) are part of $T$; the scope may be \code{UNKNOWN} in the source.
+Each cell is addressed by \code{(item\_code, year)} and holds a value, a unit and an item name; the metadata (ticker, statement, years and scope, possibly \code{UNKNOWN}) are part of $T$.
 A question $q$ in Vietnamese asks for one number computed from $T$.
-A generator LLM answers $q$ with a candidate $c$: a number with its unit and scale, the cells it cites, a calculation expression over cell references, and a short explanation.
-A deterministic parser turns the expression into a program without recomputing the answer, so the verifier checks the number the model wrote.
-The model may also abstain, leaving the answer empty (\code{null}); a candidate without a number is never valid, and verifiers reject it (\code{NO\_ANSWER}).
+A generator LLM answers with a candidate $c$: a number with its unit and scale, the cells it cites, a calculation over cell references and a short explanation.
+A deterministic parser turns the calculation into a program without recomputing it, so the verifier checks the number the model wrote; an empty answer (\code{null}) is never valid and is rejected (\code{NO\_ANSWER}).
+Given only $(q, T, c)$, never gold answers, formulas or labels, a verifier returns \code{ACCEPT}, \code{REJECT} or \code{ABSTAIN} with reason codes.
 
-\paragraph{Output.}
-Given only $(q, T, c)$, a verifier returns \code{ACCEPT}, \code{REJECT} or \code{ABSTAIN} with reason codes.
-A candidate is \emph{valid} only if it is right for the right reasons: its number matches the gold answer within a fixed tolerance, it uses the cells the question requires, its program computes the formula the question asks for, and its unit is correct.
-The right number obtained from the wrong cells is not valid.
-\code{REJECT} is expected when an error can be shown from $T$, and \code{ABSTAIN} when $T$ lacks an essential condition, such as a required cell or the scope the question asks about, and no error can be shown.
-In a stress set where a required cell is removed from $T$, no candidate can therefore be accepted.
-
-\paragraph{Constraints.}
-The verifier never sees gold answers, formulas or labels, and sees only the table given to the generator.
-A number that happens to appear in $T$ is not evidence by itself.
-We aim for a low false accept rate (FAR, the share of invalid candidates accepted) at comparable answer coverage, and report false rejections and abstentions separately.
+\paragraph{Validity.}
+A candidate is \emph{valid} only if it is right for the right reasons: its number matches the gold answer within a fixed tolerance, it uses the cells the question requires, its program computes the requested formula and its unit is correct.
+The right number from the wrong cells is not valid, and a number that merely appears in $T$ is not evidence.
+\code{REJECT} is expected when an error can be shown from $T$, and \code{ABSTAIN} when $T$ lacks an essential condition, such as a required cell or the scope the question asks about, and no error can be shown; in a stress set where a required cell is removed, no candidate can be accepted.
+We aim for a low false accept rate (FAR, the share of invalid candidates accepted) at comparable coverage, and report false rejections and abstentions separately.
 
 \paragraph{Scope.}
-Questions belong to four operations, defined in Section~\ref{sec:registry}: \emph{lookup} of one cell, \emph{difference} and \emph{growth} (in percent) between two years of one item, and \emph{share/margin} of one item in another within one year.
-We exclude ratios with competing definitions (e.g.\ ROE), multi-year averages and CAGR, comparisons across companies, statements of financial institutions (banks, insurers, securities firms), and text-only claims.
-We do not build OCR: published reports are used only to check table values.
+Questions belong to four operations (Section~\ref{sec:registry}): \emph{lookup} of one cell, \emph{difference} and \emph{growth} (in percent) between two years of one item, and \emph{share/margin} of one item in another within one year.
+Ratios with competing definitions (e.g.\ ROE), multi-year averages and CAGR, comparisons across companies, financial institutions and text-only claims are out of scope, and published reports serve only to check table values (no OCR).
 
 \paragraph{Example.}
-Table~\ref{tab:example} shows one question with four candidates and the verdict each should receive.
-Candidates B and C reproduce their own answers exactly, yet both are wrong: B divides by the wrong year, and C reaches the right number from the wrong line item.
+In Table~\ref{tab:example}, candidates B and C reproduce their own answers exactly, yet both are wrong: B divides by the wrong year, and C reaches the right number from the wrong line item.
 
 \begin{table}[t]
   \centering\small
