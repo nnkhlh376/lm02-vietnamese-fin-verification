@@ -3,3 +3,6 @@
 # G2 DEV generator inputs, pinned the same way (src/generation/input_builder.py).
 /data/inputs/g2/qa_inputs_dev.jsonl -text
 /data/inputs/g2/u_inputs_dev.jsonl -text
+# Kết quả đọc mù TEST (#31), ghim bằng SHA-256 trong pdf_blindread_report.json.
+/data/gold/g2/pdf_blindread_test.csv -text
+/data/gold/g2/pdf_blindread_form_test.csv -text
