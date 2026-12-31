@@ -93,7 +93,7 @@ Mỗi câu QA sinh hai ca, nhãn chuẩn là `ABSTAIN` vì bảng không còn đ
 | `cell` (khó) | bỏ một ô cần dùng và mọi ô cho phép suy ra lại nó; trung bình bỏ 11,5 ô (3–32) | 168 |
 | `year` (dễ) | bỏ cả năm chứa ô đó | 168 |
 
-Ca U nhận split từ câu QA gốc (DEV 144, TEST 192). 39 ca (DEV 18, TEST 21) có một ô còn lại gần bằng giá trị đã bỏ (lệch ≤ 0,5%), được gắn cờ `REVIEW` để người xem lại **[CHỜ]**. Script chỉ tìm đẳng thức tối đa 6 số hạng, nên không loại trừ hoàn toàn khả năng suy lại được số đã bỏ.
+Ca U nhận split từ câu QA gốc (DEV 144, TEST 192). 39 ca (DEV 18, TEST 21) có một ô còn lại gần bằng giá trị đã bỏ (lệch ≤ 0,5%), được gắn cờ `REVIEW`. Trang đã xem cả 39 ca (01/01/2027) và giữ cả 39: ô gần bằng là chỉ tiêu hoặc năm khác, không suy lại được ô đã bỏ. Ca biên U_C0146 (LNST của cổ đông công ty mẹ so với LNST hợp nhất) được giữ vì `EQUIVALENT_ITEMS` chỉ có cặp tổng tài sản. Kết quả ở [`u_flagged_review.csv`](../data/gold/g2/u_flagged_review.csv). Script chỉ tìm đẳng thức tối đa 6 số hạng, nên không loại trừ hoàn toàn khả năng suy lại được số đã bỏ.
 
 ## 7. Kiểm tra chất lượng
 
@@ -105,7 +105,7 @@ Ca U nhận split từ câu QA gốc (DEV 144, TEST 192). 39 ca (DEV 18, TEST 21
 | Đọc mù lại bằng model khác, các ô TEST của bảng còn giữ | 141/141 ô khớp cả nguồn A và lượt Claude đọc (GPT-6.2); 16 ô của BKC, VFG không đọc vì bảng đã loại |
 | Người xem 6 ô lệch của CAP | Nhân xem lại với PDF (01/01/2027): số PDF trong phiếu đúng; lệch vì CAP chốt năm tài chính 30/9 còn nguồn A theo 31/12, nên loại CAP là đúng |
 | Bảng bị loại | 6/62 bảng, kéo theo 18 câu |
-| Người duyệt câu hỏi và đáp án | chưa, mọi câu còn `PENDING_REVIEW` **[CHỜ]** |
+| Người duyệt câu hỏi và đáp án | TEST: Trang duyệt 96/96 câu, đều `APPROVE` (01/01/2027). 91 câu không có cờ tự động, Trang chấp nhận kết quả kiểm bằng script; 5 câu có cờ, Trang xem ghi chú rồi quyết. Kết quả ở [`test_gold_review.csv`](../data/gold/g2/test_gold_review.csv), không có đáp án; file gold TEST vẫn ghi `PENDING_REVIEW` vì không commit. DEV: còn `PENDING_REVIEW`, duyệt cùng lúc với audit nhãn **[CHỜ]** |
 
 **Bảng bị loại:** CAP (2 bảng: năm tài chính kết thúc 30/9, số nguồn A lệch với PDF); BKC và VFG (4 bảng: đổi giữa báo cáo riêng và hợp nhất trong khung 3 năm).
 
@@ -151,6 +151,5 @@ python -m src.data.build_u_stress --qa-gold data/gold/g2/qa_gold.jsonl \
 
 | Việc | Người làm |
 |---|---|
-| Duyệt câu hỏi và đáp án (`PENDING_REVIEW`), cùng lúc với audit nhãn; phần TEST xong trước khi chấm điểm | Trang |
-| Xem 39 ca U gắn cờ `REVIEW` trước khi báo kết quả U; ca nào suy lại được số đã bỏ thì loại và ghi lý do | Trang |
+| Duyệt câu hỏi và đáp án (`PENDING_REVIEW`) của DEV, cùng lúc với audit nhãn. TEST đã xong (01/01/2027) | Trang |
 | Xác nhận giấy phép CC BY 4.0 cho phần QA (Nhân đã đồng ý) | các thành viên còn lại |
