@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 FORMATS = FormatChecker()
 # Hash-pinned datasets: their runs are read only with a trusted manifest digest.
 G2_DEV_SPLITS = ("g2-dev-qa", "g2-dev-u")
-PINNED_SPLITS = ("pilot", *G2_DEV_SPLITS)
+G2_TEST_SPLITS = ("g2-test-qa", "g2-test-u")  # closed: see G2_TEST_APPROVAL in run_generation
+PINNED_SPLITS = ("pilot", *G2_DEV_SPLITS, *G2_TEST_SPLITS)
 PINNED_SOURCES = ("pilot", "qa_inputs")  # candidate ``input_source`` of those runs
 TIMESTAMP = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt](?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]"

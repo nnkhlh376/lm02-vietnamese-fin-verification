@@ -442,7 +442,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--run", action="append", required=True, metavar="DIR=MANIFEST_HASH",
                     help="frozen run directory pinned by its manifest SHA-256 (repeatable)")
     ap.add_argument("--inputs", action="append", required=True, metavar="PATH[=SHA256]",
-                    help="question input .jsonl from data/inputs, optionally pinned by its SHA-256 (repeatable)")
+                    help="question input .jsonl from data/inputs, pinned by its SHA-256 (required on TEST; repeatable)")
     ap.add_argument("--b1", action="append", default=[], metavar="EXPORT_JSON=SHA256",
                     help="completion file of a B1 export, pinned by its SHA-256 (repeatable)")
     ap.add_argument("--split", choices=SPLITS, default="DEV")
@@ -468,7 +468,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 raise ValueError(f"TEST runs only {', '.join(TEST_VERIFIERS)} and B1; the ablations run on DEV")
             if code["commit"] is None or code["modified"]:
                 raise ValueError("the TEST run needs a clean checkout of a commit")
-        pins = [_file_pin(spec, "--inputs", required=False) for spec in args.inputs]
+        # code_state does not cover data/inputs, so a TEST run must name the digest of its inputs.
+        pins = [_file_pin(spec, "--inputs", required=args.split == "TEST") for spec in args.inputs]
         input_hashes = [_hash_file(path, expected) for path, expected in pins]
         split_of = load_split(args.split_file)
         candidates, runs = load_runs(args.run)
