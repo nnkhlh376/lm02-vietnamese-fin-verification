@@ -24,7 +24,7 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
 | `sections/method.tex` | Linh (3.1–3.6), Long (Implementation) | draft v0.1 done |
 | `sections/introduction.tex`, `problem.tex` | Linh | draft v0.2 (26/12) |
 | `sections/related_work.tex`, `results.tex` | Trang | |
-| `sections/experimental_setup.tex` | Nhân (data), Long (models, config), Trang (metrics) | data draft v0.3 (30/12); text in red (`\pending`) is not final |
+| `sections/experimental_setup.tex` | Nhân (data), Long (models, config), Trang (metrics) | data part v0.4 (01/01), cut for the page limit |
 | `sections/limitations.tex`, `appendix.tex` | everyone | |
 | `references.bib` | everyone | prefer the official ACL Anthology BibTeX |
 
@@ -68,6 +68,8 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
 - **Counts** come from the G2 data on `main` (#83, split v1.1, 168 QA). If a table is removed or the QA set grows, update Table "Dataset by split", the numbers in "Source and tables" and "Verification", and the ticker lists in the Appendix.
 - **Red text** (`\pending{...}`) is not final. The blind re-read of the TEST cells by a second model (#31, condition 2) is done and written in (GPT-6.2, 141 cells, none disagreed; #96). The first read (Claude) saw the source values, so the text must not call it blind or manual. Before submission, `grep -rn '\\pending{' paper/sections` must find nothing (see the note of 30/12 below).
 - "Generators and configuration" (Long) and "Labels and metrics" (Trang) are placeholders with pointers to their sources.
+
+- **Cut of 01/01/2027 (v0.4).** Selection rules, excluded items, sign, the two-way gold computation, the identity counts and the match tolerance moved to the Appendix "Data details and sources". Kept in the main text: size, independence of the gold, both LLM readings of the reports, the split and U. If a count changes, update both places.
 
 ## Notes on Limitations, Abstract and Conclusion (30/12/2026)
 
