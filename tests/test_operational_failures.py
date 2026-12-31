@@ -117,4 +117,6 @@ def test_missing_b1_output_stops_the_evaluation(status):
     rows = [("REJECT", "REJECT", status), ("REJECT", None, None)]
     with pytest.raises(ValueError, match="B1 has no output for 1 labelled candidates"):
         metrics.evaluate(*_case(rows))
-    assert metrics.evaluate(*_case(rows, verifier="P1"))["missing_outputs"] == {"P1": 1}
+    # D-07 point 5 (#22): a missing output stops the evaluation for every verifier, not only B1
+    with pytest.raises(ValueError, match=r"\{'P1': 1\}.*D-07 point 5"):
+        metrics.evaluate(*_case(rows, verifier="P1"))
