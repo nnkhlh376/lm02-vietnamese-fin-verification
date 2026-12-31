@@ -1,5 +1,5 @@
 % Owner: Trang
-% v0.1 (01/01/2027, #32): about half a column for the 4-page limit.
+% v0.2 (01/01/2027, #32): 150-200 words, as asked for the 4-page limit.
 % Sources: docs/related_work/VeriFin_FinGround_review.md, PROJECT_CONTEXT section 2.1.
 % Keep the claims of novelty as in PROJECT_CONTEXT 2.1: the registry, cell-level evidence,
 % formula recomputation and three verdicts are prior work; what we study is the adaptation.
@@ -7,20 +7,9 @@
 \section{Related Work}
 \label{sec:related}
 
-\paragraph{Table QA over financial reports.}
-LLM-based table question answering is surveyed by \citet{zhou-etal-2026-table}.
-FinQA \citep{chen-etal-2021-finqa} and TAT-QA \citep{zhu-etal-2021-tat} pair questions over English financial reports with numerical answers, and FinQA also gives the program that computes each answer.
-We ask the generator for such a calculation over cell references, but the questions are in Vietnamese and the tables come from statements of Vietnamese listed companies.
-
-\paragraph{Checking an answer.}
-A common check asks another LLM to judge the answer \citep{zheng2023judging}; it returns a verdict but no trace of the cells or formula behind it.
-A cheaper check re-executes the answer's own calculation: it catches arithmetic slips but accepts a wrong operand or formula whose arithmetic is right (Section~\ref{sec:problem}).
-These two checks are our baselines B1 and B2.
-
-\paragraph{Structured financial verification.}
-Closest to our work are verifiers that ground a numerical claim before accepting it.
-VeriFin anchors operands to XBRL facts, takes the formula from the question, the filing or a metric registry independently of the candidate, checks the constraints with a solver, and abstains when the evidence is insufficient \citep{hall2026verifin}.
-FinGround splits an answer into atomic claims, aligns them with passages and table cells, and recomputes formulas \citep{guo2026finground}.
-FinVerify checks numerical claims against evidence and constraints and returns accept, reject or abstain \citep{guan2026finverify}.
-All three are evaluated on English filings.
-We take the three verdicts and the checks from FinVerify and claim neither the registry nor cell-level evidence as new; we study how these ideas carry over to Vietnamese questions and statements without XBRL facts, where scope, sign conventions and scale words must be checked too, on errors that LLMs make naturally.
+LLM-based table question answering is surveyed by \citet{zhou-etal-2026-table}; FinQA \citep{chen-etal-2021-finqa} and TAT-QA \citep{zhu-etal-2021-tat} pose numerical questions over English financial reports, FinQA with the program behind each answer.
+Two common checks of such answers are an LLM judge \citep{zheng2023judging}, which returns a verdict without tracing it to cells or a formula, and re-executing the answer's own calculation, which misses a wrong operand or formula whose arithmetic is right; they are our baselines B1 and B2.
+Structured verifiers ground a claim before accepting it.
+VeriFin anchors operands to XBRL facts and fixes the formula independently of the candidate \citep{hall2026verifin}; FinGround aligns atomic claims with passages and table cells and recomputes formulas \citep{guo2026finground}; FinVerify checks claims against evidence and constraints and returns accept, reject or abstain \citep{guan2026finverify}.
+All three work on English filings.
+We take FinVerify's verdicts and checks and claim neither the registry nor cell-level evidence as new; we study how they carry over to Vietnamese statements without XBRL, where scope, sign and scale words must also be checked, on natural LLM errors.
