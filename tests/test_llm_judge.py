@@ -23,7 +23,7 @@ from src.generation.contracts import (
     schema_validator,
     sha256,
 )
-from src.generation.input_builder import DATASET_VERSION
+from src.generation.input_builder import DATASET_VERSION, G2_DATASETS
 from src.generation.mock_client import MockModelClient
 from src.generation.model_client import (
     GenerationConfig,
@@ -1418,15 +1418,21 @@ def test_notebook_profiles_are_pinned_and_separate():
     assert d3["PROFILE"]["inputs"] == {"drive:inputs/qa_inputs.jsonl": judge_run.PILOT_SHA256}
     assert set(d3["PROFILE"]["runs"]) == {"candidates/issue14-official-v2-qwen-02",
                                           "candidates/issue14-official-v2-gemma-01"}
-    g2 = d3["PROFILES"]["g2-dev"]
-    assert [name.rpartition("/")[2] for name in g2["inputs"]] == ["qa_inputs_dev.jsonl", "u_inputs_dev.jsonl"]
-    if not g2["runs"]:  # until the frozen prompt v3 runs exist, the profile stops
-        with pytest.raises(RuntimeError, match="g2-dev"):
-            _parameters("0" * 40, "g2-dev")
+    assert (d3["PROFILE"]["dataset"], d3["PROFILE"]["dataset_version"]) == ("d3", judge_run.PILOT_VERSION)
+    for split, dataset in G2_DATASETS.items():  # QA and U are judged separately, QA first
+        name = split.replace("_", "-")
+        g2 = d3["PROFILES"][name]
+        assert (g2["dataset"], g2["dataset_version"], g2["generator_prompt"]) == ("g2-dev", dataset.version, "gen_v3")
+        assert g2["inputs"] == {f"repo:{dataset.path.relative_to(ROOT).as_posix()}": dataset.sha256}
+        assert sorted(g2["runs"]) == [f"candidates/{name}-gemma-01", f"candidates/{name}-qwen-01"]
+        if None in g2["runs"].values():  # until the frozen prompt v3 runs exist, the profile stops
+            with pytest.raises(RuntimeError, match=name):
+                _parameters("0" * 40, name)
+    assert set(d3["PROFILES"]) == {"d3", "g2-dev-qa", "g2-dev-u"}
     ids = [profile[key] for profile in d3["PROFILES"].values() for key in ("run_id", "preflight_id")]
-    assert len(set(ids)) == 4 and d3["RESULTS_DRIVE"].endswith("/d3") and d3["OUT_ROOT"].endswith("/d3")
+    assert len(set(ids)) == 6 and d3["RESULTS_DRIVE"].endswith("/d3") and d3["OUT_ROOT"].endswith("/d3")
     code = _notebook_code()
-    assert '"--dataset", DATASET' in code and "--allow-test" not in code and "g2-test" not in code
+    assert '"--dataset", PROFILE["dataset"]' in code and "--allow-test" not in code and "g2-test" not in code
     assert "drive.google.com" not in code
 
 
