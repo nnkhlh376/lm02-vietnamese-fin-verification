@@ -4,8 +4,8 @@
 % Counts: main after PR #83: data/splits/g2_ticker_split.json v1.1, data/gold/g2/{g2_report,
 % pdf_spotcheck_report,u_report}.json; checked cells per split: pdf_spotcheck_done.csv, kept tables.
 %
-% \pending (red) marks text that is NOT final. Open: the blind re-read of the TEST cells by a
-% second model (#31, condition 2; protocol in the review of #83). The first read was not blind. Do not
+% \pending (red) marks text that is NOT final. Blind re-read of the TEST cells done 01/01/2027 (#31,
+% condition 2): data/gold/g2/pdf_blindread_report.json. The first read was not blind. Do not
 % call either pass a manual check. If a cell or table changes, recount.
 % No red text may remain in the submitted PDF; the check is in paper/README.md.
 \providecommand{\pending}[1]{\textcolor{red}{#1}}
@@ -37,7 +37,7 @@ First, four accounting identities per statement, e.g.\ total assets equal curren
 The provider may have derived some totals itself, so this does not show that a value matches the report.
 Second, every gold evidence cell is compared with the audited annual report in PDF, and the page, unit, scope and fiscal year end are logged.
 The report values were read by an LLM (Claude) that could see the source values, so agreement in this pass may be overstated.
-\pending{A second LLM therefore re-reads the TEST cells without access to the source values; a cell counts as verified if both readings and the source agree, and a person inspects the rest. [Model and result: after the blind read.]}
+A second LLM (GPT-6.2) therefore re-read the 141 TEST cells without access to any value; a cell counts as verified if both readings and the source agree, and all 141 do.
 A value matches if it differs by at most one printed unit or 0.05\%.
 In the first pass, 264 of 270 cells match; the six mismatches all belong to one company, whose fiscal year ends on 30~September.
 We remove this company and two others whose reports switch between separate and consolidated scope, with their 18 questions, so every remaining question rests on cells that matched in this pass.

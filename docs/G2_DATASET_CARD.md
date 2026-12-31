@@ -1,9 +1,9 @@
 # Dataset card: G2, QA trên báo cáo tài chính Việt Nam
 
-Trạng thái: **30/12/2026, chờ kết quả đọc mù các ô TEST** · Owner: Nhân · Issue: #28
+Trạng thái: **01/01/2027, đã đọc mù các ô TEST (141/141 khớp)** · Owner: Nhân · Issue: #28
 
 > Số liệu lấy từ lần `apply-pdf` với split `g2_split/1.1` (PR #83, đã merge).
-> **Toàn bộ số đối chiếu PDF do Claude (mô hình AI) đọc, không phải đọc mù và chưa có người kiểm lại.** Chưa chạy model nào trên TEST cho tới khi đọc mù lại xong các ô TEST (#31). Việc còn mở ghi **[CHỜ]**, danh sách ở mục 10.
+> **Lượt đối chiếu PDF đầu tiên do Claude (mô hình AI) đọc, không phải đọc mù.** Các ô bằng chứng TEST đã được đọc mù lại bằng một model khác (GPT-6.2) và khớp cả 141/141 (mục 7, #31). Chưa có người kiểm lại; các ô DEV chưa đọc mù. Việc còn mở ghi **[CHỜ]**, danh sách ở mục 10.
 
 ## 1. Tóm tắt
 
@@ -15,7 +15,7 @@ Trạng thái: **30/12/2026, chờ kết quả đọc mù các ô TEST** · Owne
 | Tập U (thiếu bằng chứng) | 336 ca, sinh từ 168 QA trên |
 | Ngôn ngữ | Tiếng Việt |
 | Phiên bản | QA: `gold_g2/0.1`; U: `u_stress/0.2`; split: `g2_split/1.1` |
-| Mức kiểm chứng | 168/168 câu là `PDF_VERIFIED_EVIDENCE`; số PDF do Claude đọc, không đọc mù; chờ lượt đọc mù **[CHỜ]** |
+| Mức kiểm chứng | 168/168 câu là `PDF_VERIFIED_EVIDENCE`; lượt đầu do Claude đọc, không mù; ô TEST đã đọc mù lại bằng GPT-6.2, 141/141 khớp |
 
 Bộ pilot (20 QA `QA_P…`, 5 ca U ban đầu) là bộ riêng, không tính vào các số trên. 10 doanh nghiệp pilot đều được xếp vào DEV; riêng CAP bị loại sau khi kiểm PDF.
 
@@ -29,6 +29,7 @@ Bộ pilot (20 QA `QA_P…`, 5 ca U ban đầu) là bộ riêng, không tính v�
 | `data/gold/g2/u_stress_dev.jsonl` | mô tả ca U của DEV, ô đã bỏ, lý do | chỉ evaluator, audit |
 | `data/gold/g2/tables_verified.jsonl` | bảng đầy đủ (kể cả bảng bị loại), kết quả kiểm đẳng thức và PDF | chỉ evaluator, audit |
 | `data/gold/g2/pdf_spotcheck_done.csv` | phiếu kiểm PDF: số đọc được, link, trang | chỉ evaluator, audit |
+| `data/gold/g2/pdf_blindread_form_test.csv`, `pdf_blindread_test.csv`, `pdf_blindread_report.json` | phiếu đọc mù ô TEST (không có số), số đọc mù, kết quả đối chiếu và SHA-256 | chỉ evaluator, audit |
 | `data/gold/g2/qa_dropped.jsonl` | câu bị loại và lý do | chỉ evaluator, audit |
 | `data/gold/g2/test_gold_sha256.json` | SHA-256 của gold TEST | mọi người |
 | `data/splits/g2_ticker_split.json` | danh sách mã DEV/TEST | mọi người |
@@ -101,7 +102,7 @@ Ca U nhận split từ câu QA gốc (DEV 144, TEST 192). 39 ca (DEV 18, TEST 21
 | Đẳng thức kế toán (8 loại, mỗi năm, 62 bảng) | 744/744 `PASS` |
 | Đáp án tính lại từ công thức | khớp cả 186 câu đã sinh (script dừng nếu lệch) |
 | Đối chiếu PDF, Claude đọc | 270/270 ô: 264 khớp, 6 lệch (đều của CAP), 0 ô phải sửa |
-| Đọc mù lại bằng model khác, ít nhất 157 ô của các mã TEST | chưa có **[CHỜ]** |
+| Đọc mù lại bằng model khác, các ô TEST của bảng còn giữ | 141/141 ô khớp cả nguồn A và lượt Claude đọc (GPT-6.2); 16 ô của BKC, VFG không đọc vì bảng đã loại |
 | Người xem 6 ô lệch của CAP | chưa **[CHỜ]** |
 | Bảng bị loại | 6/62 bảng, kéo theo 18 câu |
 | Người duyệt câu hỏi và đáp án | chưa, mọi câu còn `PENDING_REVIEW` **[CHỜ]** |
@@ -110,9 +111,11 @@ Ca U nhận split từ câu QA gốc (DEV 144, TEST 192). 39 ca (DEV 18, TEST 21
 
 **Cách đọc PDF:** khi đọc, Claude thấy sẵn số của nguồn A trong phiếu, nên đây **không phải đọc mù** và tỷ lệ khớp 264/270 có thể cao hơn thực tế. Theo review #83, cần một lượt đọc mù bằng model khác trước khi chạy TEST. Ô nào cả hai lượt đọc và nguồn A cùng khớp thì coi là đã kiểm; người chỉ xem các ô lệch. Phần lớn báo cáo là bản scan (theo mô tả PR #83).
 
+**Đọc mù (31/12/2026–01/01/2027, #31):** GPT-6.2, mức suy luận High, qua ChatGPT (Temporary Chat, mỗi mã một cuộc trò chuyện, upload PDF gốc). Phiếu `pdf_blindread_form_test.csv` chỉ ghi vị trí ô (mã, báo cáo, phạm vi, năm, chỉ tiêu, mã dòng TT200, link, gợi ý trang lấy từ lượt Claude), không có số, đơn vị hay kết quả lượt trước. Kết quả: 141/141 ô khớp cả nguồn A và lượt Claude (dung sai như trên), không ô nào lệch hay không đọc được, nên không cần người xem tay; 4 ô có dấu mộc đè lên số, model vẫn ghi đọc rõ. Tái lập phần đối chiếu: `python -m src.data.g2_blindread compare --blind data/gold/g2/pdf_blindread_test.csv`. Giới hạn: hai lượt đều là LLM, gợi ý trang lấy từ lượt đầu, và chỉ các ô TEST được đọc mù.
+
 Đẳng thức khớp 100% **không** chứng minh số liệu đúng: nhà cung cấp có thể đã tự tính các dòng tổng. Kiểm vài ô cũng không chứng minh cả bảng đúng.
 
-Mức kiểm chứng ghi ở `verification_level`: `SOURCE_A_ONLY` (chưa kiểm PDF), `PDF_SPOT_CHECKED` (bảng có ≥3 ô khớp), `PDF_VERIFIED_EVIDENCE` (mọi ô bằng chứng của câu đã khớp). Script gán các mức này theo phiếu, **không phân biệt người hay Claude đọc**; xem cột `checked_by`. Vì vậy nhãn `PDF_VERIFIED_EVIDENCE` hiện tại chưa tính lượt đọc mù. Kế hoạch v7 yêu cầu kiểm PDF 100% ô bằng chứng TEST; điều kiện này chưa đạt cho tới khi đọc mù xong (#31). Câu `SOURCE_A_ONLY` không vào TEST.
+Mức kiểm chứng ghi ở `verification_level`: `SOURCE_A_ONLY` (chưa kiểm PDF), `PDF_SPOT_CHECKED` (bảng có ≥3 ô khớp), `PDF_VERIFIED_EVIDENCE` (mọi ô bằng chứng của câu đã khớp). Script gán các mức này theo phiếu, **không phân biệt người hay Claude đọc**; xem cột `checked_by`. Vì vậy nhãn `PDF_VERIFIED_EVIDENCE` hiện tại chưa tính lượt đọc mù. Kế hoạch v7 yêu cầu kiểm PDF 100% ô bằng chứng TEST; điều kiện này đạt từ 01/01/2027 với lượt đọc mù ở trên (#31). Câu `SOURCE_A_ONLY` không vào TEST.
 
 ## 8. Giới hạn
 
@@ -148,7 +151,6 @@ python -m src.data.build_u_stress --qa-gold data/gold/g2/qa_gold.jsonl \
 
 | Việc | Người làm |
 |---|---|
-| Đọc mù lại các ô TEST bằng model khác, đối chiếu ba nguồn, người xem các ô lệch; chặn việc chạy TEST | Nhân (#31, điều kiện 2) |
 | Xem tay 6 ô lệch của CAP để xác nhận lý do loại | Nhân |
 | Duyệt câu hỏi và đáp án (`PENDING_REVIEW`), cùng lúc với audit nhãn; phần TEST xong trước khi chấm điểm | Trang |
 | Xem 39 ca U gắn cờ `REVIEW` trước khi báo kết quả U; ca nào suy lại được số đã bỏ thì loại và ghi lý do | Trang |
