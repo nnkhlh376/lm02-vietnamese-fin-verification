@@ -93,7 +93,7 @@ Mỗi câu QA sinh hai ca, nhãn chuẩn là `ABSTAIN` vì bảng không còn đ
 | `cell` (khó) | bỏ một ô cần dùng và mọi ô cho phép suy ra lại nó; trung bình bỏ 11,5 ô (3–32) | 168 |
 | `year` (dễ) | bỏ cả năm chứa ô đó | 168 |
 
-Ca U nhận split từ câu QA gốc (DEV 144, TEST 192). 39 ca (DEV 18, TEST 21) có một ô còn lại gần bằng giá trị đã bỏ (lệch ≤ 0,5%), được gắn cờ `REVIEW`. Trang đã xem cả 39 ca (01/01/2027) và giữ cả 39: ô gần bằng là chỉ tiêu hoặc năm khác, không suy lại được ô đã bỏ. Ca biên U_C0146 (LNST của cổ đông công ty mẹ so với LNST hợp nhất) được giữ vì `EQUIVALENT_ITEMS` chỉ có cặp tổng tài sản. Kết quả ở [`u_flagged_review.csv`](../data/gold/g2/u_flagged_review.csv). Script chỉ tìm đẳng thức tối đa 6 số hạng, nên không loại trừ hoàn toàn khả năng suy lại được số đã bỏ.
+Ca U nhận split từ câu QA gốc (DEV 144, TEST 192). 39 ca (DEV 18, TEST 21) có một ô còn lại gần bằng giá trị đã bỏ (lệch ≤ 0,5%), được gắn cờ `REVIEW`. Kết quả duyệt (01/01/2027): giữ cả 39 ca. 38 ca Trang chấp nhận kết quả kiểm bằng script (ô gần bằng là chỉ tiêu hoặc năm khác, không suy lại được ô đã bỏ). 1 ca biên Trang tự quyết: U_C0146, ô còn lại là LNST của cổ đông công ty mẹ, không phải LNST hợp nhất đã bỏ; giữ vì `EQUIVALENT_ITEMS` chỉ có cặp tổng tài sản, nên candidate dùng ô này là dùng sai chỉ tiêu và bị `REJECT`, nhất quán với tập main. Kết quả ở [`u_flagged_review.csv`](../data/gold/g2/u_flagged_review.csv). Script chỉ tìm đẳng thức tối đa 6 số hạng, nên không loại trừ hoàn toàn khả năng suy lại được số đã bỏ.
 
 ## 7. Kiểm tra chất lượng
 
