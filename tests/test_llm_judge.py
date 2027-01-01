@@ -1461,3 +1461,159 @@ def test_notebook_finds_the_shared_folder_directly_or_by_shortcut(tmp_path):
     (tmp_path / "MyDrive" / "lm02_private" / "candidates").mkdir(parents=True)
     with pytest.raises(RuntimeError, match="2 thư mục"):
         find(str(tmp_path))
+
+
+# The batch Ollama really used is read from the server logs; it is evidence, never a gate.
+
+_BLOB = "ab" * 32
+
+
+def _server_log(*loads, opened="2027-01-03T01:00:00.000Z"):
+    """A synthetic server log: each load is (time, blob, batch, [reply times])."""
+    lines = [f'time={opened} level=INFO source=routes.go:2536 msg="server config" env="map[HF_TOKEN:hf_secret]"',
+             f'time={opened} level=INFO source=routes.go:2577 msg="Listening on 127.0.0.1:11434 (version 0.40.22)"']
+    for at, blob, batch, replies in loads:
+        flags = f"-b {batch} -ub {batch}" if batch else "-b 1024 -ub 1024"
+        lines.append(f'time=2027-01-03T{at}.000Z level=INFO msg="starting llama-server" '
+                     f'cmd="llama-server --model /root/.ollama/models/blobs/sha256-{blob} -c 32768 {flags}"')
+        if batch:
+            lines += [f"llama_context: n_batch               = {batch}", f"llama_context: n_ubatch              = {batch}"]
+        lines += [f'[GIN] 2027/01/03 - {reply} | 200 |   10.0s |       127.0.0.1 | POST     "/api/chat"' for reply in replies]
+    return "\n".join(lines) + "\n"
+
+
+def _batch_cell(tmp_path, calls=(), popen=None):
+    """Execute the evidence part of the notebook cell on synthetic logs; ``calls`` are (candidate, start time)."""
+    import glob
+    import subprocess
+    from types import SimpleNamespace
+
+    source = _notebook_cell("def save_batch_log")
+    source = source[:source.index("for namespace, run_id in")]
+    content, run = tmp_path / "content", tmp_path / "out" / "dev" / "run"
+    content.mkdir(exist_ok=True)
+    run.mkdir(parents=True, exist_ok=True)
+    (run / "judgments.jsonl").write_text("".join(json.dumps({
+        "candidate_id": name, "attempts": [{"started_at": f"2027-01-03T{at}+00:00", "latency_ms": 10000.0}]}) + "\n"
+        for name, at in calls), encoding="utf-8")
+    fake = SimpleNamespace(Popen=popen, PIPE=subprocess.PIPE, TimeoutExpired=subprocess.TimeoutExpired)
+    scope = {}
+    imports = _notebook_cell("PROFILES = {").partition("\n\n")[0]
+    exec(compile(imports, "imports", "exec"), scope)  # noqa: S102 - our own notebook cell
+    scope |= {"glob": glob, "subprocess": fake, "RESULTS_DRIVE": str(tmp_path / "drive"),
+              "OUT_ROOT": str(tmp_path / "out"), "OLLAMA_LOGS": str(content / "ollama-*.log"),
+              "MODEL": "gpt-oss:20b", "MODEL_BLOB": _BLOB, "model_digest": "sha256:" + "c" * 64,
+              "gpu_name": "Tesla T4", "ollama_version": "0.40.22"}
+    exec(compile(source, "batch", "exec"), scope)  # noqa: S102 - our own notebook cell
+    return scope, content, tmp_path / "drive" / "ollama_batch"
+
+
+def test_notebook_batch_evidence_covers_several_loads_and_a_lost_runtime(tmp_path):
+    calls = [("c1", "01:10:00"), ("c2", "01:20:00"), ("c3", "03:10:00")]
+    scope, content, saved = _batch_cell(tmp_path, calls)
+    first = content / "ollama-20270103T010000Z-aaaaaa.log"
+    first.write_text(_server_log(("01:09:00", _BLOB, 1024, ["01:10:10"]), ("01:19:00", _BLOB, 512, ["01:20:10"])),
+                     encoding="utf-8")
+    scope["save_batch_log"]()
+    first.unlink()   # the runtime is gone; only Drive is left
+    (content / "ollama-20270103T030000Z-bbbbbb.log").write_text(
+        _server_log(("03:09:00", _BLOB, 512, ["03:10:10"]), opened="2027-01-03T03:00:00.000Z"), encoding="utf-8")
+
+    report = scope["batch_report"]("dev", "run")
+    assert report["status"] == "VERIFIED" and report["without_evidence"] == []
+    assert report["by_batch"] == {"n_batch=1024 n_ubatch=1024": 1, "n_batch=512 n_ubatch=512": 2}
+    assert [load["server_log"][-10:] for load in report["model_loads"]] == ["aaaaaa.log", "aaaaaa.log", "bbbbbb.log"]
+    assert len(list(saved.glob("ollama-*.log"))) == 2
+    [written] = saved.glob("dev-run-*.json")
+    assert json.loads(written.read_text(encoding="utf-8")) == report
+    assert (report["run_id"], report["model_digest"]) == ("run", "sha256:" + "c" * 64)
+
+
+@pytest.mark.parametrize("load", [
+    None,                                                   # no server log at all
+    ("01:09:00", _BLOB, None, ["01:10:10"]),                # command line only, no effective values
+    ("01:09:00", "cd" * 32, 512, ["01:10:10"]),             # another model
+    ("01:09:00", _BLOB, 512, ["00:30:00"]),                 # an unrelated reply
+    ("01:30:00", _BLOB, 512, ["01:10:10"]),                 # loaded only after the call
+])
+def test_notebook_reports_missing_batch_evidence_as_unknown(tmp_path, load):
+    scope, content, _ = _batch_cell(tmp_path, [("c1", "01:10:00")])
+    if load:
+        (content / "ollama-20270103T010000Z-aaaaaa.log").write_text(_server_log(load), encoding="utf-8")
+    report = scope["batch_report"]("dev", "run")
+    assert (report["status"], report["by_batch"], report["without_evidence"]) == ("MISSING", {}, ["c1"])
+
+
+def test_notebook_marks_partly_covered_runs_and_never_stops_the_run(tmp_path, capsys):
+    scope, content, _ = _batch_cell(tmp_path, [("c1", "01:10:00"), ("c2", "02:10:00")])
+    (content / "ollama-20270103T010000Z-aaaaaa.log").write_text(
+        _server_log(("01:09:00", _BLOB, 512, ["01:10:10"])), encoding="utf-8")
+    report = scope["batch_report"]("dev", "run")
+    assert (report["status"], report["without_evidence"]) == ("PARTIAL", ["c2"])
+    assert scope["batch_report"]("dev", "no-such-run") is None   # a warning, not an exception
+    assert "CẢNH BÁO" in capsys.readouterr().out
+
+
+def test_notebook_exports_only_whitelisted_log_lines_and_never_rewrites_them(tmp_path):
+    scope, content, saved = _batch_cell(tmp_path)
+    log = content / "ollama-20270103T010000Z-aaaaaa.log"
+    log.write_text(_server_log(("01:09:00", _BLOB, 512, ["01:10:10"])) + "prompt: nội dung riêng\n", encoding="utf-8")
+    scope["save_batch_log"]()
+    copy = saved / log.name
+    text = copy.read_text(encoding="utf-8")
+    assert "hf_secret" not in text and "nội dung riêng" not in text and "n_ubatch" in text
+    log.write_text(_server_log(opened="2027-01-03T09:00:00.000Z"), encoding="utf-8")
+    scope["save_batch_log"]()
+    assert copy.read_text(encoding="utf-8") == text
+    assert not list(saved.glob("*.tmp"))
+
+
+def test_notebook_saves_the_log_while_judging_and_kills_the_runner_when_interrupted(tmp_path):
+    import subprocess
+
+    events = []
+
+    class Runner:
+        returncode = 0
+
+        def __init__(self, *args, **kwargs):
+            self.calls = 0
+
+        def communicate(self, timeout):
+            self.calls += 1
+            if self.calls == 1:
+                raise subprocess.TimeoutExpired("judge_run", timeout)
+            assert events == ["saved"]   # saved before the runner finished
+            if Runner.returncode is None:
+                raise KeyboardInterrupt
+            return '{"ok": true}', "lỗi"
+
+        def kill(self):
+            events.append("killed")
+
+        def wait(self):
+            events.append("waited")
+
+    scope, _, _ = _batch_cell(tmp_path, popen=Runner)
+    scope["save_batch_log"] = lambda: events.append("saved")
+    assert scope["judge"]("run") == {"ok": True} and events == ["saved", "saved"]
+    events.clear()
+    Runner.returncode = 2
+    with pytest.raises(RuntimeError, match="mã 2"):
+        scope["judge"]("run")
+    events.clear()
+    Runner.returncode = None
+    with pytest.raises(KeyboardInterrupt):
+        scope["judge"]("run")
+    assert events == ["saved", "killed", "waited", "saved"]
+
+
+def test_notebook_pins_the_digest_and_leaves_batch_and_gpu_type_open():
+    import re
+
+    code = _notebook_code()
+    assert re.search(r'(?m)^EXPECTED_MODEL_DIGEST = "sha256:[0-9a-f]{64}"', code)
+    assert 'with open(OLLAMA_LOG, "x")' in code   # one log per server start, never overwritten
+    assert code.index("model_digest == EXPECTED_MODEL_DIGEST") < code.index("with open(DIGEST_RECORD")
+    assert "--num-batch" not in code and "OLLAMA_NUM_BATCH" not in code
+    assert not re.search(r"assert[^\n]*(gpu_name|by_batch|batch_report)", code)
