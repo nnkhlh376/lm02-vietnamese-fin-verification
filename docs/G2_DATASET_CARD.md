@@ -3,7 +3,7 @@
 Trạng thái: **01/01/2027, đã đọc mù các ô TEST (141/141 khớp)** · Owner: Nhân · Issue: #28
 
 > Số liệu lấy từ lần `apply-pdf` với split `g2_split/1.1` (PR #83, đã merge).
-> **Lượt đối chiếu PDF đầu tiên do Claude (mô hình AI) đọc, không phải đọc mù.** Các ô bằng chứng TEST đã được đọc mù lại bằng một model khác (GPT-6.2) và khớp cả 141/141 (mục 7, #31). Chưa có người kiểm lại; các ô DEV chưa đọc mù. Việc còn mở ghi **[CHỜ]**, danh sách ở mục 10.
+> **Lượt đối chiếu PDF đầu tiên do Claude (mô hình AI) đọc, không phải đọc mù.** Các ô bằng chứng TEST đã được đọc mù lại bằng một model khác (GPT-6.2 Sol) và khớp cả 141/141 (mục 7, #31). Chưa có người kiểm lại; các ô DEV chưa đọc mù. Việc còn mở ghi **[CHỜ]**, danh sách ở mục 10.
 
 ## 1. Tóm tắt
 
@@ -15,7 +15,7 @@ Trạng thái: **01/01/2027, đã đọc mù các ô TEST (141/141 khớp)** · 
 | Tập U (thiếu bằng chứng) | 336 ca, sinh từ 168 QA trên |
 | Ngôn ngữ | Tiếng Việt |
 | Phiên bản | QA: `gold_g2/0.1`; U: `u_stress/0.2`; split: `g2_split/1.1` |
-| Mức kiểm chứng | 168/168 câu là `PDF_VERIFIED_EVIDENCE`; lượt đầu do Claude đọc, không mù; ô TEST đã đọc mù lại bằng GPT-6.2, 141/141 khớp |
+| Mức kiểm chứng | 168/168 câu là `PDF_VERIFIED_EVIDENCE`; lượt đầu do Claude đọc, không mù; ô TEST đã đọc mù lại bằng GPT-6.2 Sol, 141/141 khớp |
 
 Bộ pilot (20 QA `QA_P…`, 5 ca U ban đầu) là bộ riêng, không tính vào các số trên. 10 doanh nghiệp pilot đều được xếp vào DEV; riêng CAP bị loại sau khi kiểm PDF.
 
@@ -102,7 +102,7 @@ Ca U nhận split từ câu QA gốc (DEV 144, TEST 192). 39 ca (DEV 18, TEST 21
 | Đẳng thức kế toán (8 loại, mỗi năm, 62 bảng) | 744/744 `PASS` |
 | Đáp án tính lại từ công thức | khớp cả 186 câu đã sinh (script dừng nếu lệch) |
 | Đối chiếu PDF, Claude đọc | 270/270 ô: 264 khớp, 6 lệch (đều của CAP), 0 ô phải sửa |
-| Đọc mù lại bằng model khác, các ô TEST của bảng còn giữ | 141/141 ô khớp cả nguồn A và lượt Claude đọc (GPT-6.2); 16 ô của BKC, VFG không đọc vì bảng đã loại |
+| Đọc mù lại bằng model khác, các ô TEST của bảng còn giữ | 141/141 ô khớp cả nguồn A và lượt Claude đọc (GPT-6.2 Sol); 16 ô của BKC, VFG không đọc vì bảng đã loại |
 | Người xem 6 ô lệch của CAP | Nhân xem lại với PDF (01/01/2027): số PDF trong phiếu đúng; lệch vì CAP chốt năm tài chính 30/9 còn nguồn A theo 31/12, nên loại CAP là đúng |
 | Bảng bị loại | 6/62 bảng, kéo theo 18 câu |
 | Người duyệt câu hỏi và đáp án | chưa, mọi câu còn `PENDING_REVIEW` **[CHỜ]** |
@@ -111,7 +111,7 @@ Ca U nhận split từ câu QA gốc (DEV 144, TEST 192). 39 ca (DEV 18, TEST 21
 
 **Cách đọc PDF:** khi đọc, Claude thấy sẵn số của nguồn A trong phiếu, nên đây **không phải đọc mù** và tỷ lệ khớp 264/270 có thể cao hơn thực tế. Theo review #83, cần một lượt đọc mù bằng model khác trước khi chạy TEST. Ô nào cả hai lượt đọc và nguồn A cùng khớp thì coi là đã kiểm; người chỉ xem các ô lệch. Phần lớn báo cáo là bản scan (theo mô tả PR #83).
 
-**Đọc mù (31/12/2026–01/01/2027, #31):** GPT-6.2, mức suy luận High, qua ChatGPT (Temporary Chat, mỗi mã một cuộc trò chuyện, upload PDF gốc). Phiếu `pdf_blindread_form_test.csv` chỉ ghi vị trí ô (mã, báo cáo, phạm vi, năm, chỉ tiêu, mã dòng TT200, link, gợi ý trang lấy từ lượt Claude), không có số, đơn vị hay kết quả lượt trước. Kết quả: 141/141 ô khớp cả nguồn A và lượt Claude (dung sai như trên), không ô nào lệch hay không đọc được, nên không cần người xem tay; 4 ô có dấu mộc đè lên số, model vẫn ghi đọc rõ. Tái lập phần đối chiếu: `python -m src.data.g2_blindread compare --blind data/gold/g2/pdf_blindread_test.csv`. Giới hạn: hai lượt đều là LLM, gợi ý trang lấy từ lượt đầu, và chỉ các ô TEST được đọc mù.
+**Đọc mù (31/12/2026–01/01/2027, #31):** GPT-6.2 Sol, mức suy luận High, qua ChatGPT (Temporary Chat, mỗi mã một cuộc trò chuyện, upload PDF gốc). Phiếu `pdf_blindread_form_test.csv` chỉ ghi vị trí ô (mã, báo cáo, phạm vi, năm, chỉ tiêu, mã dòng TT200, link, gợi ý trang lấy từ lượt Claude), không có số, đơn vị hay kết quả lượt trước. Kết quả: 141/141 ô khớp cả nguồn A và lượt Claude (dung sai như trên), không ô nào lệch hay không đọc được, nên không cần người xem tay; 4 ô có dấu mộc đè lên số, model vẫn ghi đọc rõ. Tái lập phần đối chiếu: `python -m src.data.g2_blindread compare --blind data/gold/g2/pdf_blindread_test.csv`. Giới hạn: hai lượt đều là LLM, gợi ý trang lấy từ lượt đầu, và chỉ các ô TEST được đọc mù.
 
 Đẳng thức khớp 100% **không** chứng minh số liệu đúng: nhà cung cấp có thể đã tự tính các dòng tổng. Kiểm vài ô cũng không chứng minh cả bảng đúng.
 

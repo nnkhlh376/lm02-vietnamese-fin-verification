@@ -1,10 +1,9 @@
 % Owner: Linh (method idea, 4.1-4.4); Long (4.5 Implementation).
 % Source of truth: docs/FORMULA_POLICY.md v1.4 (frozen, tag method-v1.0) and src/verifiers/.
-% Draft v0.3 (30/12/2026): cut from ~1,000 to ~550 words (target ~0.9 page). Nothing about the
-% method changed: the detailed rules (attribution, formula-matching refinements, executor limits,
-% tolerance, sign, scope flag, ablation attribution) moved almost verbatim to Appendix B
-% (appendix.tex, app:p1), and the reason codes to Appendix A (app:codes, FORMULA_POLICY 6).
-% The Formula Registry table is now one sentence in 4.2.
+% v0.4 (01/01/2027): prose cut from ~750 to ~560 words for the 4-page limit; nothing about the
+% method changed. Codes are listed in Appendix A (app:codes, FORMULA_POLICY 6); attribution,
+% formula-matching refinements, executor limits, tolerance, sign, scope flag and ablation
+% attribution are in Appendix B (app:p1). v0.3 (30/12): first cut, details moved to the appendix.
 
 \section{Method}
 \label{sec:method}
@@ -13,8 +12,8 @@
 \label{sec:task}
 
 We follow the three-way principle of FinVerify \citep{guan2026finverify}: \code{REJECT} when a violation is proven from $T$, \code{ABSTAIN} when an essential condition cannot be verified from $T$, and \code{ACCEPT} only when every applicable check passes.
-Codes combine by the precedence \code{REJECT} $>$ \code{ABSTAIN} $>$ \code{ACCEPT}; every code found is reported, and each error once, by the check responsible for it (Appendices~\ref{app:codes} and~\ref{app:p1}).
-We distinguish three levels of verification: the \emph{calculation} (the program yields the stated number), the \emph{evidence} (the operands are real cells of the requested item, period, scope and unit) and whether the \emph{formula fits the question} (the operation and each operand's role match what is asked).
+Codes combine by the precedence \code{REJECT} $>$ \code{ABSTAIN} $>$ \code{ACCEPT}, and each error is reported once, by the check responsible for it (Appendices~\ref{app:codes} and~\ref{app:p1}).
+We distinguish three levels: the \emph{calculation} (the program yields the stated number), the \emph{evidence} (the operands are cells of the requested item, period, scope and unit) and the \emph{formula} (the operation and each operand's role fit the question).
 The calculation-only baseline B2 checks the first level; the proposed verifier P1 checks all three.
 
 \begin{figure}[t]
@@ -71,38 +70,32 @@ The calculation-only baseline B2 checks the first level; the proposed verifier P
 \subsection{Question Specification and Formula Registry}
 \label{sec:registry}
 
-P1 maps the question to a \emph{Question Specification}, then runs five deterministic checks against it (Figure~\ref{fig:p1}).
-A rules-first parser builds the specification from the Vietnamese question and the table's metadata (never cell values): the operation, the required operands, each with a role and an \code{(item, year)} pair, and the requested scope, direction, output unit and scale.
-Operations come from Vietnamese keywords, e.g.\ \vi{tăng/giảm} with ``\%'' is growth and \vi{chiếm} or \vi{tỷ trọng} is share; items are matched to table labels through an alias lexicon extended on DEV only; and both \vi{B so với A} and \vi{từ A đến B} give base~$=A$.
-An ambiguous essential field yields \code{SPEC\_UNKNOWN} rather than a guess, and an operation outside the four, such as ROE or CAGR, yields \code{OUT\_OF\_SCOPE\_OPERATION}; both lead to \code{ABSTAIN}.
+P1 maps the question to a \emph{Question Specification} and runs five deterministic checks against it (Figure~\ref{fig:p1}).
+A rules-first parser builds it from the Vietnamese question and the table's metadata, never cell values: the operation, the operands with their roles and \code{(item, year)} pairs, and the requested scope, direction, unit and scale.
+Operations come from Vietnamese keywords, e.g.\ \vi{chiếm} or \vi{tỷ trọng} for share, and items are matched to table labels through an alias lexicon extended on DEV only.
+An ambiguous essential field gives \code{SPEC\_UNKNOWN} and an operation outside the four, such as ROE, gives \code{OUT\_OF\_SCOPE\_OPERATION}; both lead to \code{ABSTAIN}.
 
 The Formula Registry defines each operation by its roles: lookup $v$, difference $v_c - v_b$ and growth $(v_c - v_b)/v_b$ over a compare and a base year, and share/margin $v_p/v_w$ over a fixed list of (part, whole) pairs.
-Programs are compared with the registry formula by meaning rather than by text: the program is executed on $N = 4$ fixed pseudo-random assignments of values to its cells, and it matches a formula if, for some assignment of its cells to the formula's roles, the ratio of program to formula is the same constant $k = \pm 10^{n}$ on every draw, so that $(c-b)/b \times 100$ and $c/b \times 100 - 100$ are one formula.
-Roles that differ from the specification give \code{WRONG\_FORMULA\_DENOMINATOR}, e.g.\ growth divided by the compare year; $k < 0$ in growth or difference gives \code{WRONG\_FORMULA\_ORDER} unless a decrease is asked; $|k| \neq 1$ is a scale slip (\code{WRONG\_UNIT\_SCALE}); and a program that matches no formula is \code{WRONG\_FORMULA\_OPERATION}.
 As in VeriFin \citep{hall2026verifin}, the formula is fixed independently of the candidate's answer.
+A program is compared with it by meaning, not text: it is executed on $N = 4$ pseudo-random assignments of values to its cells, and it matches if, for some assignment of its cells to the roles, its ratio to the formula is the same $k = \pm 10^{n}$ on every draw.
+Roles that differ from the specification, e.g.\ growth divided by the compare year, give \code{WRONG\_FORMULA\_DENOMINATOR}; $k < 0$ in a difference or growth gives \code{WRONG\_FORMULA\_ORDER} unless a decrease is asked; $|k| \neq 1$ is a scale slip (\code{WRONG\_UNIT\_SCALE}); and no match is \code{WRONG\_FORMULA\_OPERATION}.
 
 \subsection{Evidence, period, calculation and unit checks}
 
-\paragraph{Evidence and period.}
-The cells the program uses must exist in $T$ and belong to the required items and years; a matching number alone never counts as support (\code{WRONG\_OPERAND\_ITEM}, \code{EVIDENCE\_NOT\_FOUND}, \code{WRONG\_PERIOD}).
-A known mismatch between table metadata and the question is a \code{REJECT}, while unknown metadata the question depends on gives \code{ABSTAIN} (\code{METADATA\_UNKNOWN}).
-A required cell that is absent from $T$ gives \code{MISSING\_EVIDENCE} (\code{ABSTAIN}), but independent errors are still reported and the candidate is rejected.
-
-\paragraph{Calculation and unit.}
-A safe executor evaluates the program over the visible cells with only $+$, $-$, $\times$, $\div$ and negation, tracks a dimension (money, per-share, ratio) and a scale, and rejects division by zero, non-finite values and unit-incompatible operations; a number copied into the program instead of a cell is not grounded (\code{PROGRAM\_NOT\_GROUNDED}, \code{ABSTAIN}).
-The stated answer, converted to base units by its scale word (\vi{tỷ đồng} is $10^9$~VND), must match the result and the registry formula on $T$ within a fixed tolerance ($\pm 0.5\%$ relative for money, at most $0.5$ points for percentages) and with the right sign.
-An answer off by an exact scale factor is \code{WRONG\_UNIT\_SCALE}, not a calculation error, and a wrong unit type is \code{WRONG\_UNIT\_TYPE}.
-A zero base or whole gives \code{UNDEFINED\_BASE\_ZERO} (\code{ABSTAIN}), and a candidate without a numeric answer is rejected (\code{NO\_ANSWER}).
+The cells the program uses must exist in $T$ and belong to the required items and years; a matching number alone never counts as support.
+A known mismatch between the table's metadata and the question is a \code{REJECT} and unknown metadata the question depends on an \code{ABSTAIN}; a required cell absent from $T$ gives \code{MISSING\_EVIDENCE} (\code{ABSTAIN}) without hiding independent errors.
+A safe executor evaluates the program over the visible cells with only $+$, $-$, $\times$, $\div$ and negation, tracking dimension and scale; a number typed into the program instead of a cell is not grounded (\code{ABSTAIN}).
+The stated answer, converted by its scale word (\vi{tỷ đồng} is $10^9$~VND), must match both the result and the registry formula on $T$ within a fixed tolerance and with the right sign (Appendix~\ref{app:p1}); an answer off by an exact scale factor is a unit error, not a calculation error.
 
 \subsection{Baselines and ablations}
 \label{sec:baselines}
 
-All verifiers read the same frozen candidate cache and the same input $(q, T, c)$.
+All verifiers read the same frozen candidates and the same input $(q, T, c)$.
 \textbf{B0} accepts every candidate.
-\textbf{B1} is an LLM-as-a-Judge prompted in Vietnamese that, unlike the judge in FinVerify, receives the same visible table as P1; its model differs from the generators, and its prompt and configuration are fixed before any evaluation.
-\textbf{B2} runs the same executor and tolerance as P1 and accepts whenever the candidate's own program reproduces its answer, so a growth rate divided by the wrong year is accepted; it compares magnitudes only and cannot detect a wrong direction.
-Each ablation removes one group of checks and leaves the rules of the others unchanged (Appendix~\ref{app:p1}): E3-A removes Evidence and Period/Scope together, so only their combined effect is measured, E3-B removes Formula and E3-C removes Unit.
-All rules, tolerances and versions (P1 v1.0, Question Specification v1.0, B2 v1.0) were fixed on DEV only, before any run on TEST.
+\textbf{B1} is an LLM-as-a-Judge prompted in Vietnamese that, unlike the judge in FinVerify, sees the same table as P1; its model differs from the generators, and its prompt and configuration are fixed before any evaluation.
+\textbf{B2} runs P1's executor and tolerance and accepts whenever the candidate's own program reproduces its answer, so growth divided by the wrong year is accepted; comparing magnitudes only, it also misses a wrong direction.
+Each ablation removes one group of checks and leaves the others' rules unchanged: E3-A removes Evidence and Period/Scope together, so only their joint effect is measured, E3-B removes Formula and E3-C removes Unit.
+All rules, tolerances and versions (P1, Question Specification and B2, all v1.0) were fixed on DEV before any run on TEST.
 
 \subsection{Implementation}
 \label{sec:implementation}
