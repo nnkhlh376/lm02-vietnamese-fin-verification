@@ -49,6 +49,9 @@ A verdict is \code{REJECT} if any code leads to \code{REJECT}, otherwise \code{A
 Each error is reported once, by the check responsible for it: a wrong year is a period error even if it also makes the formula look wrong, and an answer that copies a reversed program is an order error, not a second calculation error.
 A missing required cell does not hide independent errors: a wrong item, a wrong year, a wrong formula or a missing answer are still reported, and the candidate is rejected.
 
+\paragraph{Base year.}
+Both \vi{B so với A} (``B compared with A'') and \vi{từ A đến B} (``from A to B'') make A the base year, so the value of A is the denominator of a growth rate and is subtracted in a difference.
+
 \paragraph{Formula matching.}
 Two more cases give \code{WRONG\_FORMULA\_OPERATION}: a negated program for lookup or share/margin, and a constant ratio $|k| \neq 1$ that no scale factor explains.
 Two refinements keep the comparison sound.
