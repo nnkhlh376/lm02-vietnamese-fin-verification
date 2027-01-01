@@ -1,14 +1,15 @@
 # Sinh candidate G2 DEV: input, prompt v3, registry và lệnh chạy
 
-Trạng thái: **đã duyệt ngày 30/12/2026, quyết định 5 sửa cùng ngày, chưa có run chính thức** · Owner: Long · Custodian: Linh · Chính sách chung: [GENERATION_POLICY.md](GENERATION_POLICY.md) · Template registry: [G2_DEV_REGISTRY_TEMPLATE.json](G2_DEV_REGISTRY_TEMPLATE.json)
+Trạng thái: **đã duyệt ngày 30/12/2026, quyết định 5 sửa cùng ngày; ghim `num_batch=512` duyệt ngày 01/01/2027 (§4.1); chưa có run chính thức** · Owner: Long · Custodian: Linh · Chính sách chung: [GENERATION_POLICY.md](GENERATION_POLICY.md) · Template registry: [G2_DEV_REGISTRY_TEMPLATE.json](G2_DEV_REGISTRY_TEMPLATE.json)
 
-Quyết định của nhóm (§1) được ghi vào `G2_DEV_APPROVAL` trong `src/generation/run_generation.py`. Chỉ chạy preflight từ `main` sau khi PR kích hoạt giới hạn output (§1, mục 5) đã merge. Đến nay mới có một preflight trên G2 DEV, Qwen × QA, không đạt theo luật cũ; chi tiết ở [PREFLIGHT_OUTPUT_BUDGET.md](PREFLIGHT_OUTPUT_BUDGET.md) §3.
+Quyết định của nhóm (§1) được ghi vào `G2_DEV_APPROVAL` trong `src/generation/run_generation.py`. Chỉ chạy preflight từ `main` sau khi PR ghim `num_batch` (§4.1) đã merge. Các preflight đã chạy đều không dùng được cho run chính thức: Qwen × QA ngày 30/12 không đạt theo luật output cũ ([PREFLIGHT_OUTPUT_BUDGET.md](PREFLIGHT_OUTPUT_BUDGET.md) §3); bốn preflight ngày 01/01 chạy khi chưa ghim `num_batch`, và một trong bốn không đạt.
 
 ## 1. Quyết định đã duyệt
 
-Hai comment của Linh trên #85:
+Ba comment của Linh trên #85:
 - [Quyết định 1–6, 30/12/2026](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8208981658). Hạn phản đối: 21:00 ngày 30/12/2026 (giờ Việt Nam).
-- [Sửa quyết định 5, 23:33 ngày 30/12/2026](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8227504683), giữ nguyên 1–4 và 6. Đây là `d05_approval_ref` hiện tại. Hạn phản đối ghi trong comment (22:00 cùng ngày) sớm hơn giờ đăng, nên xác nhận của nhóm được ghi ở PR kích hoạt.
+- [Sửa quyết định 5, 23:33 ngày 30/12/2026](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8227504683), giữ nguyên 1–4 và 6. Hạn phản đối ghi trong comment (22:00 cùng ngày) sớm hơn giờ đăng, nên xác nhận của nhóm được ghi ở PR kích hoạt.
+- [Ghim `num_batch=512`, 01/01/2027](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8273069577), giữ nguyên mọi quyết định trên và hủy cả bốn preflight ngày 01/01. **Đây là `d05_approval_ref` hiện tại.**
 
 | # | Nội dung | Quyết định |
 |---|---|---|
@@ -19,7 +20,7 @@ Hai comment của Linh trên #85:
 | 5 | Output vượt ngân sách trong preflight: bị cắt cụt ở 1.024 token hoặc còn dư dưới 256 token, đếm chung | Tối đa **3/72** cho QA và **7/144** cho U, xét riêng từng preflight, không bù trừ. Vượt giới hạn thì dừng và mang số liệu tới nhóm. Lỗi hạ tầng, cấu hình hoặc bị cắt bất thường: không cho phép ca nào. TEST dùng cùng tỉ lệ 5%. Lý do: [PREFLIGHT_OUTPUT_BUDGET.md](PREFLIGHT_OUTPUT_BUDGET.md). |
 | 6 | Thứ tự chạy | Hai run QA trước, hai run U sau. |
 
-`G2_DEV_APPROVAL` ghi link thứ hai, custodian, ngưỡng 324, giới hạn 3 và 7, SHA-256 của prompt và của hai file input. Đổi prompt hoặc input làm phê duyệt mất hiệu lực. Registry phải lặp lại đúng `d05_approval_ref`, custodian, ngưỡng và giới hạn này, nên người vận hành không tự đặt được tiêu chí.
+`G2_DEV_APPROVAL` ghi link thứ ba, custodian, ngưỡng 324, giới hạn 3 và 7, SHA-256 của prompt và của hai file input. Đổi prompt hoặc input làm phê duyệt mất hiệu lực. Registry phải lặp lại đúng `d05_approval_ref`, custodian, ngưỡng và giới hạn này, nên người vận hành không tự đặt được tiêu chí.
 
 ## 2. Input
 
@@ -30,7 +31,7 @@ Hai comment của Linh trên #85:
 
 - Hai file đến từ #83, đã merge (`8ff6b63`). Code và test không cần file có sẵn; khi thiếu file, lệnh dừng với lỗi.
 - Kiểm tra trước khi render: SHA-256, schema đóng `schemas/g2_qa_input_schema.json` (trường gold ở bất kỳ mức nào bị từ chối), ID đúng tập và không trùng, `table_id` khớp mã và báo cáo, ô không trùng và không ngoài các năm của bảng, đủ số câu, mọi mã thuộc DEV trong `data/splits/g2_ticker_split.json`. Mã thuộc TEST, mã lạ hay split mâu thuẫn đều bị từ chối.
-- `g2-test-qa` và `g2-test-u` có trên CLI nhưng bị khóa (§7). `input_source` của candidate là `qa_inputs`, có sẵn trong `candidate/1.0`; schema candidate không đổi.
+- `g2-test-qa` và `g2-test-u` có trên CLI nhưng bị khóa (§7). `input_source` của candidate là `qa_inputs`. Candidate G2 ghi theo `candidate/1.1`: giống `candidate/1.0`, thêm trường bắt buộc `config.num_batch`.
 - `.gitattributes` đánh dấu `-text` cho hai file. Nếu máy Windows đã checkout chúng trước khi có dòng này thì file bị đổi sang CRLF và hash sai. `git pull` không tự sửa file đã checkout. File pilot `data/inputs/qa_inputs.jsonl` gặp lỗi tương tự, khi đó `tests/test_generation_phase_b.py` fail. Sửa một lần cho mỗi checkout, sau khi đã có `.gitattributes` mới; nội dung trong Git không đổi:
 
 ```powershell
@@ -76,7 +77,7 @@ foreach ($Split in 'g2-dev-qa', 'g2-dev-u') {
 }
 ```
 
-Mỗi lệnh in `manifest_hash`; đăng bốn `run_id` và `manifest_hash` lên #85 để Linh dựng registry. Theo tốc độ pilot, bốn preflight mất khoảng 3 giờ và bốn run chính thức thêm khoảng 3 giờ. Preflight dùng được khi mã thoát 0, không có `stop_reason`, mọi câu có response, và cả ba check `no_truncation` (từ chối request quá context), `output_budget` (tối đa 3 hoặc 7 output vượt ngân sách, §1 mục 5) và `deterministic_repeat` (lặp lại ra đúng output) đều đạt. Lệnh `preflight` tự kiểm cả ba. Output bị cắt cụt không làm nó dừng sớm: nó chạy hết roster rồi mới đếm, và báo `output_budget_exceptions_exceeded` khi vượt giới hạn. Lỗi hạ tầng vẫn làm preflight hỏng. Bước mở run chính thức đếm lại từ record.
+Mỗi lệnh in `manifest_hash`; đăng bốn `run_id` và `manifest_hash`, kèm batch thật đọc từ log server (§4.1), lên #85 để Linh dựng registry. Theo tốc độ pilot, bốn preflight mất khoảng 3 giờ và bốn run chính thức thêm khoảng 3 giờ. Preflight dùng được khi mã thoát 0, không có `stop_reason`, mọi câu có response, và cả ba check `no_truncation` (từ chối request quá context), `output_budget` (tối đa 3 hoặc 7 output vượt ngân sách, §1 mục 5) và `deterministic_repeat` (lặp lại ra đúng output) đều đạt. Lệnh `preflight` tự kiểm cả ba. Output bị cắt cụt không làm nó dừng sớm: nó chạy hết roster rồi mới đếm, và báo `output_budget_exceptions_exceeded` khi vượt giới hạn. Lỗi hạ tầng vẫn làm preflight hỏng. Bước mở run chính thức đếm lại từ record.
 
 **Chạy lại cả bốn** với `run_id` mới; preflight chạy theo luật cũ không được nhận. Khi đăng hash, báo kèm số output vượt ngân sách và số token dư nhỏ nhất:
 
@@ -90,6 +91,48 @@ $Left = @($Report.response_checks.runtime.eval_count | ForEach-Object { 1024 - $
 
 Với mỗi model, preflight QA và U phải cùng cấu hình và cùng host.
 
+### 4.1. Ghim `num_batch = 512`
+
+**Sự cố.** Bốn preflight ngày 01/01/2027 (commit `8b71618`) có ba cái đạt. Gemma × U (`20270101-042741-g2-dev-u-gemma`) dừng với `deterministic_repeat_failed`: câu `U_Y0001` lặp lại cho cùng đáp án, đơn vị, scale, bằng chứng và biểu thức, nhưng khác `explanation_vi`.
+
+**Nguyên nhân.** Khi request không có `num_batch`, Ollama 0.40.22 tự chọn mỗi lần nạp model. Với context 24.576, nó thử 1.024 rồi hạ xuống 512 nếu ước lượng VRAM trống không đủ (`server/sched.go`, `automaticGenerationBatch`). Theo log server, giá trị này là khác biệt duy nhất trong lệnh khởi động giữa các lần nạp cùng một model; lần đầu của `U_Y0001` dùng 1.024, lần lặp dùng 512. Gemma × U có 61 câu chạy ở 1.024 và 83 câu ở 512. Qwen luôn là 512.
+
+**Chẩn đoán có kiểm soát** (01/01/2027; cùng server, digest, prompt và input; nạp lại model trước mỗi lượt; kết quả không vào cache):
+
+| Câu | Model | Batch thật | Số lượt | Output (SHA-256, 12 ký tự đầu) |
+|---|---|---:|---:|---|
+| `U_Y0001` | Gemma | 1.024 (3 lượt tự động, 3 lượt ghim) | 6 | `e18675730d54`, giống lần đầu của preflight |
+| `U_Y0001` | Gemma | 512 (ghim) | 3 | `02f529feffd6`, giống lần lặp của preflight |
+| `U_C0025` | Gemma | 512 / 1.024 (ghim) | 2 / 1 | `fee8bfd03239` / `4171afd737aa` |
+| `U_C0001`, `U_C0049`, `U_Y0168` | Gemma | 512 / 1.024 (ghim) | 2 / 1 mỗi câu | Giống nhau ở hai mức batch |
+| `U_Y0001` | Qwen | 512 (1 lượt tự động, 2 lượt ghim) | 3 | `f2e325983230`, giống preflight |
+
+- Batch thật đọc từ log server; mọi lượt ghim đều chạy đúng giá trị đã gửi. Số token input giống nhau giữa hai mức, model nằm hết trên GPU, không dùng lại prefix.
+- Cùng một mức batch thì output giống từng byte ở mọi lượt lặp. Đổi batch thì 2/5 câu Gemma đổi output.
+- Ở `U_C0025`, batch làm đổi cả đáp án (50 và 23,13 phần trăm), không chỉ phần giải thích. Vì vậy trộn hai mức batch trong một run là vấn đề về tính tái lập của kết quả, không chỉ là lỗi của phép kiểm.
+
+**Cách sửa.** Mọi request G2 gửi `num_batch=512` (`G2_NUM_BATCH` trong `run_generation.py`), nên Ollama không tự chọn nữa. Chọn 512 vì Qwen đã luôn chạy ở mức này, và đây là mức Ollama tự hạ về khi thiếu VRAM; không chọn theo độ đúng của đáp án.
+
+- Giá trị nằm trong `identity.config`, nên có mặt trong `config_hash`, cache key, manifest, registry (qua preflight đã ghim) và phép so sánh giữa preflight với run chính thức.
+- Preflight thiếu `num_batch` hoặc có giá trị khác bị từ chối khi mở run chính thức, nhưng vẫn đọc được bằng `verify`.
+- D3 và judge B1 không đổi: request của chúng không có `num_batch`.
+
+**Phải chạy lại cả bốn preflight,** kể cả ba cái đã đạt: cấu hình đã đổi, và run chính thức phải giống hệt preflight. Mọi tiêu chí giữ nguyên, gồm lặp lại đúng từng byte, giới hạn 3/72 và 7/144, và các ngưỡng 108/144, 324/432.
+
+**Giới hạn.**
+- API của Ollama không báo batch thật, nên manifest chỉ ghi giá trị đã yêu cầu. Mở server với file log mới cho mỗi đợt chạy, rồi kiểm giá trị thật trong log đó; lệnh dưới phải chỉ in một nhóm, `-b 512 -ub 512`. Không có dòng nào khớp là **thiếu bằng chứng**, không phải đạt:
+
+```powershell
+$Loads = @(Select-String -LiteralPath '<log server>' -Pattern 'msg="starting llama-server"')
+$Batch = @($Loads | ForEach-Object { if ($_.Line -match '-b \d+ -ub \d+') { $Matches[0] } else { 'không đọc được' } } | Group-Object -NoElement)
+$Batch
+if ($Batch.Count -ne 1 -or $Batch[0].Name -ne '-b 512 -ub 512') { throw 'Batch thật sai hoặc thiếu bằng chứng' }
+```
+
+  Runner nạp lại model trước mỗi câu, nên mỗi preflight có số lần nạp bằng số câu cộng 2 (phép thử context và lượt lặp lại): 74 với QA, 146 với U; cả đợt là 440. Ít hơn nghĩa là log không đủ hoặc không phải log của server đã chạy. Log server không đưa lên repo.
+
+- Chẩn đoán chỉ có vài câu trên một máy. Nó không chứng minh mọi câu đều lặp lại được; `deterministic_repeat` vẫn là cổng bắt buộc.
+
 So sánh host của G2 theo tên và giá trị của `advertised_parameters`, không theo thứ tự dòng, vì Ollama 0.40.22 đổi thứ tự giữa các lần khởi động ([báo cáo pilot](ISSUE_14_OFFICIAL_PILOT_REPORT.md) §4.2). Manifest vẫn lưu chuỗi gốc. D3 giữ cách so sánh cũ.
 
 ## 5. Registry `official_run_registry/3`
@@ -99,7 +142,7 @@ Template công khai có version `-template` và để trống phê duyệt, cust
 ```powershell
 $Draft = Get-Content -LiteralPath 'docs\G2_DEV_REGISTRY_TEMPLATE.json' -Encoding utf8 -Raw | ConvertFrom-Json
 $Draft.version = 'official_run_registry/3'
-$Draft.d05_approval_ref = 'https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8227504683'
+$Draft.d05_approval_ref = 'https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8273069577'
 $Draft.custodian = 'Linh'
 $Draft.acceptance.min_parsed_ok = 324   # hai dòng này giống G2_DEV_APPROVAL
 $Draft.acceptance.max_budget_exceptions = [ordered]@{ 'g2-dev-qa' = 3; 'g2-dev-u' = 7 }
@@ -116,6 +159,8 @@ try { $Stream.Write($Bytes, 0, $Bytes.Length) } finally { $Stream.Dispose() }
 Registry khóa prompt, digest hai model, hash split, hash nguồn và assignment của hai tập, tiêu chí chấp nhận và bốn preflight. Bốn ô tập × model đều phải đăng ký trước. Runner kiểm tra toàn bộ trước khi kết nối Ollama. Một registry khởi chạy dùng cho cả bốn run.
 
 ## 6. Run chính thức và reconcile
+
+Code đọc candidate G2 phải có `candidate/1.1`. Notebook B1 đang ghim commit `ec40251`, chưa có schema này: D3 vẫn chạy được, còn hai profile G2 cần ghim lại `COMMIT` về `main` sau PR ghim `num_batch`, cùng lúc điền hash run ([ISSUE_23_B1.md](ISSUE_23_B1.md) §9).
 
 ```powershell
 $Registry = '<g2-dev-launch-registry.json>'

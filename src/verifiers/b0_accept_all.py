@@ -7,7 +7,7 @@ Its only input is the frozen candidate itself, which is used for identity.
 
 Admission is the same as for B2: ``contracts.read_candidate`` validates the record
 against its schema, and a shared ``verifier_output/1.0`` record requires a
-``candidate/1.0`` cache identity. A malformed record raises an error and is never
+``candidate/1.0`` or ``candidate/1.1`` cache identity. A malformed record raises an error and is never
 ACCEPTed. An admitted record is ACCEPTed even when it has no answer, is a
 structured abstention, or is a stored parse failure.
 
@@ -44,7 +44,12 @@ from pathlib import Path
 from jsonschema import ValidationError
 
 from src.generation.cache import load_frozen_run
-from src.generation.contracts import read_candidate, read_verifier_output, utc_now
+from src.generation.contracts import (
+    CACHE_CANDIDATE_VERSIONS,
+    read_candidate,
+    read_verifier_output,
+    utc_now,
+)
 
 VERIFIER_ID = "B0"
 VERIFIER_VERSION = "B0_v1.0"
@@ -52,14 +57,14 @@ CHECK_NAMES = ("question_spec", "evidence", "period", "scope", "formula", "calcu
 
 
 def verify_b0(candidate):
-    """Return the B0 ACCEPT record for one admitted candidate/1.0 record.
+    """Return the B0 ACCEPT record for one admitted record of a frozen cache.
 
     The version is fixed: every B0 output is ``B0_v1.0`` (PR #74 review), so a label can
     never be set by the caller.
     """
     read_candidate(candidate)
-    if candidate.get("schema_version") != "candidate/1.0":
-        raise ValueError("shared B0 results require a candidate/1.0 cache identity")
+    if candidate.get("schema_version") not in CACHE_CANDIDATE_VERSIONS:
+        raise ValueError("shared B0 results require a candidate/1.1 or candidate/1.0 cache identity")
     result = {
         "schema_version": "verifier_output/1.0",
         "verifier_id": VERIFIER_ID,

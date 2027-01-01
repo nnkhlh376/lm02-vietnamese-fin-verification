@@ -8,6 +8,7 @@ from datetime import datetime
 from threading import Lock
 
 from src.generation.contracts import (
+    CACHE_CANDIDATE_VERSIONS,
     FORMATS,
     PINNED_SOURCES,
     PINNED_SPLITS,
@@ -79,8 +80,8 @@ def _check_attempts(attempts):
 
 
 def _check_candidate(record, entry, expected, namespace):
-    if record.get("schema_version") != "candidate/1.0":
-        raise ValueError("run caches require candidate/1.0 records")
+    if record.get("schema_version") not in CACHE_CANDIDATE_VERSIONS:
+        raise ValueError("run caches require candidate/1.0 or candidate/1.1 records")
     read_candidate(record)
     expected_namespace = _namespace(record)
     if namespace == "preflight" and record["input_source"] in PINNED_SOURCES and expected_namespace == "official":

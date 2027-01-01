@@ -27,6 +27,7 @@ import json
 import re
 
 from src.generation.contracts import (
+    CACHE_CANDIDATE_VERSIONS,
     ROOT,
     canonical_json,
     json_hash,
@@ -76,10 +77,10 @@ def prompt_hash():
 
 
 def judge_view(candidate, input_record):
-    """The section 4.4 view of one admitted candidate/1.0 record and its visible input."""
+    """The section 4.4 view of one admitted candidate/1.0 or 1.1 record and its visible input."""
     read_candidate(candidate)
-    if candidate.get("schema_version") != "candidate/1.0":
-        raise JudgeInputError("B1 requires a candidate/1.0 cache identity")
+    if candidate.get("schema_version") not in CACHE_CANDIDATE_VERSIONS:
+        raise JudgeInputError("B1 requires a candidate/1.1 or candidate/1.0 cache identity")
     if not isinstance(input_record, dict) or not {"question_id", "question_vi", "visible_context"} <= input_record.keys():
         raise JudgeInputError("visible input must have question_id, question_vi and visible_context")
     leak = _find_gold_key(input_record)
