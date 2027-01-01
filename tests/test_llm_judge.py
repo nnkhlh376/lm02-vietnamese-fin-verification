@@ -1617,3 +1617,284 @@ def test_notebook_pins_the_digest_and_leaves_batch_and_gpu_type_open():
     assert code.index("model_digest == EXPECTED_MODEL_DIGEST") < code.index("with open(DIGEST_RECORD")
     assert "--num-batch" not in code and "OLLAMA_NUM_BATCH" not in code
     assert not re.search(r"assert[^\n]*(gpu_name|by_batch|batch_report)", code)
+
+
+# Publication on Drive (sections 9-12): existing results are checked and reused, never overwritten, and cost no call.
+# The real notebook cells run here against the mock judge; only git, the GPU query and the Drive folder are stand-ins.
+
+_OLD, _NEW = "a" * 40, "b" * 40
+_FINAL_FILES = {"MANIFEST.json", "RUN.json", "attempts.jsonl", "judgments.jsonl", "verifier_outputs.jsonl",
+                "verifier_outputs.accounting.jsonl", "verifier_outputs.export.json", "judge_provenance.json"}
+
+
+class _Runtime:
+    """One Colab runtime: a fresh local disk and kernel over a Drive folder that outlives it."""
+
+    def __init__(self, name, specs, tmp_path, monkeypatch, capsys, *, script=(), commit=_OLD, head=None, dirty="", **changes):
+        import glob
+        import os
+        from types import SimpleNamespace
+
+        runs, inp = specs
+        path, _, digest = inp.rpartition("=")
+        self.drive, self.capsys, self.output, self.commands = tmp_path / "drive", capsys, "", []
+        self.client = FakeOllama([ACCEPT, ACCEPT, *script])   # two preflight replies first
+        monkeypatch.undo()   # drop the previous runtime's client, then restore the autouse fixtures
+        monkeypatch.setattr(judge_run, "SPLIT_FILE", tmp_path / "fixture_split.json")
+        monkeypatch.setattr(judge_run, "_sleep", lambda _: None)
+        _use_real(monkeypatch, self.client)
+
+        def fake_run(command, **_):
+            answers = {"rev-parse": head or commit, "status": dirty}
+            return SimpleNamespace(returncode=0, stdout=next((v for k, v in answers.items() if k in command), ""))
+
+        self.scope = scope = {}
+        imports, _, parameters = _notebook_cell("PROFILES = {").partition("\n\n")
+        helper = parameters[parameters.index("def sha_file"):parameters.index("REPO_URL")]
+        exec(compile(imports + "\n" + helper, "imports", "exec"), scope)  # noqa: S102 - our own notebook cell
+        scope |= {
+            "glob": glob, "REPO": "repo", "COMMIT": commit, "PROMPT_SHA256": llm_judge.prompt_hash(), "MODEL": "gpt-oss:20b",
+            "OLLAMA_VERSION": "test", "ollama_version": "test", "MODEL_BLOB": None, "gpu_name": "Tesla T4",
+            "model_digest": json_hash({"default": judge_run.MOCK_REPLY}), "OLLAMA_LOGS": str(tmp_path / name / "ollama-*.log"),
+            "PROFILE": {"dataset": "g2-dev", "inputs": {f"repo:{path}": digest}}, "RUN_ID": "dev1", "PREFLIGHT_ID": "pf",
+            "THINK": "low", "NUM_CTX": NUM_CTX, "MAX_TOKENS": 4096, "TIMEOUT_SECONDS": 900, "RECORD_INTERRUPTED": False,
+            "OUT_ROOT": str(tmp_path / name), "RESULTS_DRIVE": str(self.drive), "staged": list(runs),
+            "RUN_ARGS": [arg for spec in runs for arg in ("--run", spec)], "INPUT_ARGS": ["--inputs", inp], **changes,
+        }
+        os.makedirs(self.drive, exist_ok=True)
+        functions, marker, restore = _notebook_cell("def save_batch_log").partition("for namespace, run_id in")
+        exec(compile(functions, "cell 9", "exec"), scope)  # noqa: S102
+        scope |= {"judge": self._judge, "subprocess": SimpleNamespace(run=fake_run)}
+        exec(compile(marker + restore, "cell 9", "exec"), scope)  # noqa: S102
+        exec(compile(_notebook_cell("def publish_final"), "cell 9b", "exec"), scope)  # noqa: S102
+
+    def _judge(self, *args):
+        self.output += self.capsys.readouterr().out
+        self.commands.append(args[0])
+        code = judge_run.main(list(args))
+        shown = self.capsys.readouterr()
+        if code:
+            raise RuntimeError(shown.err)
+        return json.loads(shown.out)
+
+    def section(self, *numbers):
+        markers = {10: 'judge("preflight"', 11: 'judge("run"', 12: 'judge("freeze"'}
+        for number in numbers:
+            exec(compile(_notebook_cell(markers[number]), f"cell {number}", "exec"), self.scope)  # noqa: S102
+        self.output += self.capsys.readouterr().out
+        return self
+
+    def refuses(self, match):
+        """Sections 10, 11 and 12 all stop, without a model call and without touching a published file."""
+        before = _published(self.drive)
+        for number in (10, 11, 12):
+            with pytest.raises(RuntimeError, match=match):
+                self.section(number)
+        assert self.client.calls == [] and self.commands.count("freeze") == 0
+        assert _published(self.drive) == before
+
+
+def _published(drive):
+    return {path.relative_to(drive / "final").as_posix(): (path.read_bytes(), path.stat().st_mtime_ns)
+            for path in (drive / "final").rglob("*") if path.is_file()}
+
+
+@pytest.fixture
+def runtime(specs, tmp_path, monkeypatch, capsys):
+    return lambda name, **changes: _Runtime(name, changes.pop("specs", specs), tmp_path, monkeypatch, capsys, **changes)
+
+
+@pytest.fixture
+def final(runtime, tmp_path):
+    """A complete publication by the first runtime."""
+    runtime("one", script=[ACCEPT, REJECT, "x"]).section(10, 11, 12)
+    return tmp_path / "drive" / "final" / "dev1"
+
+
+def test_first_publication_is_complete_and_sections_can_run_again(runtime, specs, tmp_path):
+    from src.verifiers import runner
+
+    one = runtime("one", script=[ACCEPT, REJECT, "x"]).section(10, 11, 12)
+    final = tmp_path / "drive" / "final" / "dev1"
+    assert {path.name for path in final.iterdir()} == _FINAL_FILES
+    assert len(one.client.calls) == 5
+    export_hash = sha256((final / "verifier_outputs.export.json").read_bytes())
+    assert f"EXPORT_SHA256 {export_hash}\n" in one.output   # the pin the verifier runner asks for
+    candidates, runs = runner.load_runs(specs[0])
+    rows, [entry], _ = runner.load_b1([f"{final / 'verifier_outputs.export.json'}={export_hash}"], candidates, runs, split="DEV")
+    assert len(rows) == 3 and entry["by_outcome"] == {"VERDICT": 2, "INVALID_OUTPUT": 1}   # D-09 is unchanged
+    provenance = json.loads((final / "judge_provenance.json").read_text(encoding="utf-8"))
+    assert (provenance["status"], provenance["calls_by_judge_commit"]) == ("VERIFIED", {_OLD: 3})
+    assert provenance["export_sha256"] == export_hash and provenance["published_by_commit"] == _OLD
+
+    before = _published(tmp_path / "drive")
+    one.section(12, 10, 11, 12)
+    assert _published(tmp_path / "drive") == before and len(one.client.calls) == 5
+    assert one.commands.count("freeze") == 1
+
+
+@pytest.mark.parametrize("keep_mirror", [True, False])
+def test_fresh_runtime_reuses_valid_results_without_any_call(final, runtime, tmp_path, keep_mirror):
+    if not keep_mirror:
+        shutil.rmtree(tmp_path / "drive" / "mirror")
+    before, sessions = _published(tmp_path / "drive"), len(list((tmp_path / "drive" / "judge_sessions").iterdir()))
+    two = runtime("two", commit=_NEW).section(10, 11, 12)
+    assert two.client.calls == [] and two.client.probes == 0
+    assert two.commands == (["restore", "restore"] if keep_mirror else [])
+    assert _published(tmp_path / "drive") == before
+    assert len(list((tmp_path / "drive" / "judge_sessions").iterdir())) == sessions
+    assert _OLD in two.output and _NEW not in two.output   # never credited to the new commit
+
+
+@pytest.mark.parametrize("published", range(8))
+def test_interrupted_publication_is_completed_with_the_same_manifest(runtime, tmp_path, published):
+    one = runtime("one", script=[ACCEPT, REJECT, "x"]).section(10, 11)
+    save, left = one.scope["save_new"], [published]
+
+    def dying(path, blob):
+        if not left[0]:
+            raise OSError("the runtime is gone")
+        left[0] -= 1
+        save(path, blob)
+
+    one.scope["save_new"] = dying
+    with pytest.raises(OSError, match="gone"):
+        one.section(12)
+    before = _published(tmp_path / "drive") if published else {}
+    assert len(before) == published and "dev1/verifier_outputs.export.json" not in before   # the marker comes last
+
+    two = runtime("two", commit=_NEW).section(10, 11, 12)
+    after = _published(tmp_path / "drive")
+    assert two.client.calls == [] and {name.split("/")[1] for name in after} == _FINAL_FILES
+    assert {name: after[name] for name in before} == before   # nothing already published changed
+    assert two.commands.count("freeze") == (0 if published else 1)   # a published manifest is never frozen again
+    provenance = json.loads(after["dev1/judge_provenance.json"][0])
+    assert provenance["calls_by_judge_commit"] == {_OLD: 3}   # the calls belong to the commit that made them
+
+
+def test_interrupted_publication_without_a_snapshot(runtime, final, tmp_path):
+    shutil.rmtree(tmp_path / "drive" / "mirror")
+    for name in ("verifier_outputs.export.json", "judge_provenance.json", "verifier_outputs.jsonl"):
+        (final / name).unlink()
+    two = runtime("two").section(10, 11, 12)   # Drive still has every file of the frozen run
+    assert two.client.calls == [] and {path.name for path in final.iterdir()} == _FINAL_FILES
+    for name in ("verifier_outputs.export.json", "judgments.jsonl"):
+        (final / name).unlink()
+    runtime("three").refuses("không còn bản nào của judgments.jsonl")
+
+
+@pytest.mark.parametrize(("problem", "match"), [
+    ("judgments.jsonl", "sai SHA-256"), ("RUN.json", "sai SHA-256"), ("verifier_outputs.jsonl", "khác bản dựng lại"),
+    ("verifier_outputs.accounting.jsonl", "khác bản dựng lại"), ("verifier_outputs.export.json", "khác bản dựng lại"),
+    ("judge_provenance.json", "không đọc được"), ("MANIFEST.json", "không đọc được"),
+    ("-MANIFEST.json", "thiếu MANIFEST.json"), ("-attempts.jsonl", "nhưng thiếu"),
+    ("-verifier_outputs.accounting.jsonl", "nhưng thiếu"), ("+notes.txt", "file lạ"),
+    ("provenance of another run", "thuộc run hoặc export khác"),
+])
+def test_damaged_or_conflicting_results_stop_every_section(runtime, final, problem, match):
+    if problem.startswith("-"):
+        (final / problem[1:]).unlink()
+    elif problem.startswith("+"):
+        (final / problem[1:]).write_text("?", encoding="utf-8")
+    elif problem.startswith("provenance"):
+        path = final / "judge_provenance.json"
+        path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "judge_run_id": "other"}), encoding="utf-8")
+    else:
+        blob = (final / problem).read_bytes()
+        (final / problem).write_bytes(blob[:len(blob) // 2])
+    runtime("two", script=[ACCEPT] * 3).refuses(match)
+
+
+def test_conflicting_partial_publication_is_not_completed(runtime, final):
+    (final / "verifier_outputs.export.json").unlink()
+    (final / "verifier_outputs.jsonl").write_bytes(b"{}\n")
+    before = (final / "verifier_outputs.jsonl").read_bytes()
+    two = runtime("two")
+    with pytest.raises(RuntimeError, match="nội dung khác"):
+        two.section(10, 11, 12)
+    assert two.client.calls == [] and (final / "verifier_outputs.jsonl").read_bytes() == before
+    assert not (final / "verifier_outputs.export.json").exists()
+
+
+@pytest.mark.parametrize(("change", "match"), [
+    ({"TIMEOUT_SECONDS": 901}, "timeout_seconds"), ({"THINK": "high"}, "config.think"), ({"NUM_CTX": 16384}, "config.num_ctx"),
+    ({"model_digest": "sha256:" + "d" * 64}, "model_digest"), ({"PROMPT_SHA256": "sha256:" + "e" * 64}, "prompt_hash"),
+    ({"PREFLIGHT_ID": "pf2"}, "preflight"),
+])
+def test_results_of_another_configuration_are_refused(runtime, final, change, match):
+    runtime("two", script=[ACCEPT] * 3, **change).refuses(match)
+
+
+def test_results_of_another_run_or_candidate_manifest_are_refused(runtime, final, specs, tmp_path, capsys):
+    shutil.copytree(final, final.with_name("dev2"))
+    runtime("two", script=[ACCEPT] * 3, RUN_ID="dev2").refuses("run_id")
+    root = tmp_path / "cache2"
+    assert generate(["run", "--model", MOCK_MODEL, "--run-id", "b1-other", "--limit", "3"], root=root) == 0
+    digest = json.loads(capsys.readouterr().out)["manifest_hash"]
+    other = [f"{run_path(root, 'mock', DATASET_VERSION, 'b1-other')}={digest}"], specs[1]
+    runtime("three", script=[ACCEPT] * 3, specs=other).refuses("candidate_runs")
+
+
+def test_results_published_before_provenance_stay_valid_and_unattributed(runtime, final, tmp_path):
+    (final / "judge_provenance.json").unlink()   # the layout of the completed D3 run
+    before = _published(tmp_path / "drive")
+    two = runtime("two", commit=_NEW).section(10, 11, 12)
+    assert two.client.calls == [] and _published(tmp_path / "drive") == before
+    assert "CHƯA BIẾT" in two.output and _NEW not in two.output
+
+
+def test_provenance_separates_the_commits_of_a_resumed_run(runtime, tmp_path):
+    one = runtime("one", script=[ACCEPT, None, None, None]).section(10)
+    with pytest.raises(RuntimeError, match="failed 3 times"):
+        one.section(11)
+    lost = runtime("two", commit=_NEW)
+    lost.client.script = [REJECT]
+    lost.section(11, 12)
+    provenance = tmp_path / "drive" / "final" / "dev1" / "judge_provenance.json"
+    record = json.loads(provenance.read_text(encoding="utf-8"))
+    assert len(lost.client.calls) == 1
+    assert (record["status"], record["calls_by_judge_commit"]) == ("VERIFIED", {_OLD: 4, _NEW: 1})
+
+
+@pytest.mark.parametrize(("keep_second", "status"), [(True, "PARTIAL"), (False, "UNKNOWN")])
+def test_calls_before_any_recorded_session_have_no_commit(runtime, tmp_path, keep_second, status):
+    one = runtime("one", script=[ACCEPT, None, None, None]).section(10)
+    with pytest.raises(RuntimeError, match="failed 3 times"):
+        one.section(11)
+    sessions = tmp_path / "drive" / "judge_sessions"
+    for path in sessions.glob("dev-*.json"):
+        path.unlink()
+    two = runtime("two", commit=_NEW)
+    two.client.script = [REJECT]
+    two.section(11)
+    if not keep_second:
+        for path in sessions.glob("dev-*.json"):
+            path.unlink()
+    two.section(12)
+    record = json.loads((tmp_path / "drive" / "final" / "dev1" / "judge_provenance.json").read_text(encoding="utf-8"))
+    assert (record["status"], record["calls_by_judge_commit"]) == (status, {_NEW: 1} if keep_second else {})
+    assert record["calls_without_known_commit"] == (4 if keep_second else 5)
+
+
+@pytest.mark.parametrize("state", [{"head": _NEW}, {"dirty": " M src/verifiers/judge_run.py"}])
+def test_no_call_is_made_from_unpinned_or_modified_code(runtime, state):
+    one = runtime("one", **state)
+    for number in (10, 11):
+        with pytest.raises(RuntimeError, match="không phải COMMIT"):
+            one.section(number)
+    assert one.client.calls == [] and one.client.probes == 0
+
+
+def test_no_call_is_made_when_the_session_cannot_be_recorded(runtime, tmp_path):
+    one = runtime("one")
+    (tmp_path / "drive" / "judge_sessions").write_text("not a directory", encoding="utf-8")
+    with pytest.raises(OSError):
+        one.section(10)
+    assert one.client.calls == [] and one.commands == []
+
+
+def test_notebook_has_no_overwriting_copy_of_the_results():
+    code = _notebook_code()
+    assert "copytree" not in code and "rmtree(FINAL" not in code and "--takeover-lock" not in code
+    publish = code[code.index("def publish_final"):]
+    assert publish.index("for name in (MANIFEST, *run_files)") < publish.index("save_new(f\"{FINAL}/{COMPLETION}\"")

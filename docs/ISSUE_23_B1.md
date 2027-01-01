@@ -172,7 +172,8 @@ Trạng thái của mỗi candidate được dựng lại từ ba file log:
 
 **Mirror Drive (`--mirror-dir`):**
 - Sau mỗi thay đổi, runner ghi một snapshot đầy đủ `snap-NNNNNN/`. Snapshot chỉ được coi là hoàn chỉnh khi đã có `SNAPSHOT.json` chứa SHA-256 các file; file này được publish cuối cùng bằng `os.replace`. Runner giữ hai snapshot mới nhất.
-- Vì snapshot ghi attempt được hoàn tất trước khi gửi, mất cả máy Colab không thể làm mất một reply một cách âm thầm: snapshot mới nhất hoặc đã có reply, hoặc có attempt không kết quả và runner sẽ dừng.
+- Snapshot ghi attempt được hoàn tất trước khi gửi. Vì vậy, nếu snapshot mới nhất đã lên tới Drive, mất máy Colab không làm mất reply một cách âm thầm: snapshot đó hoặc đã có reply, hoặc có attempt không kết quả và runner sẽ dừng.
+- **Giới hạn:** runner chỉ biết file đã ghi xong vào thư mục Drive trên máy Colab. Việc đẩy lên đám mây do Drive làm sau đó, và runner không kiểm được. Nếu mất máy trước khi đẩy xong, `restore` lấy một snapshot cũ hơn; các lời gọi sau snapshot đó không còn dấu vết trong run và sẽ được gửi lại. Khi nghi có chuyện này, so số dòng `attempts.jsonl` với số `POST /api/chat` trong `ollama_batch/` và ghi lại sự việc.
 - `restore` chỉ chép snapshot hoàn chỉnh mới nhất (đã kiểm hash) vào thư mục run trống. Snapshot dở dang mới hơn được báo ra, không dùng. Snapshot sai hash bị từ chối.
 - Runner từ chối chạy nếu Drive có snapshot mà run cục bộ bị thiếu, hoặc nếu file cục bộ không phải bản nối dài (append) của snapshot mới nhất (bị tụt lại hoặc khác).
 
@@ -233,7 +234,7 @@ Các lệnh trên Colab có trong notebook.
 
 - Số đo thật mới có từ một lượt D3 trên T4: 40 candidate trong khoảng 13 phút, một lần nạp model với `n_batch = n_ubatch = 512`, không reply nào bị cắt, 1/40 reply không hợp lệ (`SCHEMA_INVALID`, tính `ABSTAIN` theo D-09). G2 DEV chưa được đo.
 - `temperature=0` và seed cố định không bảo đảm reply giống từng chữ. Trong lượt D3, hai candidate của `QA_P0006` có cùng `request_fingerprint`: `raw_output` giống hệt (verdict, reason code, giải thích), nhưng `thinking_text` khác một từ. Chưa xác định nguyên nhân. Đây là cặp request trùng duy nhất trong run, nên chưa nói được verdict ổn định tới mức nào.
-- Mọi test trong repo dùng mock.
+- Mọi test trong repo dùng mock. Phần publish, khôi phục và ghi commit của notebook mới kiểm offline với Drive giả lập, chưa chạy trên Colab thật.
 - Một tiến trình chết sau khi ghi attempt nhưng trước khi gửi cũng tạo ra attempt không kết quả. Runner vẫn dừng một cách thận trọng, và nếu dùng `--record-interrupted` thì attempt đó bị tính dù chưa gửi.
 
 ## 9. Handoff Colab
@@ -250,9 +251,9 @@ Notebook `notebooks/b1_gpt_oss_colab.ipynb` ghim cấu hình judge (`gpt-oss:20b
 
 ### Ghim commit
 
-`COMMIT` ghim `ec40251e043466426a614e4b63d673fbe2349bd6` trên main. Commit này đã có #78 (judge), #83 (split v1.1 và input DEV) và #86 (`verifier_output/1.1`). Nó chỉ quyết định code judge chạy trên Colab, nên thay đổi sau đó ở nơi khác không cần ghim lại. Nếu `judge_run.py`, `llm_judge.py`, schema hoặc input đổi, sửa dòng `COMMIT` trong một PR riêng.
+`COMMIT` ghim `317e3c68913d2f70b1c6fdda3fd0fce21bee7413` trên main. Commit này có #78 (judge), #83 (split v1.1 và input DEV), #86 (`verifier_output/1.1`) và #104 (`candidate/1.1`), nên đọc được cả run D3 (`candidate/1.0`) lẫn run G2 DEV. Nó chỉ quyết định code judge chạy trên Colab, nên thay đổi sau đó ở nơi khác không cần ghim lại. Nếu `judge_run.py`, `llm_judge.py`, schema hoặc input đổi, sửa dòng `COMMIT` trong một PR riêng.
 
-Commit này chỉ nhận manifest `candidate/1.0`, tức là đủ cho D3. Run G2 DEV sẽ là `candidate/1.1` (có `num_batch`, PR #104). Trước khi chạy `g2-dev-qa` hoặc `g2-dev-u`, trong cùng PR điền hash G2, đổi `COMMIT` sang commit merge của #104 trên main (hoặc commit main sau đó).
+Lượt D3 ngày 01/01 chạy ở `ec40251e043466426a614e4b63d673fbe2349bd6`. Giữa hai commit, `judge_run.py`, prompt, schema output, split và input không đổi; `llm_judge.py` chỉ đổi chỗ nhận thêm `candidate/1.1`. Kiểm offline trên bản export D3 thật: 40/40 request trùng fingerprint và export dựng lại trùng từng byte.
 
 Cell 4 từ chối mọi commit không nằm trên `origin/main`.
 
@@ -269,7 +270,7 @@ Cell 4 từ chối mọi commit không nằm trên `origin/main`.
 | `PROFILES[...]["generator_prompt"]` | Tên prompt generator đúng như trong manifest |
 | `PROFILES[...]["run_id"]`, `["preflight_id"]` | Run ID riêng cho từng dataset |
 
-Profile `d3` đã đủ. Hai profile `g2-dev-qa` và `g2-dev-u` chỉ còn thiếu hash manifest của run candidate: các run đó chưa có, và notebook từ chối chạy khi còn thiếu. Điền hash theo registry mà Linh công bố, trong một PR riêng, và chạy QA trước. Tách hai profile để B1 trên QA không phải chờ tập U; mỗi profile cho một export, và runner #30 nhận cả hai (xem dưới). Kết quả, cache và snapshot nằm ở thư mục riêng theo `DATASET`.
+Profile `d3` đã đủ. Hai profile `g2-dev-qa` và `g2-dev-u` chỉ còn thiếu hash manifest của run candidate: các run đó chưa có, và notebook từ chối chạy khi còn thiếu. Điền hash do Linh công bố, trong một PR riêng, và chạy QA trước. `COMMIT` hiện tại đã đọc được `candidate/1.1`, nên PR đó không cần đổi `COMMIT`. Tách hai profile để B1 trên QA không phải chờ tập U; mỗi profile cho một export, và runner #30 nhận cả hai (xem dưới). Kết quả, cache và snapshot nằm ở thư mục riêng theo `DATASET`.
 
 ### Gắn Drive
 
@@ -308,7 +309,37 @@ Bố cục này đã dùng được trên Drive thật ở lượt D3 ngày 01/0
 
    Nếu không đạt thì dừng và báo lại, không chạy tiếp. Dòng `Batch thật: ...` ngay sau preflight chỉ để ghi nhận.
 4. Cell 11 chạy run chính với `--preflight-run-id`. Runner tự từ chối nếu preflight không đạt, khác cấu hình hoặc khác dataset.
-5. Cell 12 làm freeze và export. Kết quả nằm ở `RESULTS_ROOT/<DATASET>/final/<RUN_ID>/`, kèm `*.accounting.jsonl` và `*.export.json`. Giữ cả thư mục `RESULTS_ROOT/<DATASET>/ollama_batch/` để báo cáo batch.
+5. Cell 12 làm freeze, export và publish vào `RESULTS_ROOT/<DATASET>/final/<RUN_ID>/`. Ghi lại dòng `EXPORT_SHA256`: đó là hash cần cho `--b1` của runner #30. Giữ cả `RESULTS_ROOT/<DATASET>/ollama_batch/` để báo cáo batch.
+6. Trước khi tắt runtime, mở Drive trên trình duyệt và chờ tới khi thấy đủ file trong `final/<RUN_ID>/`. Cell 12 có đọc lại và kiểm hash, nhưng chỉ trên máy Colab, nên không chứng minh Drive đã đẩy xong. Sau khi tải về, đối chiếu SHA-256 của `verifier_outputs.export.json` với `EXPORT_SHA256`.
+
+### Kết quả đã publish
+
+Các file được ghi lần lượt: `MANIFEST.json`, các file của run, accounting, verifier output, `judge_provenance.json`, và cuối cùng là `verifier_outputs.export.json`. Chưa có file cuối nghĩa là chưa publish xong. Mỗi file được ghi qua file tạm rồi đổi tên. File đã có chỉ được chấp nhận khi trùng từng byte; notebook không ghi đè, không xóa.
+
+Cell 10, 11 và 12 đều kiểm `final/<RUN_ID>/` trước khi gọi model hoặc freeze:
+
+| Trên Drive | Notebook làm gì |
+|---|---|
+| Chưa có gì | Chạy, freeze và publish như bình thường |
+| Đủ và hợp lệ | Dùng lại. Không gọi model, không freeze, không ghi file nào |
+| Publish bị ngắt (có `MANIFEST.json`, chưa có `*.export.json`) | Lấy lại đúng manifest đó, dựng lại export và ghi tiếp phần thiếu. Không gọi model |
+| Sai SHA-256, file lạ, thiếu `MANIFEST.json`, hoặc có `*.export.json` mà thiếu file khác | Dừng |
+| Thuộc run, cấu hình, model, prompt, input hoặc manifest candidate khác | Dừng |
+
+"Hợp lệ" gồm: mọi hash trong manifest đúng; identity của run khớp profile đang chọn; và export dựng lại từ run đã freeze trùng từng byte với ba file trên Drive. Khi notebook dừng, giữ nguyên thư mục và báo nhóm; không xóa file để chạy tiếp.
+
+Freeze lại cùng một run tạo `MANIFEST.json` có giờ khác, nên hash của export cũng khác. Vì vậy `MANIFEST.json` được đưa lên trước tiên và không bao giờ bị thay. Muốn chạy thử lại D3, dùng `RESULTS_ROOT` khác; với thư mục cũ, notebook chỉ kiểm và dùng lại kết quả cũ.
+
+### Commit của judge
+
+`RUN.json` và export không ghi commit, và định dạng của chúng giữ nguyên. Notebook ghi riêng:
+
+| File | Nội dung |
+|---|---|
+| `judge_sessions/<namespace>-<run_id>-<giờ>-<mã>.json` | Commit thật (`git rev-parse HEAD`, cây làm việc sạch), ghi trước mỗi lần chạy judge. Không ghi được thì judge không chạy |
+| `final/<RUN_ID>/judge_provenance.json` | Số lời gọi theo commit, gắn với hash của manifest và của export. Runner và evaluator không đọc file này |
+
+Mỗi lời gọi được gán cho phiên gần nhất bắt đầu **trước** nó. Lời gọi không có phiên nào trước nó được đếm là chưa biết. `VERIFIED`: biết hết; `PARTIAL`: biết một phần; `UNKNOWN`: không biết. Kết quả publish trước khi có file này, gồm lượt D3 ngày 01/01, vẫn hợp lệ: notebook báo "CHƯA BIẾT" và không tạo file thay. `env-*.json` mô tả runtime, không phải nguồn gốc của kết quả.
 
 ### Đưa kết quả vào runner #30
 
@@ -332,8 +363,9 @@ Ba file được chép nguyên byte vào `<out>/B1/<judge run id>/`; evaluator �
 
 ### Khi mất runtime
 
-- Chạy lại từ cell 1. Cell 9 tự khôi phục snapshot mới nhất từ `RESULTS_ROOT/<DATASET>/mirror`, sau đó chạy lại cell 10 hoặc 11. Reply đã nhận không bị gửi lại, và mỗi candidate được gửi tối đa 3 lần tính cả qua các lần resume.
+- Chạy lại từ cell 1. Cell 9 tự khôi phục snapshot mới nhất từ `RESULTS_ROOT/<DATASET>/mirror`, sau đó chạy lại cell 10, 11 và 12. Reply có trong snapshot không bị gửi lại, và mỗi candidate được gửi tối đa 3 lần tính cả qua các lần resume.
 - Log server của runtime cũ mất theo máy, nhưng phần đã chép lên `ollama_batch/` còn nguyên (chép 5 giây một lần khi judge chạy). Runtime mới có file log riêng; báo cáo sau khi chạy tiếp gộp mọi phiên.
 - Runner báo "started but has no recorded outcome": ghi lại sự việc, đặt `RECORD_INTERRUPTED = True`, chạy lại, rồi trả cờ về `False`.
 - Runner báo "behind or diverges", SHA sai hoặc digest khác: không xóa `mirror`, dừng lại và báo.
-- Export bị ngắt: chạy lại cell 12. File đã có chỉ được dùng lại khi trùng từng byte.
+- Freeze, export hoặc publish bị ngắt: chạy lại cell 12, kể cả trên runtime mới (sau cell 1–9). Xem "Kết quả đã publish".
+- Không mở hai runtime cùng lúc cho cùng một `DATASET`: lock của runner chỉ nằm trên đĩa của từng máy, nên không chặn được runtime kia.
