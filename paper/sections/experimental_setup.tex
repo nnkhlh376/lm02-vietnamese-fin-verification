@@ -81,7 +81,7 @@ A corrected label triggers a check of its whole stratum and, for a rule error, a
 
 \paragraph{The LLM judge (B1).}
 B1 is the judge of Section~\ref{sec:generators}, prompted in Vietnamese and blind to the gold, the generator and the raw output.
-The prompt states the four operations, the base and compared years, the sign and direction rules, the tolerance, and the difference between missing and wrong evidence; the judge returns a verdict with reason codes from the vocabulary of P1 (Appendix~\ref{app:codes}), combined as \code{REJECT} over \code{ABSTAIN} over \code{ACCEPT}.
+The prompt states the four operations, the base and compared years, the sign and direction rules, the tolerance, and the difference between missing and wrong evidence; the judge returns a verdict with reason codes from the vocabulary of P1 (Appendix~\ref{app:codes}) except the three about the candidate's program (\code{PROGRAM\_NOT\_GROUNDED}, \code{NO\_PROGRAM}, \code{CALC\_ERROR}), combined as \code{REJECT} over \code{ABSTAIN} over \code{ACCEPT}.
 The verdict comes from the model alone: no rule of P1 or B2 overrides it.
 A reply that cannot be parsed, or no reply after three attempts, counts as \code{ABSTAIN} and is reported apart; replies are never resampled for quality.
 
