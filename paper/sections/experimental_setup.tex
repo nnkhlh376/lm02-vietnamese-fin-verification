@@ -59,6 +59,8 @@ The expected verdict is \code{ABSTAIN} unless the candidate contains an independ
 \label{sec:generators}
 % Long, draft v0.2 (01/01/2027). Sources: docs/GENERATION_POLICY.md sections 3, 4, 8 and 11,
 % docs/G2_DEV_GENERATION.md, docs/ISSUE_23_B1.md section 2 (judge D-16/D-17 still to be recorded).
+% num_batch: PR #104 and the decision on #85 of 01/01/2027; the check covered 5 prompts of one generator, so do not
+% claim full determinism. The B1 judge does not set num_batch: report its batch from the server log of each run.
 % Model digests are in GENERATION_POLICY section 4; prompt gen_v3 sha256:2a80e416...
 % The output-budget rule is active since PR #92 (docs/PREFLIGHT_OUTPUT_BUDGET.md). No official G2 run
 % exists yet: the count in red waits for the frozen manifests.
@@ -66,6 +68,7 @@ The expected verdict is \code{ABSTAIN} unless the candidate contains an independ
 \paragraph{Generators.}
 Candidates come from two open-weight models, Qwen3.5~9B \citep{qwen2026qwen35} and Gemma~4~E4B \citep{google2026gemma4}, with 4-bit quantization (Q4\_K\_M), run locally with Ollama~0.40.22.
 Both use temperature~0, a fixed seed, no thinking mode, a context of 24{,}576 tokens and at most 1{,}024 output tokens.
+For both generators we also fix Ollama's prompt batch size (\code{num\_batch}) at 512: by default it depends on free GPU memory, and in a controlled check changing it changed some replies to identical prompts.
 One Vietnamese prompt asks for a JSON object with the answer, unit, scale, evidence cells, an expression over table cells and a short explanation.
 It gives no formula for any question type, and the model sees only the question and the table.
 Each model answers each question once: a request is repeated only after a transport failure, never because of what the model replied.
