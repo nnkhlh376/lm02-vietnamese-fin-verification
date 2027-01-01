@@ -63,6 +63,32 @@ The expected verdict is \code{ABSTAIN} unless the candidate contains an independ
 
 \subsection{Labels and metrics}
 \label{sec:metrics}
-% TODO(Trang): candidate labels and audit, FAR, FRR, Accepted Precision, Coverage, ABSTAIN rate,
-% bootstrap. Source: docs/GOLD_POLICY.md sections 3, 4 and 6.
-\textit{[Trang: candidate labels, audit, FAR, FRR, Accepted Precision, Coverage, bootstrap.]}
+% Owner: Trang. v0.2 (01/01/2027, #34): B1 procedure and the manual audit spelled out (asked by the
+% lecturer). Sources: docs/GOLD_POLICY.md v0.7 sections 3, 4, 6; docs/ISSUE_23_B1.md;
+% src/verifiers/llm_judge.py (judge_view), prompts/b1_judge_vi_v1.txt; FORMULA_POLICY section 14 (D-09).
+% Audit counts and agreement are pending until the DEV and TEST labels exist.
+
+\paragraph{Labels.}
+An auto-labeler compares each candidate with the gold, never with a verifier's verdict, and labels it correct (\code{ACCEPT}) or wrong (\code{REJECT}): it checks the numeric answer, unit and scale, the answer within the tolerance of Appendix~\ref{app:p1}, the cited cells, the program against the gold formula and its result against the answer, with one reason code per error.
+A candidate without a numeric answer, abstained or unparsable, stays in the set as wrong (\code{NO\_ANSWER}).
+
+\paragraph{Manual audit.}
+A team member reads the question, the table, the gold and the candidate's raw output, but not the verdicts of B1, B2 or P1.
+The audit covers every case the rules cannot settle, every \code{NO\_ANSWER}, every rejected candidate with the gold number, and a random sample of at least 20\% of the other labels, stratified by company, operation and label with a fixed seed.
+A right number without cited cells or a grounded program is \code{ACCEPT} if the raw output names no wrong operand, period or formula, \code{REJECT} if it does, and stays under review if it is ambiguous.
+A case still undecided after the audit leaves the evaluation set, and the number of such cases is reported.
+A corrected label triggers a check of its whole stratum and, for a rule error, a fix of the labeler \pending{[audit counts and changed labels after DEV and TEST]}.
+
+\paragraph{The LLM judge (B1).}
+B1 is the judge of Section~\ref{sec:generators}, prompted in Vietnamese and blind to the gold, the generator and the raw output.
+The prompt states the four operations, the base and compared years, the sign and direction rules, the tolerance, and the difference between missing and wrong evidence; the judge returns a verdict with reason codes from the vocabulary of P1 (Appendix~\ref{app:codes}) except the three about the candidate's program (\code{PROGRAM\_NOT\_GROUNDED}, \code{NO\_PROGRAM}, \code{CALC\_ERROR}), combined as \code{REJECT} over \code{ABSTAIN} over \code{ACCEPT}.
+The verdict comes from the model alone: no rule of P1 or B2 overrides it.
+A reply that cannot be parsed, or no reply after three attempts, counts as \code{ABSTAIN} and is reported apart; replies are never resampled for quality.
+
+\paragraph{Metrics.}
+Over the labelled natural candidates $N$, FAR is the share of wrong candidates accepted, the false reject rate (FRR) the share of correct candidates rejected, Accepted Precision the share of accepted candidates that are correct, and Coverage the share of $N$ accepted.
+\code{ABSTAIN} stays in every denominator and is reported as a rate; every verifier must judge every candidate.
+The stress set gets a three-class confusion matrix and macro-F1.
+Every table is also reported on the candidates with a numeric answer, fixed before any run, since candidates without a number lower the FAR and coverage of every verifier but B0.
+Intervals are 95\% percentile intervals from a paired bootstrap over questions (2{,}000 replicates; resampling companies is a sensitivity check).
+P1 is said to lower FAR relative to B1 or B2 only if the paired difference has the same sign on $N$ and on the numeric-only table and its interval excludes 0 on both, always with the coverage gap of each table.
