@@ -59,14 +59,14 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
   - The data contribution gives the counts of #83: 168 QA, 28 companies, split by company.
   - The Problem section states that a null answer is rejected (`NO_ANSWER`) and that the U set never yields ACCEPT.
 - **Open TODOs:**
-  - Who read the PDF values: an LLM that saw the source values, so the first read is not blind (#83, #82). The blind re-read of the TEST cells is done (#31, #96: GPT-6.2, 141/141 agree). Make the first contribution match Experimental Setup.
+  - Who read the PDF values: an LLM that saw the source values, so the first read is not blind (#83, #82). The blind re-read of the TEST cells is done (#31, #96: GPT-6.2 Sol, 141/141 agree). Make the first contribution match Experimental Setup.
   - The generator names for the DEV/TEST runs (Long).
   - The main finding after E1.
 
 ## Notes on Experimental Setup, data part (30/12/2026)
 
 - **Counts** come from the G2 data on `main` (#83, split v1.1, 168 QA). If a table is removed or the QA set grows, update Table "Dataset by split", the numbers in "Source and tables" and "Verification", and the ticker lists in the Appendix.
-- **Red text** (`\pending{...}`) is not final. The blind re-read of the TEST cells by a second model (#31, condition 2) is done and written in (GPT-6.2, 141 cells, none disagreed; #96). The first read (Claude) saw the source values, so the text must not call it blind or manual. Before submission, `grep -rn '\\pending{' paper/sections` must find nothing (see the note of 30/12 below).
+- **Red text** (`\pending{...}`) is not final. The blind re-read of the TEST cells by a second model (#31, condition 2) is done and written in (GPT-6.2 Sol, 141 cells, none disagreed; #96). The first read (Claude) saw the source values, so the text must not call it blind or manual. Before submission, `grep -rn '\\pending{' paper/sections` must find nothing (see the note of 30/12 below).
 - "Generators and configuration" (Long) and "Labels and metrics" (Trang) are placeholders with pointers to their sources.
 
 - **Cut of 01/01/2027 (v0.4).** Selection rules, excluded items, sign, the two-way gold computation, the identity counts and the match tolerance moved to the Appendix "Data details and sources". Kept in the main text: size, independence of the gold, both LLM readings of the reports, the split and U. If a count changes, update both places.
