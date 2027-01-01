@@ -9,20 +9,22 @@ Resampling. A replicate draws clusters with replacement, as many as there are, a
 every candidate of a drawn cluster, with the verdicts of *all* verifiers on it. So the
 verifiers are compared on the same candidates in every replicate (paired).
   * primary: cluster = question_id (the two models' candidates of a question move together);
-  * secondary: cluster = company (GOLD_POLICY section 6). TEST has few companies, so this is
-    a sensitivity check only; the report flags it when there are fewer than 10 clusters.
+  * secondary: cluster = company (GOLD_POLICY section 6). DEV has 12 companies and TEST 16, so
+    this is a sensitivity check only, and the report always says so; it also flags fewer than
+    10 clusters.
 
 For each verifier: FAR, FRR, Accepted Precision, Coverage, ABSTAIN rate, each with its point
 value, numerator / denominator and a percentile interval. For each comparison "A - B" (default
 P1-B1 and P1-B2): the paired difference of every metric. A replicate where a metric has a
-zero denominator gives no value for it; ``n_valid`` says how many replicates did.
+zero denominator gives no value for it; ``n_valid`` says how many replicates did, and the
+Markdown lists every interval built on fewer than B replicates.
 
 Subsets (D-07, decided on #22): "all" is N; "numeric_only" keeps the candidates with a
 numeric answer (``io.has_numeric_answer``, the labeler's own NO_ANSWER rule).
 
 Direction of RQ2 (D-07 (c), wording on #22): per table, the sign of the paired FAR
-difference. A difference of exactly 0 is "no difference"; a table whose interval contains 0
-is "not conclusive"; RQ2 is concluded only when both tables are conclusive in the same
+difference. A difference of exactly 0 is "no difference"; a table whose interval contains 0,
+an endpoint equal to 0 included, is "not conclusive"; RQ2 is concluded only when both tables are conclusive in the same
 direction, and is always reported with the coverage gap of each table.
 
 CLI:
@@ -242,7 +244,7 @@ def bootstrap(
                                   "ci": _interval(diffs[name][m], level), "n_valid": len(diffs[name][m])}
     report = {
         "cluster": cluster, "n_clusters": len(keys), "n_rows": len(rows), "n_boot": n_boot, "seed": seed,
-        "level": level, "few_clusters": len(keys) < FEW_CLUSTERS,
+        "level": level, "secondary": cluster != "question_id", "few_clusters": len(keys) < FEW_CLUSTERS,
         "verifiers": out_verifiers, "differences": out_diffs,
         "far_direction": {name: far_direction(d["FAR"]) for name, d in out_diffs.items()},
     }
@@ -250,7 +252,10 @@ def bootstrap(
 
 
 def far_direction(diff: dict) -> str:
-    """D-07 (c): direction of a paired FAR difference A - B in one table."""
+    """D-07 (c): direction of a paired FAR difference A - B in one table.
+
+    An interval that contains 0, an endpoint equal to 0 included (e.g. [-0.3, 0.0]), is not
+    conclusive."""
     point, ci = diff["point"], diff["ci"]
     if point is None or ci is None:
         return UNDEFINED
@@ -350,6 +355,18 @@ RQ2_VI = {
 }
 
 
+def _short_intervals(bs: dict) -> list[str]:
+    """Intervals built on fewer than B replicates (0 < n_valid < B), as "P1 FAR 1987/2000"."""
+    out = []
+    for kind in ("verifiers", "differences"):
+        for name, by_metric in bs[kind].items():
+            for m in METRICS:
+                n = by_metric[m]["n_valid"]
+                if 0 < n < bs["n_boot"]:
+                    out.append(f"{name} {m} {n}/{bs['n_boot']}")
+    return out
+
+
 def to_markdown(report: dict) -> str:
     titles = {"main": "Main", "scope_unverified": "Scope chưa xác minh (SOURCE_A_ONLY)"}
     lines = ["Số liệu là phần trăm; khoảng tin cậy percentile trong ngoặc vuông; (tử/mẫu) là giá trị điểm.", ""]
@@ -367,7 +384,11 @@ def to_markdown(report: dict) -> str:
             for model, by_cluster in body[subset].items():
                 for cluster, bs in by_cluster.items():
                     head = f"### {subset} / {model} / cụm {cluster}"
-                    note = " (ít cụm: chỉ là phân tích phụ)" if bs["few_clusters"] else ""
+                    note = ""
+                    if bs["secondary"]:
+                        note = " (phân tích phụ, độ nhạy theo doanh nghiệp" + (", ít cụm" if bs["few_clusters"] else "") + ")"
+                    elif bs["few_clusters"]:
+                        note = " (ít cụm)"
                     lines += [head, "", f"N = {bs['n_rows']}, {bs['n_clusters']} cụm{note}, B = {bs['n_boot']}, seed {bs['seed']}.", "",
                               "| Verifier | FAR | FRR | Acc. Precision | Coverage | ABSTAIN |", "|---|---|---|---|---|---|"]
                     for v, m in bs["verifiers"].items():
@@ -378,6 +399,10 @@ def to_markdown(report: dict) -> str:
                         for name, d in bs["differences"].items():
                             lines.append(f"| {name} | " + " | ".join(_diff_cell(d[k]) for k in METRICS)
                                          + f" | {bs['far_direction'][name]} |")
+                    short = _short_intervals(bs)
+                    if short:
+                        lines += ["", (f"Khoảng tin cậy dựng trên ít hơn B = {bs['n_boot']} lần lặp (mẫu số bằng 0 ở các lần "
+                                       f"còn lại; ghi lại trong Results): {'; '.join(short)}.")]
                     lines.append("")
     return "\n".join(lines)
 

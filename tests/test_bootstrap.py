@@ -249,3 +249,44 @@ def test_cli_writes_json_and_markdown(tmp_path):
     rep = json.loads((tmp_path / "bs.json").read_text(encoding="utf-8"))
     assert rep["tables"]["main"]["rq2"]["P1 - B2"]["rq2"] == "CONCLUDED_LOWER"
     assert "P1 - B2 (quy tắc cùng chiều D-07 c): kết luận" in (tmp_path / "bs.md").read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------- review of #97
+
+
+@pytest.mark.parametrize("ci, expected", [
+    ([-0.3, 0.0], bs.INCONCLUSIVE),  # an endpoint at exactly 0 is not conclusive
+    ([0.0, 0.2], bs.INCONCLUSIVE),
+    ([-0.3, -0.01], bs.LOWER),
+    ([0.01, 0.2], bs.HIGHER),
+])
+def test_interval_touching_zero_is_inconclusive(ci, expected):
+    point = (ci[0] + ci[1]) / 2
+    assert bs.far_direction({"point": point, "ci": ci}) == expected
+
+
+def test_company_cluster_is_always_marked_secondary():
+    labels, cands, outputs, meta = world(n_questions=12)  # 10 companies: not "few", still secondary
+    rep = bs.run_all(labels, cands, outputs, meta, [("P1", "B2")], n_boot=20)
+    by_cluster = rep["tables"]["main"]["all"]["ALL"]
+    assert by_cluster["company"]["secondary"] and not by_cluster["company"]["few_clusters"]
+    assert not by_cluster["question_id"]["secondary"]
+    md = bs.to_markdown(rep)
+    assert "10 cụm (phân tích phụ, độ nhạy theo doanh nghiệp)" in md
+    assert "cụm (ít cụm)" not in md
+
+
+def test_intervals_on_fewer_than_b_replicates_are_listed():
+    # one wrong candidate among 12 questions: many replicates draw no wrong candidate, FAR has no value there
+    cands, labels, outputs = {}, [], []
+    for i in range(12):
+        qid, cid = f"Q{i:03d}", f"Q{i:03d}_m1"
+        cands[cid] = cand(cid, qid)
+        labels.append(label(cid, qid, "REJECT" if i == 0 else "ACCEPT"))
+        outputs += [out("P1", cid, qid, "REJECT"), out("B2", cid, qid, "ACCEPT")]
+    rows = rows_of(labels, cands, outputs, meta_for([f"Q{i:03d}" for i in range(12)]))
+    rep = bs.bootstrap(rows, ["P1", "B2"], [("P1", "B2")], n_boot=200)
+    n = rep["verifiers"]["P1"]["FAR"]["n_valid"]
+    assert 0 < n < 200
+    assert f"P1 FAR {n}/200" in bs._short_intervals(rep)
+    assert all("coverage" not in s for s in bs._short_intervals(rep))  # N never 0: always B replicates
