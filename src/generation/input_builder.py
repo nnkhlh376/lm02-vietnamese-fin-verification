@@ -9,6 +9,7 @@ from stat import S_ISREG
 
 from src.generation.contracts import (
     G2_DEV_SPLITS,
+    G2_TEST_SPLITS,
     ROOT,
     canonical_json,
     json_hash,
@@ -48,21 +49,28 @@ SPLIT_PATH = ROOT / "data" / "splits" / "g2_ticker_split.json"
 @dataclass(frozen=True)
 class G2Dataset:
     path: Path
-    sha256: str
+    sha256: str | None  # None: not pinned yet, so the file is never opened
     assigned: int
     id_pattern: str
 
     @property
     def version(self):
+        if self.sha256 is None:
+            raise ValueError("the G2 TEST exports are not pinned")
         return f"g2_{self.path.stem.replace('_inputs', '')}_{self.sha256.removeprefix('sha256:')[:12]}"
 
 
-# DEV exports only. TEST has no entry, so no command can name it.
 G2_DATASETS = dict(zip(G2_DEV_SPLITS, (
     G2Dataset(ROOT / "data" / "inputs" / "g2" / "qa_inputs_dev.jsonl",
               "sha256:592416d9a736b9ef5a80ea160ca196d6ede65f4b36692fa393b055bc18470a03", 72, r"QA_G[0-9]{4}"),
     G2Dataset(ROOT / "data" / "inputs" / "g2" / "u_inputs_dev.jsonl",
               "sha256:964fe6613948a98a0c8eb4a9fc9d95ed47b37654a660168c0d03c0e8a36dadf6", 144, r"U_[CY][0-9]{4}"),
+), strict=True))
+# TEST is locked twice: the team has not published the SHA-256 of these files, and run_generation.G2_TEST_APPROVAL
+# is None. Do not compute the digests here; copy them from the team's TEST decision in a reviewed commit.
+G2_TEST_DATASETS = dict(zip(G2_TEST_SPLITS, (
+    G2Dataset(ROOT / "data" / "inputs" / "g2" / "qa_inputs_test.jsonl", None, 96, r"QA_G[0-9]{4}"),
+    G2Dataset(ROOT / "data" / "inputs" / "g2" / "u_inputs_test.jsonl", None, 192, r"U_[CY][0-9]{4}"),
 ), strict=True))
 
 
@@ -182,13 +190,13 @@ def load_pilot_inputs(*, prompt_version=PILOT_PROMPT_VERSION):
     return [_render(records[qid], prompt_version) for qid in expected], provenance
 
 
-def validate_dev_membership(tickers, *, dev_tickers, test_tickers):
+def validate_dev_membership(tickers, *, dev_tickers, test_tickers, company_split="DEV"):
     """Check split metadata in memory without opening either dataset."""
     dev, test = ({ticker.upper() for ticker in split} for split in (dev_tickers, test_tickers))
     if dev & test:
         raise ValueError("company split overlaps")
-    if {ticker.upper() for ticker in tickers} - dev:
-        raise ValueError("a company is outside the approved DEV split")
+    if {ticker.upper() for ticker in tickers} - (dev if company_split == "DEV" else test):
+        raise ValueError(f"a company is outside the approved {company_split} split")
 
 
 def _load_split_map():
@@ -207,8 +215,23 @@ def load_g2_dev_inputs(split, *, prompt_version=G2_PROMPT_VERSION):
     dataset = G2_DATASETS.get(split)
     if dataset is None:
         raise ValueError("G2 generation accepts the pinned DEV question sets only")
+    return _load_g2_inputs(split, dataset, "DEV", prompt_version)
+
+
+def load_g2_test_inputs(split, *, prompt_version=G2_PROMPT_VERSION):
+    """The TEST exports, with the checks of DEV. Refused before any file is opened until their digests are pinned.
+
+    Callers must hold the recorded TEST approval (run_generation._require_g2_approval).
+    """
+    dataset = G2_TEST_DATASETS.get(split)
+    if dataset is None or any(item.sha256 is None for item in G2_TEST_DATASETS.values()):
+        raise ValueError("the G2 TEST exports are not pinned")
+    return _load_g2_inputs(split, dataset, "TEST", prompt_version)
+
+
+def _load_g2_inputs(split, dataset, company_split, prompt_version):
     if prompt_version not in G2_PROMPT_SHA256:
-        raise ValueError("G2 DEV inputs require a registered G2 prompt")
+        raise ValueError(f"G2 {company_split} inputs require a registered G2 prompt")
     blob = _read_input(dataset.path)
     if sha256(blob) != dataset.sha256:
         hint = ""
@@ -235,10 +258,10 @@ def load_g2_dev_inputs(split, *, prompt_version=G2_PROMPT_VERSION):
         raise ValueError(f"{split} must contain {dataset.assigned} questions")
     tickers = sorted({record["visible_context"]["ticker"] for record in records.values()})
     company = _load_split_map()
-    validate_dev_membership(tickers, dev_tickers=company["DEV"], test_tickers=company["TEST"])
+    validate_dev_membership(tickers, dev_tickers=company["DEV"], test_tickers=company["TEST"], company_split=company_split)
     provenance = {
         "source_path": f"data/inputs/g2/{dataset.path.name}", "source_sha256": dataset.sha256,
-        "split": split, "company_split": "DEV", "company_split_version": company["version"],
+        "split": split, "company_split": company_split, "company_split_version": company["version"],
         # Same definition as the verifier runs: the hash of ticker -> split.
         "split_map_hash": json_hash({ticker: name for name in ("DEV", "TEST") for ticker in company[name]}),
         "company_tickers": tickers, "input_schema_sha256": json_hash(validator.schema),

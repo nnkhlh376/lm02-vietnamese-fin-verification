@@ -226,6 +226,25 @@ def has_numeric_answer(cand: Candidate) -> bool:
     return cand.parse_status == "OK" and cand.parsed_answer is not None and math.isfinite(cand.parsed_answer)
 
 
+ANSWER_FORMS = ("numeric_answer", "structured_abstention", "other_null_answer", "non_finite_answer", "unparsed")
+
+
+def answer_form(cand: Candidate) -> str:
+    """Form of a candidate's answer, for the counts next to N (D-07 point 3).
+
+    The names follow the ``answer_forms`` of the generation reconcile (GENERATION_POLICY), which
+    the evaluator does not import. Two differences: the evaluator sees parsed cells only, and a
+    parse OK with an infinite answer is ``non_finite_answer`` (NO_ANSWER, GOLD_POLICY step 1), so
+    ``numeric_answer`` is exactly ``has_numeric_answer``."""
+    if cand.parse_status != "OK":
+        return "unparsed"
+    if cand.parsed_answer is not None:
+        return "numeric_answer" if math.isfinite(cand.parsed_answer) else "non_finite_answer"
+    if cand.claimed_unit == "UNKNOWN" and cand.claimed_scale is None and cand.program is None and not cand.evidence_refs:
+        return "structured_abstention"
+    return "other_null_answer"
+
+
 def _candidate_kind(rec: dict) -> str:
     kind = rec.get("candidate_kind")
     if kind in ("natural", "mock"):

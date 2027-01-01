@@ -263,8 +263,16 @@ def test_test_split_runs_no_ablation_and_needs_a_clean_commit(tmp_path, frozen, 
         assert cli(tmp_path, frozen, inputs_file, *args, split=locked) == 2
         assert "clean checkout" in capsys.readouterr().err
     state.update(commit="0" * 40, modified=False)
-    assert cli(tmp_path, frozen, inputs_file, *args, split=locked) == 0
+    assert cli(tmp_path, frozen, f"{inputs_file}={sha256(inputs_file.read_bytes())}", *args, split=locked) == 0
     assert set(_summary(tmp_path)["verdicts"]) == {"B0", "B2", "P1"}
+
+
+def test_test_split_reads_no_input_without_a_pinned_hash(tmp_path, frozen, inputs_file, monkeypatch, capsys):
+    monkeypatch.setattr(runner, "code_state", lambda: {"commit": "0" * 40, "modified": False})
+    monkeypatch.setattr(runner, "_hash_file", lambda *_: pytest.fail("opened an unpinned TEST input"))
+    assert cli(tmp_path, frozen, inputs_file, "--split", "TEST", "--allow-test",
+               split=split_file(tmp_path, dev=("XXX",), test=(T1, T2))) == 2
+    assert "--inputs expects PATH=SHA256" in capsys.readouterr().err and not (tmp_path / "out").exists()
 
 
 # ------------------------------------------------------------------ B1 import
