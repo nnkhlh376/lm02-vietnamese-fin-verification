@@ -54,3 +54,6 @@ paper/main.pdf
 
 # G2: bản gold đầy đủ có đáp án TEST, chỉ dựng trên máy (docs/G2_PDF_SPOTCHECK.md mục 4)
 data/gold/g2/qa_gold.jsonl
+
+# Lecturer's requirements document: kept locally, never committed (the repository is public)
+LM-code_requirements*.pdf

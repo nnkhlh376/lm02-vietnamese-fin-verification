@@ -10,7 +10,7 @@ schema chi tiết của từng file do owner tương ứng chốt.
 | `audit/` | Audit D2/D4 | Nhân | mọi người | Có |
 | `inputs/` | `qa_inputs.jsonl`: chỉ `question_id`, `question_vi` và visible table context; `u_inputs.jsonl`: cùng dạng cho tập U (bảng đã bỏ bằng chứng) | Nhân | **generator, B1, B2, P1**, evaluator | Có |
 | `gold/` | `qa_gold.jsonl`, `u_stress.jsonl`: đáp án, công thức, bằng chứng chuẩn; `pilot_tables.jsonl`, `pilot_report.json`: bảng logic đã dựng + QC; `u_report.json`: tóm tắt tập U | Nhân | **chỉ evaluator / audit** | Có (sau khi duyệt) |
-| `inputs/g2/`, `gold/g2/` | G2 (issue #20): như trên cho 120 QA `QA_G…`, thêm `tables_verified.jsonl` và phiếu kiểm PDF; xem `docs/G2_PDF_SPOTCHECK.md` | Nhân | như `inputs/`, `gold/` | Có (sau khi duyệt) |
+| `inputs/g2/`, `gold/g2/` | G2 (issue #20): như trên cho 168 QA `QA_G…` (DEV 72, TEST 96; split v1.1), thêm `tables_verified.jsonl` và phiếu kiểm PDF; xem `docs/G2_PDF_SPOTCHECK.md` | Nhân | như `inputs/`, `gold/` | Có (sau khi duyệt) |
 | `labels/` | `labels.jsonl`: verdict chuẩn, loại lỗi, reviewer | Trang | **chỉ evaluator / audit** | Có (sau khi duyệt) |
 
 Quy tắc:
@@ -32,7 +32,7 @@ Quy tắc:
 `python -m src.data.build_u_stress` đọc `gold/qa_gold.jsonl` + `gold/pilot_tables.jsonl` và ghi lại
 `inputs/u_inputs.jsonl`, `gold/u_stress.jsonl`, `gold/u_report.json`. Chạy **sau** `generate_gold_qa.py`
 (script đó vẫn ghi 5 ca U pilot cũ; bước này thay chúng). Với bộ G2 của #20: thêm
-`--qa-gold data/gold/g2/qa_gold.jsonl --tables data/gold/g2/tables_verified.jsonl --out-dir <thư mục>`. Mỗi câu QA cho tối đa 2 ca:
+`--qa-gold <qa_gold G2 đầy đủ> --tables data/gold/g2/tables_verified.jsonl --out-dir <thư mục>`. Repo chỉ có gold DEV (`data/gold/g2/qa_gold_dev.jsonl`); gold TEST không commit, chỉ có SHA-256 ở `data/gold/g2/test_gold_sha256.json`. Mỗi câu QA cho tối đa 2 ca:
 
 - `cell` (`U_C…`): bỏ một ô toán hạng và mọi ô cho phép suy ra lại nó qua đẳng thức trong bảng;
   các năm khác và chỉ tiêu khác vẫn hiện.
