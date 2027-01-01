@@ -3,7 +3,7 @@
   "issue": "#31 (G3, điều kiện 2)",
   "scope": "ô bằng chứng TEST của các bảng KEEP (split g2_split/1.1); BKC và VFG không đọc vì bảng đã loại",
   "reader": {
-    "model": "GPT-6.2",
+    "model": "GPT-6.2 Sol",
     "reasoning": "High",
     "interface": "ChatGPT, Temporary Chat, mỗi mã một cuộc trò chuyện, upload PDF gốc của mã đó",
     "read_at": "2026-12-31/2027-01-01",
