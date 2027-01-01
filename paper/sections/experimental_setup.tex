@@ -79,7 +79,6 @@ The trial run over all inputs may contain at most 5\% of replies that nearly or 
 \paragraph{LLM judge (B1).}
 The judge is gpt-oss-20b \citep{openai2025gptoss} with low reasoning effort, temperature~0, a context of 32{,}768 tokens and at most 4{,}096 output tokens.
 It sees the question, the table and the parsed fields of the candidate, but not the generator's name, its raw reply, the gold answer or the verdict of another verifier.
-Its Vietnamese prompt states the same four operations, tolerances and verdict precedence as P1, lists P1's reason codes except the three about the candidate's program (\code{PROGRAM\_NOT\_GROUNDED}, \code{NO\_PROGRAM}, \code{CALC\_ERROR}), and asks for one JSON verdict.
 
 \subsection{Labels and metrics}
 \label{sec:metrics}
