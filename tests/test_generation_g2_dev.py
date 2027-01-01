@@ -9,14 +9,18 @@ from io import BytesIO
 from urllib.error import HTTPError
 
 import pytest
+from jsonschema import ValidationError
 
+from src.eval.io import load_frozen_run as evaluator_candidates
 from src.generation import input_builder, run_generation
-from src.generation.cache import load_frozen_run, run_path
+from src.generation.cache import candidate_key, load_frozen_run, run_path
 from src.generation.contracts import (
     G2_DEV_SPLITS,
     G2_TEST_SPLITS,
     canonical_json,
     json_hash,
+    read_candidate,
+    schema_validator,
     sha256,
     strict_json,
 )
@@ -41,6 +45,7 @@ from src.verifiers.runner import run as run_verifiers
 
 QA, U = G2_DEV_SPLITS
 CANARY = "G2_SENTINEL_NEVER_PRINTED"
+D3_CANDIDATE_SCHEMA = "sha256:00f2a2dcd3bb0217a05e5f8db5806f203aa871de892a39688bf5f0f2556e42d4"
 ANSWER = canonical_json({
     "answer": 1, "unit": "VND", "scale": "unit", "evidence": [{"item_code": "synthetic_item", "year": 2024}],
     "expression": "[synthetic_item|2024]", "explanation_vi": "",
@@ -101,7 +106,7 @@ def small_dev(monkeypatch, tmp_path):
 @pytest.fixture
 def ollama(monkeypatch):
     """One local server; a question is recognized by its text because messages carry no ID."""
-    state = {"calls": [], "resident": None, "outputs": {}, "tokens": {}, "transport_once": set(), "http_500": set(),
+    state = {"calls": [], "batches": [], "resident": None, "outputs": {}, "tokens": {}, "transport_once": set(), "http_500": set(),
              "parameters": "top_k 20\ntop_p 0.95\nmin_p 0", "eval": {}, "length": set(), "vram": {}}
 
     def request(method, path, payload, timeout):
@@ -121,6 +126,7 @@ def ollama(monkeypatch):
         if payload["keep_alive"] == 0:
             state["resident"] = None
             return b'{"done":true}'
+        state["batches"].append(payload["options"].get("num_batch"))
         if payload["options"]["num_predict"] == 1:
             raise HTTPError("local", 400, "excess", {}, BytesIO(b'{"error":"prompt exceeds the available context size"}'))
         question = strict_json(payload["messages"][1]["content"])["question_vi"]
@@ -591,6 +597,66 @@ def test_v3_syntax_probe_uses_a_pilot_question(ollama, tmp_path, capsys):
     manifest, _, rows = load_frozen_run(path, expected_manifest_hash=result["manifest_hash"])
     assert manifest["identity"]["prompt_version"] == G2_PROMPT_VERSION
     assert [(row["question_id"], row["input_source"]) for row in rows] == [("QA_P0016", "pilot")]
+    # D3 keeps its request, its record version and the schema hash pinned by the frozen pilot manifests.
+    assert set(ollama["batches"]) == {None} and "num_batch" not in manifest["identity"]["config"]
+    assert rows[0]["schema_version"] == "candidate/1.0"
+    assert manifest["contracts"]["candidate_schema_sha256"] == D3_CANDIDATE_SCHEMA
+
+
+# --- Fixed batch size -------------------------------------------------------------------------------------------
+
+
+def test_every_g2_request_and_record_names_the_fixed_batch(launch, ollama, tmp_path, capsys):
+    assert run_generation.G2_NUM_BATCH == 512
+    _run_all(tmp_path, launch, capsys)
+    assert set(ollama["batches"]) == {512}  # context guard, roster, cold repeat and official calls
+    for run in launch["runs"]:
+        path = run_path(tmp_path / "cache", "official", run["dataset_version"], run["run_id"])
+        manifest, _, rows = load_frozen_run(path, expected_manifest_hash=run["manifest_hash"])
+        config = manifest["identity"]["config"]
+        assert config["num_batch"] == 512 and manifest["config_hash"] == json_hash(config)
+        assert manifest["contracts"]["candidate_schema_sha256"] == json_hash(schema_validator("candidate", "1.1").schema)
+        assert all(row["schema_version"] == "candidate/1.1" and row["config"] == config for row in rows)
+        other = {**rows[0], "config": {**config, "num_batch": 1024}}
+        assert candidate_key(other) != rows[0]["cache_key"]
+
+
+@pytest.mark.parametrize("batch", [None, 1024])
+def test_preflight_with_another_batch_is_readable_but_not_admitted(small_dev, ollama, batch, monkeypatch, tmp_path, capsys):
+    """None is the configuration of the four preflights of 1 January 2027: Ollama chose the batch itself."""
+    _approve(monkeypatch, min_parsed_ok=8)
+    with monkeypatch.context() as patch:
+        patch.setattr(run_generation, "G2_NUM_BATCH", batch)
+        registry = _launch_registry(tmp_path / "cache", capsys)
+    for version, pins in registry["preflights"].items():
+        for pin in pins.values():
+            load_frozen_run(run_path(tmp_path / "cache", "preflight", version, pin["run_id"]),
+                            expected_manifest_hash=pin["manifest_hash"])
+    monkeypatch.setattr(run_generation, "_configure", pytest.fail)
+    command = _run_args(tmp_path, registry, QA, MODEL_TAGS[0], f"{QA}-0")
+    assert "approved preflight differs" in _cli(command, tmp_path / "cache", capsys, 2)
+    assert not (tmp_path / "cache" / "official").exists()
+
+
+def test_candidate_schema_1_1_only_adds_the_batch_size(launch, tmp_path):
+    old, new = (copy.deepcopy(schema_validator("candidate", version).schema) for version in (None, "1.1"))
+    assert json_hash(old) == D3_CANDIDATE_SCHEMA
+    config = new["$defs"]["candidate_config"]
+    config["required"].remove("num_batch")
+    assert config["properties"].pop("num_batch") == {"type": "integer", "minimum": 1, "maximum": 2147483647}
+    config["description"] = old["$defs"]["candidate_config"]["description"]
+    new["properties"]["schema_version"] = {"const": "candidate/1.0"}
+    new.update({key: old[key] for key in ("$id", "title")})
+    assert new == old
+
+    version = G2_DATASETS[QA].version
+    pin = launch["preflights"][version][MODEL_TAGS[0]]
+    _, _, rows = load_frozen_run(run_path(tmp_path / "cache", "preflight", version, pin["run_id"]),
+                                 expected_manifest_hash=pin["manifest_hash"])
+    without = {key: value for key, value in rows[0]["config"].items() if key != "num_batch"}
+    for broken in ({"schema_version": "candidate/1.0"}, {"config": without}, {"config": {**without, "num_batch": 0}}):
+        with pytest.raises(ValidationError):
+            read_candidate({**rows[0], **broken})
 
 
 def test_mock_run_is_offline_and_needs_no_approval(small_dev, monkeypatch, tmp_path, capsys):
@@ -685,6 +751,8 @@ def test_verifiers_handle_a_truncated_official_candidate(small_dev, ollama, monk
     assert verdicts["B0"] == {"ACCEPT"} and verdicts["B2"] == {"ABSTAIN"}
     assert all(verdicts[name] == {"REJECT"} for name in DEFAULT_VERIFIERS if name.startswith("P1"))
     assert judge_view(truncated[0], first)["candidate"]["answer"] is None
+    scored = [cand for run_dir, digest in (spec.rsplit("=", 1) for spec in specs) for cand in evaluator_candidates(run_dir, digest)]
+    assert {cand.candidate_id for cand in scored} == {row["candidate_id"] for row in candidates}
 
 
 def _swap_preflights(registry):

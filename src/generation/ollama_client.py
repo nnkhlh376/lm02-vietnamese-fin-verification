@@ -73,7 +73,7 @@ class OllamaClient(ModelClient):
 
     def __init__(
         self, model_id, default_config=BATCH_CONFIG, *, num_ctx=8192, format_mode="prompt_json",
-        timeout_seconds=180, retry_limit=2, retry_delay_seconds=5, request=_local_request, think=False,
+        timeout_seconds=180, retry_limit=2, retry_delay_seconds=5, request=_local_request, think=False, num_batch=None,
     ):
         super().__init__(model_id, default_config)
         if type(num_ctx) is not int or num_ctx <= self.default_config.max_tokens:
@@ -82,7 +82,10 @@ class OllamaClient(ModelClient):
             raise ValueError("invalid format mode or retry limit")
         if not (think is False or think is True or (isinstance(think, str) and think in THINK_LEVELS)):
             raise ValueError("think must be a boolean or one of low, medium, high")
+        if num_batch is not None and (type(num_batch) is not int or num_batch < 1):
+            raise ValueError("num_batch must be a positive integer, or None for Ollama's automatic choice")
         self.think = think
+        self.num_batch = num_batch
         self.num_ctx = num_ctx
         self.format_mode = format_mode
         self.timeout_seconds = timeout_seconds
@@ -166,6 +169,7 @@ class OllamaClient(ModelClient):
         return {
             **super().config_record(config),
             "think": self.think, "num_ctx": self.num_ctx, "format_mode": self.format_mode,
+            **({} if self.num_batch is None else {"num_batch": self.num_batch}),
             "truncate": False, "shift": False,
             "format_schema_hash": json_hash(self.output_schema) if self.format_mode == "schema" else None,
             "quantization": info.get("details", {}).get("quantization_level"),
@@ -181,7 +185,8 @@ class OllamaClient(ModelClient):
         if config.max_tokens >= self.num_ctx:
             raise ModelCallError("context must exceed the output token limit")
         options = {"num_ctx": self.num_ctx, "num_predict": config.max_tokens, "temperature": config.temperature}
-        options.update({name: value for name, value in (("seed", config.seed), ("top_p", config.top_p))
+        options.update({name: value for name, value in (("seed", config.seed), ("top_p", config.top_p),
+                                                        ("num_batch", self.num_batch))
                         if value is not None})
         payload = {
             "model": self.model_id, "messages": [asdict(message) for message in request.messages],

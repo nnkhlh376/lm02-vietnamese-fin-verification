@@ -18,6 +18,8 @@ G2_DEV_SPLITS = ("g2-dev-qa", "g2-dev-u")
 G2_TEST_SPLITS = ("g2-test-qa", "g2-test-u")  # closed: see G2_TEST_APPROVAL in run_generation
 PINNED_SPLITS = ("pilot", *G2_DEV_SPLITS, *G2_TEST_SPLITS)
 PINNED_SOURCES = ("pilot", "qa_inputs")  # candidate ``input_source`` of those runs
+# Records of a frozen cache. 1.1 adds config.num_batch (G2); the D3 runs keep 1.0, whose schema hash they pin.
+CACHE_CANDIDATE_VERSIONS = ("candidate/1.0", "candidate/1.1")
 TIMESTAMP = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt](?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]"
     r"(?:\.[0-9]+)?(?:[Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
@@ -106,7 +108,7 @@ def read_candidate(record):
         path = ROOT / "schemas" / "candidate_schema_v0.1.json"
         Draft202012Validator(strict_json(path.read_text(encoding="utf-8"))).validate(record)
     else:
-        schema_validator("candidate").validate(record)
+        schema_validator("candidate", "1.1" if version == "candidate/1.1" else None).validate(record)
         if not numbers_fit_float(record):
             raise ValueError("candidate numbers must fit in a finite float")
         if record["config"]["num_ctx"] <= record["config"]["max_tokens"]:

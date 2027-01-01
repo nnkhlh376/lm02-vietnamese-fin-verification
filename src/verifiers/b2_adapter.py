@@ -1,6 +1,7 @@
 """Wrap B2's calculation result for a candidate from a verified frozen cache."""
 
 from src.generation.contracts import (
+    CACHE_CANDIDATE_VERSIONS,
     canonical_json,
     read_candidate,
     read_verifier_output,
@@ -16,8 +17,8 @@ CALCULATION_STATUS = {"ACCEPT": "PASS", "REJECT": "FAIL", "ABSTAIN": "UNKNOWN"}
 def verify_b2(candidate, visible_context, *, verifier_version=B2_VERSION):
     """Run B2 on the stored program tree and join its result to the frozen identity."""
     read_candidate(candidate)
-    if candidate.get("schema_version") != "candidate/1.0":
-        raise ValueError("shared B2 results require a candidate/1.0 cache identity")
+    if candidate.get("schema_version") not in CACHE_CANDIDATE_VERSIONS:
+        raise ValueError("shared B2 results require a candidate/1.1 or candidate/1.0 cache identity")
 
     calculation = run_b2(candidate, visible_context)
     checks = dict.fromkeys(("question_spec", "evidence", "period", "scope", "formula", "unit"), "NOT_APPLICABLE")

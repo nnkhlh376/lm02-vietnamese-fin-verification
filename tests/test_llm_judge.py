@@ -289,7 +289,7 @@ def test_v11_contract_rejects_inconsistent_records(candidates, base, change):
 def test_v10_schema_is_the_one_frozen_manifests_pin():
     pinned = "sha256:954a5207db597ba78f8ec5d8eaeece69458dcb42281faae961454647ed538c22"
     assert json_hash(schema_validator("verifier_output").schema) == pinned
-    assert run_generation._contracts()["verifier_output_schema_sha256"] == pinned
+    assert all(run_generation._contracts(g2=g2)["verifier_output_schema_sha256"] == pinned for g2 in (False, True))
 
 
 def test_judgment_of_another_candidate_is_refused(candidates):
@@ -314,6 +314,13 @@ def test_ollama_think_option_reaches_payload_and_config():
     assert sent[0]["think"] == "low" and sent[0]["options"]["num_ctx"] == 32768
     assert reply.extra["thinking_text"] == "t" and client.config_record()["think"] == "low"
     assert OllamaClient("qwen3.5:9b", request=request).think is False
+    assert "num_batch" not in sent[0]["options"] and "num_batch" not in client.config_record()  # G2 generators only
+
+
+@pytest.mark.parametrize("batch", [0, -1, 512.0, "512", True])
+def test_ollama_batch_size_is_validated(batch):
+    with pytest.raises(ValueError, match="num_batch"):
+        OllamaClient("qwen3.5:9b", num_batch=batch)
 
 
 @pytest.mark.parametrize("think", ["LOW", "max", 0, 1, None])

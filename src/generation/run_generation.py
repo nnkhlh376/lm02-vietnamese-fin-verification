@@ -67,6 +67,9 @@ OFFICIAL_PILOT_ENABLED = True
 V2_ROSTER_CONTEXT = 24576
 V2_QWEN_GATE_QUESTION = "QA_P0016"
 MIN_OUTPUT_HEADROOM = 256
+# Sent with every G2 request. Without it Ollama picks 512 or 1024 from the free VRAM it reads at each model load,
+# and the same prompt can then give different text (docs/G2_DEV_GENERATION.md §4). D3 ran with the automatic choice.
+G2_NUM_BATCH = 512
 LOCKED_REGISTRY_VERSION = "official_run_registry/2"
 G2_REGISTRY_VERSION = "official_run_registry/3"
 # The team's decision of 30 December 2026. None blocks every real-model G2 command. The digests are written out
@@ -103,24 +106,26 @@ MOCK_RULES = (
 )
 
 
-def _mock_config(client, num_ctx):
+def _mock_config(client, num_ctx, num_batch):
     return {
         **client.config_record(), "think": False, "num_ctx": num_ctx, "format_mode": "prompt_json",
+        **({} if num_batch is None else {"num_batch": num_batch}),
         "format_schema_hash": None, "quantization": None, "top_k": None, "min_p": None,
         "model_top_p": None, "keep_alive": "0", "retry_limit": 0, "retry_delay_seconds": None,
         "timeout_seconds": None,
     }
 
 
-def _configure(model, format_mode, *, num_ctx, max_tokens, pilot):
+def _configure(model, format_mode, *, num_ctx, max_tokens, pilot, num_batch=None):
     initial = replace(BATCH_CONFIG, max_tokens=max_tokens)
     if num_ctx <= max_tokens:
         raise ValueError("context must exceed the output token limit")
     if model == MOCK_MODEL:
         client = MockModelClient(model, rules=MOCK_RULES, default="", default_config=initial)
         digest = json_hash({"rules": MOCK_RULES, "default": ""})
-        return client, {"name": "mock", "version": "phase_a/1"}, digest, _mock_config(client, num_ctx), None
-    client = OllamaClient(model, default_config=initial, num_ctx=num_ctx, format_mode=format_mode)
+        return client, {"name": "mock", "version": "phase_a/1"}, digest, _mock_config(client, num_ctx, num_batch), None
+    client = OllamaClient(model, default_config=initial, num_ctx=num_ctx, format_mode=format_mode,
+                          num_batch=num_batch)
     backend, digest, show = client.describe()
     config = client.config_record(model_details=show)
     if backend["version"] != EXPECTED_VERSION:
@@ -199,10 +204,10 @@ def _assignment(item):
     }
 
 
-def _contracts():
+def _contracts(*, g2):
     return {
         "parser_version": PARSER_VERSION,
-        "candidate_schema_sha256": json_hash(schema_validator("candidate").schema),
+        "candidate_schema_sha256": json_hash(schema_validator("candidate", "1.1" if g2 else None).schema),
         "generator_output_schema_sha256": json_hash(schema_validator("generator_output").schema),
         "verifier_output_schema_sha256": json_hash(schema_validator("verifier_output").schema),
     }
@@ -367,7 +372,7 @@ def _generate_record(client, item, identity, *, fresh, split):
     tokens = _input_tokens(runtime)
     config = identity["config"]
     record = {
-        **identity, "schema_version": "candidate/1.0", "question_id": item.question_id,
+        **identity, "schema_version": "candidate/1.1" if "num_batch" in config else "candidate/1.0", "question_id": item.question_id,
         "input_hash": item.input_hash, "candidate_kind": "mock" if client.provider == "mock" else "natural",
         "input_source": "qa_inputs" if _is_g2(split) else split, "raw_output": response.text, "thinking_text": response.extra.get("thinking_text"),
         "created_at": utc_now(), "parser_version": PARSER_VERSION, "request_attempts": len(attempts),
@@ -446,13 +451,14 @@ def _run(args, root):
         inputs = sorted(inputs, key=lambda item: -len(item.messages[-1].content.encode("utf-8")))
     inputs = inputs[:args.limit]
     assignments = [_assignment(item) for item in inputs]
-    contracts = _contracts()
+    contracts = _contracts(g2=g2)
     roster_gate = _require_v2_roster_gate(root, v2_roster, assignments, dataset, contracts) if v2_roster else None
     admission = locked_preflight = None
     if official:
         admission, locked_preflight = _admit_official_run(root, args, dataset, assignments, contracts)
     client, backend, digest, config, model_runtime = _configure(
         args.model, args.format_mode, num_ctx=args.num_ctx, max_tokens=args.max_tokens, pilot=pinned,
+        num_batch=G2_NUM_BATCH if g2 else None,
     )
     identity = {
         "dataset_version": dataset_version, "model_id": args.model, "model_digest": digest,
@@ -733,6 +739,7 @@ def _approved_preflight(root, registry, version, model, pin, assignments, datase
         or identity["backend"] != {"name": "ollama", "version": EXPECTED_VERSION}
         or identity["prompt_version"] != registry["prompt_version"] or identity["prompt_hash"] != registry["prompt_hash"]
         or config["num_ctx"] != V2_ROSTER_CONTEXT or config["max_tokens"] != BATCH_CONFIG.max_tokens
+        or config.get("num_batch") != (G2_NUM_BATCH if registry["version"] == G2_REGISTRY_VERSION else None)
         or config["temperature"] != BATCH_CONFIG.temperature or config["seed"] != BATCH_CONFIG.seed
         or config["quantization"] != "Q4_K_M" or config["format_mode"] != "prompt_json"
         or config["think"] is not False or config["truncate"] is not False or config["shift"] is not False
@@ -872,7 +879,7 @@ def _reconcile(root, registry, registry_hash):
             raise ValueError("locked registry has the wrong prompt identity")
         inputs, dataset = load_pilot_inputs(prompt_version=prompt_version)
         rosters = {PILOT_VERSION: ([_assignment(item) for item in inputs], dataset)}
-    contracts = _contracts() if locked else None
+    contracts = _contracts(g2=g2) if locked else None
     preflights = _locked_preflights(root, registry, rosters, contracts) if locked else None
     lock_hash = _official_lock_hash(registry) if locked else None
     input_source = "qa_inputs" if g2 else "pilot"
