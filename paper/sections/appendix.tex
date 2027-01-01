@@ -98,9 +98,21 @@ A continuous-integration check enforces that the gold script imports no verifier
 
 \paragraph{Checks.}
 Four accounting identities per statement, e.g.\ total assets equal current plus non-current assets, are tested in every year; all 744 tests on the 62 tables of the 31 drawn companies pass.
-A cell matches a report if it differs by at most one printed unit or 0.05\%; page, unit, scope and fiscal year end are logged.
 The three dropped companies take 18 questions with them.
 Each company was assigned to a split before its values were compared with the reports.
+
+\paragraph{Reading the reports.}
+Every gold evidence cell is compared with the audited annual report of its company, downloaded as PDF; most reports are scans.
+In the first pass, Claude Opus 5.6 \citep{anthropic2026claude}, run through Claude Code, filled a form that gave, for each cell, the company, statement, year, line item, its line code in the statutory template and the source value.
+It recorded the value as printed, the unit, the line label, the reporting scope, the fiscal year end, the report year and type, and the page.
+A cell matches if it differs from the source by at most one printed unit or 0.05\%.
+A table is dropped if any of its cells does not match, if its cells differ in scope, or if its fiscal year end changes between years; a team member re-checked the six mismatched cells against the reports and confirmed the readings.
+In the second pass, GPT-6.2 Sol \citep{openai2026gpt62} in ChatGPT, with reasoning effort High, read the 141 TEST cells of the kept tables, in one conversation per company with its reports attached and chat history off.
+Its form gave only where each cell is (company, statement, scope, year, line item, line code, report link and page, with the scope and page taken from the first pass), with no value, unit or earlier reading of the amount; a team member pasted the prompt and saved the answers as returned.
+A cell is confirmed if the blind value matches both the source and the first reading within the same tolerance; any other cell, including one the model could not read, would go to a team member, and none did.
+Four cells had a seal stamped over the digits; the model reported them readable, and they agree.
+DEV cells were read only once.
+The forms, the readings and the comparison script are in the repository.
 
 \paragraph{Companies (ticker symbols).}
 DEV: ADC, CAG, FRT, HAH, HCC, NAP, PGN, PVC, SMC, TDP, THT, VRE.
