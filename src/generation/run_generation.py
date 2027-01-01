@@ -37,6 +37,7 @@ from src.generation.input_builder import (
     G2_DATASETS,
     G2_PROMPT_SHA256,
     G2_PROMPT_VERSION,
+    G2_TEST_DATASETS,
     PILOT_EXPERIMENT_PROMPT_VERSION,
     PILOT_PROMPT_VERSION,
     PILOT_VERSION,
@@ -44,6 +45,7 @@ from src.generation.input_builder import (
     PROMPT_VERSION,
     load_fixture_inputs,
     load_g2_dev_inputs,
+    load_g2_test_inputs,
     load_pilot_inputs,
     prompt_hash,
 )
@@ -83,6 +85,10 @@ G2_DEV_APPROVAL = {
         "g2-dev-u": "sha256:964fe6613948a98a0c8eb4a9fc9d95ed47b37654a660168c0d03c0e8a36dadf6",
     },
 }
+# TEST generation needs a separate team decision after the method is frozen. While this is None, no command opens a
+# TEST file, not even with the mock model. The decision fills the same fields as above, for the two TEST splits, and
+# the SHA-256 in input_builder.G2_TEST_DATASETS. docs/G2_DEV_GENERATION.md §7 lists what the team still has to set.
+G2_TEST_APPROVAL = None
 MANIFEST_SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
 MOCK_MODEL = "mock-phase-a"
 MOCK_RULES = (
@@ -153,15 +159,33 @@ def _hardware():
     return gpus
 
 
+def _is_g2(split):
+    return split in G2_DATASETS or split in G2_TEST_DATASETS
+
+
+def _phase(split):
+    return "TEST" if split in G2_TEST_DATASETS else "DEV"
+
+
+def _g2_datasets(phase):
+    return G2_TEST_DATASETS if phase == "TEST" else G2_DATASETS
+
+
+def _g2_loader(phase):
+    return load_g2_test_inputs if phase == "TEST" else load_g2_dev_inputs
+
+
 def _dataset(split, prompt_version=None):
     if split == "pilot":
         prompt_version = prompt_version or PILOT_PROMPT_VERSION
         inputs, source = load_pilot_inputs(prompt_version=prompt_version)
         return inputs, source, PILOT_VERSION, prompt_version
-    if split in G2_DATASETS:
+    if _is_g2(split):
         prompt_version = prompt_version or G2_PROMPT_VERSION
-        inputs, source = load_g2_dev_inputs(split, prompt_version=prompt_version)
-        return inputs, source, G2_DATASETS[split].version, prompt_version
+        if _phase(split) == "TEST":
+            _require_g2_approval("TEST")  # also for render, validate-inputs and the mock model
+        inputs, source = _g2_loader(_phase(split))(split, prompt_version=prompt_version)
+        return inputs, source, _g2_datasets(_phase(split))[split].version, prompt_version
     if prompt_version is not None:
         raise ValueError("prompt selection requires a pinned split")
     inputs, source = load_fixture_inputs(split=split, with_source=True)
@@ -246,10 +270,11 @@ def _budget_limit(approval, split):
     limits = approval.get("max_budget_exceptions")
     if limits is None:
         return None
-    if not isinstance(limits, dict) or limits.keys() != G2_DATASETS.keys() or any(
-        type(limit) is not int or not 0 <= limit < G2_DATASETS[name].assigned for name, limit in limits.items()
+    datasets = _g2_datasets(_phase(split))
+    if not isinstance(limits, dict) or limits.keys() != datasets.keys() or any(
+        type(limit) is not int or not 0 <= limit < datasets[name].assigned for name, limit in limits.items()
     ):
-        raise ValueError("max_budget_exceptions requires one count below the roster size for each G2 DEV split")
+        raise ValueError(f"max_budget_exceptions requires one count below the roster size for each G2 {_phase(split)} split")
     return limits[split]
 
 
@@ -262,13 +287,14 @@ def _comparable_host(host, *, g2):
     return {**host, "model_runtime": {**runtime, "advertised_parameters": lines}}
 
 
-def _require_g2_approval():
-    if G2_DEV_APPROVAL is None:
-        raise ValueError("G2 DEV generation is blocked until the team approval is recorded in G2_DEV_APPROVAL")
-    if (G2_DEV_APPROVAL["prompt_hash"] != prompt_hash(G2_PROMPT_VERSION)
-            or G2_DEV_APPROVAL["source_sha256"] != {split: item.sha256 for split, item in G2_DATASETS.items()}):
-        raise ValueError("the recorded G2 DEV approval covers a different prompt or dataset")
-    return G2_DEV_APPROVAL
+def _require_g2_approval(phase):
+    approval = G2_TEST_APPROVAL if phase == "TEST" else G2_DEV_APPROVAL
+    if approval is None:
+        raise ValueError(f"G2 {phase} generation is blocked until the team approval is recorded in G2_{phase}_APPROVAL")
+    if (approval["prompt_hash"] != prompt_hash(G2_PROMPT_VERSION)
+            or approval["source_sha256"] != {split: item.sha256 for split, item in _g2_datasets(phase).items()}):
+        raise ValueError(f"the recorded G2 {phase} approval covers a different prompt or dataset")
+    return approval
 
 
 def _require_preflight(root, args, identity, assignments, dataset, contracts, host):
@@ -343,7 +369,7 @@ def _generate_record(client, item, identity, *, fresh, split):
     record = {
         **identity, "schema_version": "candidate/1.0", "question_id": item.question_id,
         "input_hash": item.input_hash, "candidate_kind": "mock" if client.provider == "mock" else "natural",
-        "input_source": "qa_inputs" if split in G2_DATASETS else split, "raw_output": response.text, "thinking_text": response.extra.get("thinking_text"),
+        "input_source": "qa_inputs" if _is_g2(split) else split, "raw_output": response.text, "thinking_text": response.extra.get("thinking_text"),
         "created_at": utc_now(), "parser_version": PARSER_VERSION, "request_attempts": len(attempts),
         "attempts": attempts, "runtime": runtime,
         **parse_output(
@@ -377,7 +403,7 @@ def _repeat_check(client, item, first, identity, *, split):
 def _run(args, root):
     preflight = args.command == "preflight"
     pinned = args.split in PINNED_SPLITS
-    g2 = args.split in G2_DATASETS
+    g2 = _is_g2(args.split)
     real = args.model != MOCK_MODEL
     scan = preflight and args.context_scan
     question_id = args.question_id if preflight else None
@@ -406,11 +432,11 @@ def _run(args, root):
         raise ValueError("official admission options require a real pilot or G2 run")
     budget_limit = None
     if g2 and real:
-        budget_limit = _budget_limit(_require_g2_approval(), args.split)
+        budget_limit = _budget_limit(_require_g2_approval(_phase(args.split)), args.split)
         if preflight and not scan:
-            raise ValueError("G2 DEV preflight requires the full-roster context scan")
+            raise ValueError(f"G2 {_phase(args.split)} preflight requires the full-roster context scan")
         if (args.num_ctx, args.max_tokens) != (V2_ROSTER_CONTEXT, BATCH_CONFIG.max_tokens):
-            raise ValueError("G2 DEV generation requires the approved 24576/1024 context and output budget")
+            raise ValueError(f"G2 {_phase(args.split)} generation requires the approved 24576/1024 context and output budget")
     inputs, dataset, dataset_version, prompt_version = _dataset(args.split, args.prompt_version)
     if question_id:
         inputs = [item for item in inputs if item.question_id == question_id]
@@ -612,21 +638,30 @@ def _check_registered_runs(runs, *, versions, run_fields, locked, reconciling):
         resolved.update(chain)
 
 
+def _registry_phase(registry):
+    """DEV, unless the TEST gate is open and the registry names exactly the two TEST question sets."""
+    if G2_TEST_APPROVAL is None or not isinstance(registry["preflights"], dict):
+        return "DEV"
+    return "TEST" if registry["preflights"].keys() == {item.version for item in G2_TEST_DATASETS.values()} else "DEV"
+
+
 def _check_g2_registry(registry):
     """The registry repeats the reviewed approval; it cannot set its own criteria or custodian."""
-    approval = _require_g2_approval()
-    versions = [item.version for item in G2_DATASETS.values()]
     if set(registry) != {
         "version", "d05_approval_ref", "custodian", "acceptance", "prompt_version", "prompt_hash", "model_digests",
         "split_map_hash", "datasets", "preflights", "runs",
     } or not isinstance(registry["runs"], list):
         raise ValueError("invalid official run registry")
+    phase = _registry_phase(registry)
+    approval = _require_g2_approval(phase)
+    datasets = _g2_datasets(phase)
+    versions = [item.version for item in datasets.values()]
     if registry["prompt_version"] != G2_PROMPT_VERSION or registry["prompt_hash"] != approval["prompt_hash"]:
         raise ValueError("locked registry has the wrong prompt identity")
     if registry["model_digests"] != MODEL_DIGESTS:
         raise ValueError("locked registry has the wrong model digests")
     criteria = {
-        "assigned": sum(item.assigned for item in G2_DATASETS.values()) * len(MODEL_DIGESTS),
+        "assigned": sum(item.assigned for item in datasets.values()) * len(MODEL_DIGESTS),
         "min_parsed_ok": approval["min_parsed_ok"],
     }
     if approval.get("max_budget_exceptions") is not None:
@@ -635,7 +670,7 @@ def _check_g2_registry(registry):
             or registry["d05_approval_ref"] != approval["d05_approval_ref"]):
         raise ValueError("registry approval, custodian or acceptance criteria differ from the reviewed decision")
     if not isinstance(registry["preflights"], dict) or registry["preflights"].keys() != set(versions):
-        raise ValueError("G2 registry requires preflight pins for both DEV question sets")
+        raise ValueError(f"G2 registry requires preflight pins for both {phase} question sets")
     for pins in registry["preflights"].values():
         _check_pins(pins)
     return versions
@@ -739,11 +774,12 @@ def _locked_preflights(root, registry, rosters, contracts):
     return preflights
 
 
-def _g2_rosters():
-    """Both question sets: every G2 admission and reconciliation checks all of the DEV assignments."""
+def _g2_rosters(phase):
+    """Both question sets: every G2 admission and reconciliation checks all assignments of the phase."""
+    _require_g2_approval(phase)
     rosters = {}
-    for split, item in G2_DATASETS.items():
-        inputs, dataset = load_g2_dev_inputs(split)
+    for split, item in _g2_datasets(phase).items():
+        inputs, dataset = _g2_loader(phase)(split)
         rosters[item.version] = [_assignment(entry) for entry in inputs], dataset
     return rosters
 
@@ -758,7 +794,8 @@ def _g2_locked_preflights(root, registry, rosters, contracts):
         dataset["split_map_hash"] != registry["split_map_hash"] for _, dataset in rosters.values()
     ):
         raise ValueError("locked registry has the wrong G2 split, dataset or assignment roster")
-    limits = {item.version: _budget_limit(_require_g2_approval(), split) for split, item in G2_DATASETS.items()}
+    phase = _registry_phase(registry)
+    limits = {item.version: _budget_limit(_require_g2_approval(phase), split) for split, item in _g2_datasets(phase).items()}
     preflights = {
         (version, model): _approved_preflight(root, registry, version, model, pin, *rosters[version], contracts,
                                               budget_limit=limits[version])
@@ -790,10 +827,10 @@ def _admit_official_run(root, args, dataset, assignments, contracts):
     if not (args.registry and _is_sha256(args.expected_registry_hash) and args.d05_approval_ref):
         raise ValueError("official launch requires a trusted registry SHA-256 and a D-05 approval reference")
     registry = _official_registry(args.registry, args.expected_registry_hash, reconciling=False)
-    g2 = args.split in G2_DATASETS
-    if (registry["version"] == G2_REGISTRY_VERSION) != g2:
+    g2 = _is_g2(args.split)
+    if (registry["version"] == G2_REGISTRY_VERSION) != g2 or (g2 and _registry_phase(registry) != _phase(args.split)):
         raise ValueError("registry does not cover the requested split")
-    version = G2_DATASETS[args.split].version if g2 else PILOT_VERSION
+    version = _g2_datasets(_phase(args.split))[args.split].version if g2 else PILOT_VERSION
     if args.d05_approval_ref != registry["d05_approval_ref"]:
         raise ValueError("D-05 approval reference differs from the locked registry")
     if args.prompt_version != registry["prompt_version"]:
@@ -805,7 +842,7 @@ def _admit_official_run(root, args, dataset, assignments, contracts):
     pin = (registry["preflights"][version] if g2 else registry["preflights"])[args.model]
     if (args.preflight_run_id, args.preflight_manifest_hash) != (pin["run_id"], pin["manifest_hash"]):
         raise ValueError("requested preflight differs from the approved pin")
-    rosters = _g2_rosters() if g2 else {PILOT_VERSION: (assignments, dataset)}
+    rosters = _g2_rosters(_phase(args.split)) if g2 else {PILOT_VERSION: (assignments, dataset)}
     preflight = _locked_preflights(root, registry, rosters, contracts)[version, args.model]
     config = preflight[0]["identity"]["config"]
     if (args.num_ctx, args.max_tokens) != (config["num_ctx"], config["max_tokens"]):
@@ -822,13 +859,14 @@ def _reconcile(root, registry, registry_hash):
     registry = _official_registry(registry, registry_hash, reconciling=True)
     runs = registry["runs"]
     g2 = registry["version"] == G2_REGISTRY_VERSION
-    versions = [item.version for item in G2_DATASETS.values()] if g2 else [PILOT_VERSION]
+    datasets = _g2_datasets(_registry_phase(registry)) if g2 else {}
+    versions = [item.version for item in datasets.values()] if g2 else [PILOT_VERSION]
     if _official_inventory(root, versions) != _registered(registry):
         raise ValueError("official cache inventory differs from the trusted run registry")
     locked = registry["version"] != "official_run_registry/1"
     prompt_version = registry["prompt_version"] if locked else PILOT_PROMPT_VERSION
     if g2:
-        rosters = _g2_rosters()
+        rosters = _g2_rosters(_registry_phase(registry))
     else:
         if locked and prompt_version != PILOT_EXPERIMENT_PROMPT_VERSION:
             raise ValueError("locked registry has the wrong prompt identity")
@@ -905,7 +943,7 @@ def _reconcile(root, registry, registry_hash):
             "assigned": sum(pair["dataset_version"] == item.version for pair in pairs),
             "parsed_ok": sum(pair["dataset_version"] == item.version and pair["outcome"] == "OK" for pair in pairs),
         }
-        for split, item in G2_DATASETS.items()
+        for split, item in datasets.items()
     }} if g2 else {}
     _print({"assigned": len(pairs), "parsed_ok": ok, "answer_forms": dict(answer_forms), "proposed_minimum": minimum,
             "all_assignments_attempted_and_no_stop": clean, "meets_proposed_count": clean and ok >= minimum,

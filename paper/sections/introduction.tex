@@ -31,8 +31,7 @@ We compare it with accepting every answer (B0), an LLM judge that sees the same 
 \textbf{RQ3}: which errors do the evidence/period, formula and unit checks catch, and how many abstentions do they cause?
 
 Our contributions are
-(i) a Vietnamese numerical table QA set of 168 questions over 28 listed companies, split by company, with gold answers computed by code independent of the verifiers, tables checked by accounting identities, and every gold evidence cell compared with the audited reports;
-% TODO(Linh, after #31): say who read the report values (LLM reader, blind re-read), as in Experimental Setup.
+(i) a Vietnamese numerical table QA set of 168 questions over 28 listed companies, split by company, with gold answers computed by code independent of the verifiers, tables checked by accounting identities, and every gold evidence cell compared with the audited reports by an LLM reader, the TEST cells a second time by another LLM blind to the source values;
 (ii) an adaptation of structured verification to this setting: a rules-first Vietnamese Question Specification, a Formula Registry that compares programs by meaning and operand role, and cell-level checks over a safe executor; and
 (iii) a controlled comparison of B0, B1, B2 and P1 on natural errors, reporting FAR with coverage, false rejections and abstentions, with an ablation of the check groups on DEV and an analysis of errors by type.
 % TODO(Linh, after E1): one sentence with the main finding, stated with its coverage and sample size.

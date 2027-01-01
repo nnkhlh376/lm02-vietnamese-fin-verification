@@ -30,7 +30,7 @@ Hai comment của Linh trên #85:
 
 - Hai file đến từ #83, đã merge (`8ff6b63`). Code và test không cần file có sẵn; khi thiếu file, lệnh dừng với lỗi.
 - Kiểm tra trước khi render: SHA-256, schema đóng `schemas/g2_qa_input_schema.json` (trường gold ở bất kỳ mức nào bị từ chối), ID đúng tập và không trùng, `table_id` khớp mã và báo cáo, ô không trùng và không ngoài các năm của bảng, đủ số câu, mọi mã thuộc DEV trong `data/splits/g2_ticker_split.json`. Mã thuộc TEST, mã lạ hay split mâu thuẫn đều bị từ chối.
-- Không có lựa chọn TEST trên CLI. `input_source` của candidate là `qa_inputs`, có sẵn trong `candidate/1.0`; schema candidate không đổi.
+- `g2-test-qa` và `g2-test-u` có trên CLI nhưng bị khóa (§7). `input_source` của candidate là `qa_inputs`, có sẵn trong `candidate/1.0`; schema candidate không đổi.
 - `.gitattributes` đánh dấu `-text` cho hai file. Nếu máy Windows đã checkout chúng trước khi có dòng này thì file bị đổi sang CRLF và hash sai. `git pull` không tự sửa file đã checkout. File pilot `data/inputs/qa_inputs.jsonl` gặp lỗi tương tự, khi đó `tests/test_generation_phase_b.py` fail. Sửa một lần cho mỗi checkout, sau khi đã có `.gitattributes` mới; nội dung trong Git không đổi:
 
 ```powershell
@@ -150,3 +150,30 @@ python -m src.generation.run_generation reconcile --registry <g2-dev-final-regis
 - Lệnh trả mã 0 khi cả bốn run hoàn tất và `parsed_ok` đạt ngưỡng. Kho `official` phải khớp tuyệt đối với registry.
 - Run bị ngắt không mở lại được. Chạy lại cần supersession được duyệt, cùng tập và cùng model ([GENERATION_POLICY](GENERATION_POLICY.md) §7–§8).
 - Mã thoát 1 của một run cũng xuất hiện khi chỉ có một câu lỗi HTTP 500. Theo D-06, dừng và báo nhóm trước khi chạy ô tiếp theo.
+
+## 7. TEST: code đã có, cổng đang đóng
+
+`--split g2-test-qa` (96 câu) và `--split g2-test-u` (192 câu) dùng lại nguyên quy trình của §2–§6, với phê duyệt và registry riêng. Hiện mọi lệnh trên hai split này, kể cả `render`, `validate-inputs` và mock, dừng **trước khi mở file TEST**. Có hai khóa độc lập:
+
+| Khóa | Nơi | Hiện tại |
+|---|---|---|
+| Phê duyệt của nhóm | `G2_TEST_APPROVAL` trong `src/generation/run_generation.py` | `None` |
+| SHA-256 của hai file input | `G2_TEST_DATASETS` trong `src/generation/input_builder.py` | `None`, chưa ai tính |
+
+**Điều kiện G3 ([#31](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/issues/31)), phải đạt trước khi mở PR mở cổng:**
+
+| Điều kiện | Nội dung | Trạng thái ngày 01/01/2027 |
+|---|---|---|
+| 2 | Đọc mù xong các ô bằng chứng TEST. SHA-256 của input TEST chỉ được lấy **sau** bước này, vì đọc mù có thể loại bảng và làm đổi input. | Đạt: 141/141 ô khớp ([#96](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/96)) |
+| 4 | B0, B1, B2, P1 và E3-A/B/C chạy xong trên G2 DEV (QA và U), và phương pháp không đổi sau khi xem kết quả DEV: prompt, model, cấu hình, parser, spec, công thức, dung sai, verifier và quy tắc chấm. | **Chưa đạt** |
+
+Nếu phương pháp đổi sau khi xem DEV thì điều kiện 4 chưa đạt: chạy lại DEV bằng phương pháp mới trước.
+
+Mở cổng là một PR riêng, sau khi cả hai điều kiện đạt. PR đó cần quyết định của nhóm về:
+
+1. **SHA-256 của hai file input TEST.** Lấy từ comment của nhóm, không tự tính trong PR.
+2. **Ngưỡng chấp nhận** `min_parsed_ok` trên 576 lượt (96 + 192 câu, hai model), và có đặt ngưỡng riêng cho QA hay không.
+3. **Giới hạn output vượt ngân sách:** tối đa **4/96** cho mỗi preflight QA và **9/192** cho mỗi preflight U, tức 5% làm tròn xuống như DEV (quyết định 5 sửa đổi). Phê duyệt TEST ghi lại đúng hai số này: `max_budget_exceptions = {"g2-test-qa": 4, "g2-test-u": 9}`.
+4. **Custodian** và link tới quyết định (`d05_approval_ref`).
+
+PR đó cũng sửa `test_repository_keeps_the_test_gate_closed`. Hai file TEST đã có `-text` trong `.gitattributes`; checkout cũ trên Windows cần sửa CRLF như §2 trước khi ai đó tính hash. Registry của DEV không dùng được cho TEST và ngược lại. Prompt, model và cấu hình phải giống DEV. Khi chạy verifier trên TEST, `src.verifiers.runner` bắt buộc `--inputs PATH=SHA256`.
