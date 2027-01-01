@@ -18,7 +18,7 @@ Mapping, as agreed with Long in the review of #62:
   ``verification_level`` (GOLD_POLICY), not from the verifier.
 - ``scores`` is empty and ``llm`` is null: P1 has no score and calls no model.
 
-Only a ``candidate/1.0`` record from a frozen cache can be written: the shared output needs
+Only a ``candidate/1.0`` or ``candidate/1.1`` record from a frozen cache can be written: the shared output needs
 its ``cache_key`` (``read_verifier_output`` checks it against the candidate), as for B2.
 """
 
@@ -28,6 +28,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from src.generation.contracts import (
+    CACHE_CANDIDATE_VERSIONS,
     canonical_json,
     read_candidate,
     read_verifier_output,
@@ -102,8 +103,8 @@ def verify_p1(
 ) -> dict[str, Any]:
     """Run P1 (full unless ``verifier`` is an ablation) and return ``verifier_output/1.0``."""
     read_candidate(candidate)
-    if candidate.get("schema_version") != "candidate/1.0":
-        raise ValueError("shared P1 results require a candidate/1.0 cache identity")
+    if candidate.get("schema_version") not in CACHE_CANDIDATE_VERSIONS:
+        raise ValueError("shared P1 results require a candidate/1.1 or candidate/1.0 cache identity")
     verifier = verifier or P1Verifier(default_checks())
     raw = verifier.verify(candidate["question_id"], question_vi, candidate, visible_context)
     return to_verifier_output(raw, candidate)

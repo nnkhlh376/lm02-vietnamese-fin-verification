@@ -226,5 +226,7 @@ Input, prompt, lệnh và các quyết định đã duyệt: [G2_DEV_GENERATION.
 | Mở cổng | `OFFICIAL_PILOT_ENABLED` | `G2_DEV_APPROVAL`, ghi quyết định ngày 30/12/2026; mất hiệu lực khi prompt hoặc input đổi |
 | Ngưỡng | ≥ 30/40 | ≥ 324/432; QA và U báo cáo riêng, kiểm tay QA ≥ 108/144 |
 | So sánh host | Chuỗi `advertised_parameters` gốc | Theo tên và giá trị tham số |
+| Kích thước batch | Ollama tự chọn, không ghi trong manifest | `num_batch=512`, gửi trong mọi request ([lý do](G2_DEV_GENERATION.md#41-ghim-num_batch--512)) |
+| Candidate | `candidate/1.0` | `candidate/1.1` (`schemas/candidate_schema_v1.1.json`): thêm `config.num_batch` |
 
 Đường D3 không đổi: registry `/1` và `/2`, manifest và kết quả `reconcile` của pilot giữ nguyên. Ngoại lệ tự lưu giữ ở §7 không áp dụng cho G2.

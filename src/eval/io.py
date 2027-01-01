@@ -3,7 +3,7 @@
 Formats:
 - gold: data/gold/qa_gold.jsonl, data/gold/u_stress.jsonl, data/gold/pilot_tables.jsonl
 - visible tables: data/inputs/qa_inputs.jsonl, data/inputs/u_inputs.jsonl
-- candidates: candidate/1.0 (PR #60), candidate/0.1 still accepted
+- candidates: candidate/1.0 (PR #60), candidate/1.1 (G2, explicit num_batch), candidate/0.1 still accepted
 - verifier outputs: verifier_output/1.0 (PR #60); verifier_output/1.1 for B1 (D-09), with its export file
 - labels: schemas/label_schema.json
 
@@ -30,7 +30,7 @@ B1_OUTPUT_SCHEMA_PATH = ROOT / "schemas" / "verifier_output_schema_v1.1.json"
 Cell = tuple[str, int]
 
 SCALE_FACTORS = {None: 1.0, "unit": 1.0, "thousand": 1e3, "million": 1e6, "billion": 1e9}
-CANDIDATE_VERSIONS = {None, "candidate/0.1", "candidate/1.0"}
+CANDIDATE_VERSIONS = {None, "candidate/0.1", "candidate/1.0", "candidate/1.1"}
 B1_OUTPUT_VERSION = "verifier_output/1.1"
 VERIFIER_OUTPUT_VERSIONS = {None, "verifier_output/1.0", B1_OUTPUT_VERSION}
 
