@@ -447,7 +447,7 @@ def test_pinned_constants_cover_432_assignments():
 def test_recorded_approval_is_the_reviewed_decision():
     assert run_generation.G2_DEV_APPROVAL == {
         "d05_approval_ref": ("https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85"
-                             "#issuecomment-8227504683"),
+                             "#issuecomment-8273069577"),
         "custodian": "Linh", "min_parsed_ok": 324, "max_budget_exceptions": {QA: 3, U: 7},
         "prompt_hash": "sha256:2a80e41654adaeddfdcad2ecd18a1def9f51b2b65b6bb338382fd7573b8e5255",
         "source_sha256": {QA: "sha256:592416d9a736b9ef5a80ea160ca196d6ede65f4b36692fa393b055bc18470a03",

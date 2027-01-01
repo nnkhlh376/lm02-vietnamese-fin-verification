@@ -1,14 +1,15 @@
 # Sinh candidate G2 DEV: input, prompt v3, registry và lệnh chạy
 
-Trạng thái: **đã duyệt ngày 30/12/2026, quyết định 5 sửa cùng ngày; ghim `num_batch=512` chờ nhóm duyệt (§4.1); chưa có run chính thức** · Owner: Long · Custodian: Linh · Chính sách chung: [GENERATION_POLICY.md](GENERATION_POLICY.md) · Template registry: [G2_DEV_REGISTRY_TEMPLATE.json](G2_DEV_REGISTRY_TEMPLATE.json)
+Trạng thái: **đã duyệt ngày 30/12/2026, quyết định 5 sửa cùng ngày; ghim `num_batch=512` duyệt ngày 01/01/2027 (§4.1); chưa có run chính thức** · Owner: Long · Custodian: Linh · Chính sách chung: [GENERATION_POLICY.md](GENERATION_POLICY.md) · Template registry: [G2_DEV_REGISTRY_TEMPLATE.json](G2_DEV_REGISTRY_TEMPLATE.json)
 
 Quyết định của nhóm (§1) được ghi vào `G2_DEV_APPROVAL` trong `src/generation/run_generation.py`. Chỉ chạy preflight từ `main` sau khi PR ghim `num_batch` (§4.1) đã merge. Các preflight đã chạy đều không dùng được cho run chính thức: Qwen × QA ngày 30/12 không đạt theo luật output cũ ([PREFLIGHT_OUTPUT_BUDGET.md](PREFLIGHT_OUTPUT_BUDGET.md) §3); bốn preflight ngày 01/01 chạy khi chưa ghim `num_batch`, và một trong bốn không đạt.
 
 ## 1. Quyết định đã duyệt
 
-Hai comment của Linh trên #85:
+Ba comment của Linh trên #85:
 - [Quyết định 1–6, 30/12/2026](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8208981658). Hạn phản đối: 21:00 ngày 30/12/2026 (giờ Việt Nam).
-- [Sửa quyết định 5, 23:33 ngày 30/12/2026](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8227504683), giữ nguyên 1–4 và 6. Đây là `d05_approval_ref` hiện tại. Hạn phản đối ghi trong comment (22:00 cùng ngày) sớm hơn giờ đăng, nên xác nhận của nhóm được ghi ở PR kích hoạt.
+- [Sửa quyết định 5, 23:33 ngày 30/12/2026](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8227504683), giữ nguyên 1–4 và 6. Hạn phản đối ghi trong comment (22:00 cùng ngày) sớm hơn giờ đăng, nên xác nhận của nhóm được ghi ở PR kích hoạt.
+- [Ghim `num_batch=512`, 01/01/2027](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8273069577), giữ nguyên mọi quyết định trên và hủy cả bốn preflight ngày 01/01. **Đây là `d05_approval_ref` hiện tại.**
 
 | # | Nội dung | Quyết định |
 |---|---|---|
@@ -19,7 +20,7 @@ Hai comment của Linh trên #85:
 | 5 | Output vượt ngân sách trong preflight: bị cắt cụt ở 1.024 token hoặc còn dư dưới 256 token, đếm chung | Tối đa **3/72** cho QA và **7/144** cho U, xét riêng từng preflight, không bù trừ. Vượt giới hạn thì dừng và mang số liệu tới nhóm. Lỗi hạ tầng, cấu hình hoặc bị cắt bất thường: không cho phép ca nào. TEST dùng cùng tỉ lệ 5%. Lý do: [PREFLIGHT_OUTPUT_BUDGET.md](PREFLIGHT_OUTPUT_BUDGET.md). |
 | 6 | Thứ tự chạy | Hai run QA trước, hai run U sau. |
 
-`G2_DEV_APPROVAL` ghi link thứ hai, custodian, ngưỡng 324, giới hạn 3 và 7, SHA-256 của prompt và của hai file input. Đổi prompt hoặc input làm phê duyệt mất hiệu lực. Registry phải lặp lại đúng `d05_approval_ref`, custodian, ngưỡng và giới hạn này, nên người vận hành không tự đặt được tiêu chí.
+`G2_DEV_APPROVAL` ghi link thứ ba, custodian, ngưỡng 324, giới hạn 3 và 7, SHA-256 của prompt và của hai file input. Đổi prompt hoặc input làm phê duyệt mất hiệu lực. Registry phải lặp lại đúng `d05_approval_ref`, custodian, ngưỡng và giới hạn này, nên người vận hành không tự đặt được tiêu chí.
 
 ## 2. Input
 
@@ -76,7 +77,7 @@ foreach ($Split in 'g2-dev-qa', 'g2-dev-u') {
 }
 ```
 
-Mỗi lệnh in `manifest_hash`; đăng bốn `run_id` và `manifest_hash` lên #85 để Linh dựng registry. Theo tốc độ pilot, bốn preflight mất khoảng 3 giờ và bốn run chính thức thêm khoảng 3 giờ. Preflight dùng được khi mã thoát 0, không có `stop_reason`, mọi câu có response, và cả ba check `no_truncation` (từ chối request quá context), `output_budget` (tối đa 3 hoặc 7 output vượt ngân sách, §1 mục 5) và `deterministic_repeat` (lặp lại ra đúng output) đều đạt. Lệnh `preflight` tự kiểm cả ba. Output bị cắt cụt không làm nó dừng sớm: nó chạy hết roster rồi mới đếm, và báo `output_budget_exceptions_exceeded` khi vượt giới hạn. Lỗi hạ tầng vẫn làm preflight hỏng. Bước mở run chính thức đếm lại từ record.
+Mỗi lệnh in `manifest_hash`; đăng bốn `run_id` và `manifest_hash`, kèm batch thật đọc từ log server (§4.1), lên #85 để Linh dựng registry. Theo tốc độ pilot, bốn preflight mất khoảng 3 giờ và bốn run chính thức thêm khoảng 3 giờ. Preflight dùng được khi mã thoát 0, không có `stop_reason`, mọi câu có response, và cả ba check `no_truncation` (từ chối request quá context), `output_budget` (tối đa 3 hoặc 7 output vượt ngân sách, §1 mục 5) và `deterministic_repeat` (lặp lại ra đúng output) đều đạt. Lệnh `preflight` tự kiểm cả ba. Output bị cắt cụt không làm nó dừng sớm: nó chạy hết roster rồi mới đếm, và báo `output_budget_exceptions_exceeded` khi vượt giới hạn. Lỗi hạ tầng vẫn làm preflight hỏng. Bước mở run chính thức đếm lại từ record.
 
 **Chạy lại cả bốn** với `run_id` mới; preflight chạy theo luật cũ không được nhận. Khi đăng hash, báo kèm số output vượt ngân sách và số token dư nhỏ nhất:
 
@@ -119,12 +120,16 @@ Với mỗi model, preflight QA và U phải cùng cấu hình và cùng host.
 **Phải chạy lại cả bốn preflight,** kể cả ba cái đã đạt: cấu hình đã đổi, và run chính thức phải giống hệt preflight. Mọi tiêu chí giữ nguyên, gồm lặp lại đúng từng byte, giới hạn 3/72 và 7/144, và các ngưỡng 108/144, 324/432.
 
 **Giới hạn.**
-- API của Ollama không báo batch thật, nên manifest chỉ ghi giá trị đã yêu cầu. Mở server với file log mới cho mỗi đợt chạy, rồi kiểm giá trị thật trong log đó; lệnh dưới phải chỉ in một nhóm, `-b 512 -ub 512`:
+- API của Ollama không báo batch thật, nên manifest chỉ ghi giá trị đã yêu cầu. Mở server với file log mới cho mỗi đợt chạy, rồi kiểm giá trị thật trong log đó; lệnh dưới phải chỉ in một nhóm, `-b 512 -ub 512`. Không có dòng nào khớp là **thiếu bằng chứng**, không phải đạt:
 
 ```powershell
-Select-String -LiteralPath '<log server>' -Pattern 'starting llama-server.*(-b \d+ -ub \d+)' |
-  ForEach-Object { $_.Matches[0].Groups[1].Value } | Group-Object -NoElement
+$Loads = @(Select-String -LiteralPath '<log server>' -Pattern 'msg="starting llama-server"')
+$Batch = @($Loads | ForEach-Object { if ($_.Line -match '-b \d+ -ub \d+') { $Matches[0] } else { 'không đọc được' } } | Group-Object -NoElement)
+$Batch
+if ($Batch.Count -ne 1 -or $Batch[0].Name -ne '-b 512 -ub 512') { throw 'Batch thật sai hoặc thiếu bằng chứng' }
 ```
+
+  Runner nạp lại model trước mỗi câu, nên mỗi preflight có số lần nạp bằng số câu cộng 2 (phép thử context và lượt lặp lại): 74 với QA, 146 với U; cả đợt là 440. Ít hơn nghĩa là log không đủ hoặc không phải log của server đã chạy. Log server không đưa lên repo.
 
 - Chẩn đoán chỉ có vài câu trên một máy. Nó không chứng minh mọi câu đều lặp lại được; `deterministic_repeat` vẫn là cổng bắt buộc.
 
@@ -137,7 +142,7 @@ Template công khai có version `-template` và để trống phê duyệt, cust
 ```powershell
 $Draft = Get-Content -LiteralPath 'docs\G2_DEV_REGISTRY_TEMPLATE.json' -Encoding utf8 -Raw | ConvertFrom-Json
 $Draft.version = 'official_run_registry/3'
-$Draft.d05_approval_ref = 'https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8227504683'
+$Draft.d05_approval_ref = 'https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8273069577'
 $Draft.custodian = 'Linh'
 $Draft.acceptance.min_parsed_ok = 324   # hai dòng này giống G2_DEV_APPROVAL
 $Draft.acceptance.max_budget_exceptions = [ordered]@{ 'g2-dev-qa' = 3; 'g2-dev-u' = 7 }
