@@ -85,6 +85,7 @@ E3 therefore measures the errors lost when a group is removed, under fixed attri
 
 \paragraph{Dataset.}
 We use revision v1.0.0 of \citet{thanhnp2025vnfs}, which covers 693 companies on two exchanges (HSX and HNX); the SHA-256 hash of each source file is recorded in our repository.\footnote{\url{https://github.com/nnkhlh376/lm02-vietnamese-fin-verification}}
+We read the source files with pandas \citep{mckinney2010pandas} and Apache Arrow \citep{apachearrow}, and every input, candidate, verifier output and label is validated against a JSON Schema with jsonschema \citep{berman-jsonschema}.
 
 \paragraph{Selection and tables.}
 Companies must have complete 2023--2025 data and are skipped if they fail basic consistency checks or yield too few questions; one more was skipped because its report covers show a change of scope.
