@@ -261,6 +261,29 @@ def test_numeric_match_reject_goes_to_audit():
     assert picked == [(lab, "NUMERIC_MATCH_REJECT")]
 
 
+def test_audit_sheet_recheck_columns():
+    """The recheck_* hints: answer and program in the gold's unit, ratio to gold, cited cells."""
+    import dataclasses
+
+    index = load_gold_index(FX / "qa_gold.jsonl", FX / "qa_inputs.jsonl")
+    cand = {c.candidate_id: c for c in load_candidates(FX / "candidates.jsonl")}["C_FX_01"]
+    gold = index["Q_FX_1"]  # growth, gold 25 percent from 400 and 500 billion VND
+    assert audit_sample.recheck(cand, gold) == {
+        "recheck_answer": "25", "recheck_answer_vs_gold": "1",
+        "recheck_program": "25", "recheck_program_vs_gold": "1", "recheck_cells": "same",
+    }
+    assert audit_sample.recheck(dataclasses.replace(cand, parsed_answer=2500), gold)["recheck_answer_vs_gold"] == "100 (10^2)"
+    assert audit_sample.recheck(dataclasses.replace(cand, parsed_answer=-25), gold)["recheck_answer_vs_gold"] == "-1 (sign flipped)"
+    missing = {"ref": {"item_code": "FX_NET_REVENUE", "year": 2022}}
+    got = audit_sample.recheck(dataclasses.replace(
+        cand, parsed_answer=None, program=missing, evidence_refs=(("FX_NET_REVENUE", 2025), ("FX_GROSS_PROFIT", 2025))), gold)
+    assert got["recheck_answer"] == "" and got["recheck_answer_vs_gold"] == ""
+    assert got["recheck_program"] == "REF_NOT_FOUND" and got["recheck_program_vs_gold"] == ""
+    assert got["recheck_cells"] == "missing FX_NET_REVENUE[2024]; extra FX_GROSS_PROFIT[2025]"
+    assert audit_sample.recheck(dataclasses.replace(cand, program=None), gold)["recheck_program"] == "NO_PROGRAM"
+    assert audit_sample.recheck(dataclasses.replace(cand, program={"op": "pow"}), gold)["recheck_program"] == "INVALID_PROGRAM"
+
+
 # ------------------------------------------------------------ frozen runs (GENERATION_POLICY 3)
 
 
