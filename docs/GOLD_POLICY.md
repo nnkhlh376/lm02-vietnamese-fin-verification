@@ -1,6 +1,6 @@
 # GOLD_POLICY: nhãn chuẩn, auto-label, audit và metrics (issue #3)
 
-Trạng thái: **v0.7, nháp** (v0.4 sửa theo review #51 ngày 09/12 và 12/12; v0.5 đồng bộ FORMULA_POLICY v1.3, xem mục 8; v0.6 đồng bộ v1.4, xem mục 9; v0.7 ghi D-07 (chấm điểm), xem mục 10) · Owner: Trang · Dựa trên [FORMULA_POLICY.md](FORMULA_POLICY.md) **v1.4** (#75), kế hoạch v7 mục 5, PROJECT_CONTEXT mục 6.
+Trạng thái: **v0.7.1, nháp** (v0.4 sửa theo review #51 ngày 09/12 và 12/12; v0.5 đồng bộ FORMULA_POLICY v1.3, xem mục 8; v0.6 đồng bộ v1.4, xem mục 9; v0.7 ghi D-07 (chấm điểm), xem mục 10; v0.7.1 ghi nơi đếm lượt gọi không ra candidate và chia người audit, xem mục 11) · Owner: Trang · Dựa trên [FORMULA_POLICY.md](FORMULA_POLICY.md) **v1.4** (#75), kế hoạch v7 mục 5, PROJECT_CONTEXT mục 6.
 
 Chỉ code evaluator và người audit đọc nhãn. Generator và verifier không đọc `data/gold/`, `data/labels/`. Không đổi policy sau khi đã nhìn kết quả TEST.
 
@@ -110,7 +110,7 @@ Mỗi ca một unit test, số giả định trừ khi ghi khác:
 
 ## 4. Audit
 
-Người audit: Trang, Nhân hỗ trợ.
+Người audit: Trang audit nhãn QA (DEV và TEST, gồm E1); Nhân audit nhãn tập U (DEV và TEST). Chia theo #22, 02/01/2027. Hai người dùng cùng quy tắc dưới đây.
 
 - **100%:** mọi ca `REVIEW_REQUIRED`; mọi ca đáp án số khớp gold nhưng bị `REJECT`; mọi ca `NO_ANSWER`.
 - **Ngẫu nhiên ≥20%** các nhãn `AUTO` còn lại, phân tầng theo công ty × phép toán × verdict, mỗi tầng ít nhất 1 mẫu. Ghi seed để tái lập.
@@ -170,7 +170,7 @@ Chốt trên #22 (30/12/2026), điểm 1–7 và a–g. Gọi là "D-07 (chấm 
 2. **Bảng phụ bắt buộc, đăng ký trước: "chỉ đáp án số".** Mọi bảng (main, scope chưa xác minh, U) được tính lại trên các candidate có đáp án số (parse `OK`, `answer` hữu hạn). Điều kiện chọn ca là `io.has_numeric_answer`, cũng là hàm auto-label dùng cho `NO_ANSWER`, nên nhãn và bảng phụ không lệch định nghĩa. Bảng chính vẫn là bảng trên toàn N.
    - Lý do (a, b): các ca `NO_ANSWER` không bao giờ được ACCEPT, trừ ở B0, nên chúng kéo FAR của B1, B2 và P1 xuống cùng một kiểu, làm mờ chênh lệch giữa các verifier. Với B0, FAR luôn là 100%; cái bị pha loãng là Accepted Precision. Coverage cũng bị pha loãng (N tăng mà số ACCEPT không đổi), nên bảng phụ tính đủ bộ metric và bootstrap như bảng chính.
 3. **Số đếm cạnh N, theo từng model và từng bảng:** số candidate có đáp án số, số không có (abstention có cấu trúc, `null` khác, đáp án không hữu hạn, không parse được), và số ca theo từng `parse_status` (`candidate_counts`). Báo thêm số ca `NO_ANSWER` mà mỗi verifier ACCEPT / REJECT / ABSTAIN (`no_answer_verdicts`). Với B1 đây là số đo thật, vì judge không buộc phải theo quy tắc `NO_ANSWER` của prompt (f).
-4. **Lượt gọi không ra candidate** (lỗi HTTP/backend cuối, transport hết lượt thử, slot chưa chạy): không vào metric của verifier vì không có gì để kiểm, nhưng được đếm và báo theo model, cạnh N. Ở E4 (theo câu hỏi), câu đó tính là không có đáp án được chấp nhận và vẫn nằm trong mẫu số. Không chạy lại có chọn lọc; muốn thay thế thì phải qua supersession được duyệt (D-06 mục 4–5). *Evaluator chưa đếm phần này: chờ Long xác nhận nguồn số liệu (câu (d) trên #22).*
+4. **Lượt gọi không ra candidate** (lỗi HTTP/backend cuối, transport hết lượt thử): không vào metric của verifier vì không có gì để kiểm. `metrics.py` (E1) chỉ thấy candidate nên không đếm phần này; **E4 đếm** (`src/eval/e4.py`, #94). Nguồn số liệu là `stats` trong `MANIFEST.json` (câu (d), Long xác nhận trên #94): `load_run` đọc `backend_failed_inputs` và `transport_exhausted_inputs`, và dừng nếu tổng của chúng khác số câu được giao trừ số candidate. Ở E4, câu đó có outcome `no_candidate`: không có đáp án được chấp nhận, vẫn nằm trong mẫu số N; khối `generator` ghi nó là `NO_CANDIDATE` trong `parse_status`, theo model và theo bảng. Khi báo E1, số này lấy từ output E4 của cùng các run và ghi cạnh N. Slot chưa chạy (`unattempted > 0`) không tới evaluator: theo D-06, run chưa xong không vào registry, và E4 dừng với run đó. Không chạy lại có chọn lọc; muốn thay thế thì phải qua supersession được duyệt (D-06 mục 4–5).
 5. **Mọi verifier phải có output cho mọi candidate,** kể cả candidate lỗi cấu trúc: B0, B1, B2, P1 và các biến thể E3. Thiếu output là lỗi run và evaluator dừng (`metrics.py`, `bootstrap.py`), không phải lý do loại candidate. Vì vậy, trên DEV, runner chạy trên **cả QA và tập U** trong cùng một lần, để E3-A/B/C (tất định, rẻ) có output cho mọi candidate U như B0, B2, P1 (review #99, cách (a)). TEST không chạy E3 (runner chỉ chạy B0, B2, P1), nên không có output E3 nào và quy tắc này không đòi E3 trên TEST.
 6. **Parser đóng băng trước TEST** (e): xem câu `NO_ANSWER` ở mục 3.
 7. **Tập U:** cùng quy tắc. Báo riêng số lần generator tự abstain trên U (bảng U của `candidate_counts`). Đây là hành vi đúng của generator khi thiếu bằng chứng, nhưng nhãn vẫn là `REJECT` `NO_ANSWER`, vì nhãn chỉ trả lời câu hỏi "đáp án có đúng không" (mục 1).
@@ -195,7 +195,7 @@ Chốt trên #22 (30/12/2026), điểm 1–7 và a–g. Gọi là "D-07 (chấm 
 - [x] Không có đáp án số → `REJECT` với mã `NO_ANSWER`, khớp B2 (#54) (review #51, 12/12).
 - [x] Linh: đưa `NO_ANSWER` vào FORMULA_POLICY v1.2 mục 6 như đã hẹn ở #54 (#56).
 - [x] Linh, Trang: hằng số `1` trong `growth` và phương án (b) cho thiếu bằng chứng (#56, FORMULA_POLICY v1.3 #64).
-- [x] Linh, Trang, Long: D-07 (chấm điểm), cách tính candidate có `parse_status ≠ OK` và lượt gọi lỗi không ra candidate (#22, 30/12; mục 6.1). Còn mở: nguồn số liệu để evaluator đếm lượt gọi không ra candidate (câu (d), chờ Long).
+- [x] Linh, Trang, Long: D-07 (chấm điểm), cách tính candidate có `parse_status ≠ OK` và lượt gọi lỗi không ra candidate (#22, 30/12; mục 6.1). Câu (d): nguồn số liệu là `stats` trong `MANIFEST.json`, E4 đếm (#94; mục 6.1 điểm 4, v0.7.1).
 - [ ] Nhân: xác nhận danh sách cặp chỉ tiêu tương đương (D4, #9).
 
 ## 8. Thay đổi v0.5 (17/12/2026)
@@ -234,3 +234,14 @@ Ghi D-07 (chấm điểm) đã chốt trên #22. Chưa có kết quả TEST nào
 | 6.1, điểm 5 | Trên DEV, runner chạy cả QA và U để E3 có output cho mọi candidate U; TEST không chạy E3 (review #99). |
 | 6.2 | Bootstrap ghép cặp theo cụm (#34, PR #97). Theo review #97: số doanh nghiệp theo split v1.1 (DEV 12, TEST 16), bảng theo doanh nghiệp luôn ghi "phân tích phụ", khoảng tin cậy chạm đúng 0 là "chưa kết luận được", liệt kê khoảng tin cậy dựng trên ít hơn B lần lặp. |
 | 7 | Đánh dấu D-07 (chấm điểm); còn câu (d). |
+
+## 11. Thay đổi v0.7.1 (02/01/2027)
+
+Chưa có nhãn DEV hay TEST nào, nên không vi phạm quy tắc khóa. Không quy tắc gán nhãn nào đổi.
+
+| Mục | Thay đổi |
+|---|---|
+| 4 | Chia người audit (#22): Trang audit nhãn QA DEV và TEST, Nhân audit nhãn tập U DEV và TEST. Quy tắc phân tầng giữ nguyên, kể cả "mỗi tầng ít nhất 1 mẫu". |
+| 4, phiếu audit | `audit_sample` ghi thêm các cột `recheck_*`: đáp án và program của candidate quy về đơn vị của gold, tỷ lệ so với gold (nêu rõ khi lệch đúng một lũy thừa của 10 hoặc đổi dấu), và so ô dẫn với ô gold. Chỉ là phép tính cộng trừ nhân chia, không gọi auto-label, chỉ để đọc nhanh hơn: người audit vẫn tự quyết nhãn. |
+| 6.1, điểm 4 | Bỏ ghi chú "Evaluator chưa đếm phần này": E4 (#94) đếm lượt gọi không ra candidate từ `stats` trong `MANIFEST.json`; `metrics.py` (E1) không đếm, số cạnh N của E1 lấy từ output E4. "Slot chưa chạy" chuyển thành quy tắc D-06: run chưa xong không tới evaluator. |
+| 7 | Đánh dấu xong câu (d). |

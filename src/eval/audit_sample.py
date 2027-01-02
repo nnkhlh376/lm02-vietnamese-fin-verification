@@ -8,6 +8,12 @@ sidecar .meta.json so the sample can be redrawn.
 The sheet shows question, gold, visible-table values of the gold cells and the candidate's
 raw_output. It never shows B1/B2/P1 results.
 
+The recheck_* columns speed up reading (as in the pilot audit, EVAL_PILOT_D3 section 2): plain
+arithmetic that does not call the labeler. recheck_answer is the answer in the gold's unit
+(VND or percentage points), recheck_program the candidate's program evaluated on the table it
+saw, each with its ratio to gold (a power of ten is named: a scale error); recheck_cells
+compares the cited cells with the gold cells. They are hints: the auditor still decides.
+
 CLI:
   python -m src.eval.audit_sample --labels data/labels/labels_pilot.jsonl \
       --candidates <candidates.jsonl> --gold data/gold/qa_gold.jsonl \
@@ -28,7 +34,12 @@ from pathlib import Path
 
 from src.eval import program as prog
 from src.eval.auto_label import answer_matches_gold
-from src.eval.io import collect_candidates, load_gold_index, read_jsonl
+from src.eval.io import (
+    collect_candidates,
+    has_numeric_answer,
+    load_gold_index,
+    read_jsonl,
+)
 
 DEFAULT_SEED = 20261216
 DEFAULT_RATE = 0.20
@@ -40,6 +51,7 @@ COLUMNS = [
     "gold_formula", "gold_cells", "removed_cells",
     "model_id", "raw_output", "parsed_answer", "claimed_unit", "claimed_scale",
     "evidence_refs", "program",
+    "recheck_answer", "recheck_answer_vs_gold", "recheck_program", "recheck_program_vs_gold", "recheck_cells",
     "audit_verdict", "audit_error_types", "reviewer", "note",
 ]
 
@@ -71,6 +83,50 @@ def select(labels, cands, index, rate=DEFAULT_RATE, seed=DEFAULT_SEED) -> list[t
         for lab in rng.sample(members, n):
             picked.append((lab, "RANDOM_" + "|".join(str(x) for x in key)))
     return picked
+
+
+def _num(x: float) -> str:
+    return f"{x:.6g}"
+
+
+def _vs_gold(value: float | None, gold: float) -> str:
+    """Ratio to gold, naming a power of ten or a flipped sign."""
+    if value is None or gold == 0 or not math.isfinite(value):
+        return ""
+    ratio = value / gold
+    k = prog.scale_exponent(ratio)
+    if k is not None:
+        return f"{_num(ratio)} (10^{k}{', sign flipped' if ratio < 0 else ''})"
+    if prog.close(ratio, -1.0):
+        return "-1 (sign flipped)"
+    return _num(ratio)
+
+
+def recheck(cand, gold) -> dict:
+    """The recheck_* columns (module docstring)."""
+    answer = cand.parsed_answer * cand.scale_factor if has_numeric_answer(cand) else None
+    program_value, program_text = None, "NO_PROGRAM"
+    if cand.program is not None:
+        if not prog.is_valid(cand.program):
+            program_text = "INVALID_PROGRAM"
+        else:
+            try:
+                program_value = prog.quantity(cand.program, gold.visible, gold.units).std_value
+                program_text = _num(program_value)
+            except prog.ProgramError as e:
+                program_text = e.code
+    cited, needed = set(cand.evidence_refs), set(gold.gold_cells)
+    missing = " ".join(f"{i}[{y}]" for i, y in sorted(needed - cited))
+    extra = " ".join(f"{i}[{y}]" for i, y in sorted(cited - needed))
+    cells = "same" if not (missing or extra) else "; ".join(
+        part for part in (f"missing {missing}" if missing else "", f"extra {extra}" if extra else "") if part)
+    return {
+        "recheck_answer": "" if answer is None else _num(answer),
+        "recheck_answer_vs_gold": _vs_gold(answer, gold.gold_answer),
+        "recheck_program": program_text,
+        "recheck_program_vs_gold": _vs_gold(program_value, gold.gold_answer),
+        "recheck_cells": cells,
+    }
 
 
 def _cells_text(cells, table) -> str:
@@ -105,6 +161,7 @@ def sheet_row(label, reason, cand, gold) -> dict:
         "claimed_scale": cand.claimed_scale or "",
         "evidence_refs": " ".join(f"{i}[{y}]" for i, y in cand.evidence_refs),
         "program": prog.to_expr(cand.program) if cand.program and prog.is_valid(cand.program) else str(cand.program),
+        **recheck(cand, gold),
         "audit_verdict": "",
         "audit_error_types": "",
         "reviewer": "",
