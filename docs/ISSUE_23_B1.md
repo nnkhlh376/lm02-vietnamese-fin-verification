@@ -1,6 +1,6 @@
 # Issue #23: B1 LLM-as-a-Judge (GPT-OSS 20B)
 
-> Trạng thái (02/01/2027): lượt D3 thật đầu tiên đã chạy xong trên Colab T4 (40/40 candidate, run `b1-gptoss20b-d3-01`, kết quả ở §8). G2 DEV: hai run candidate QA đã được Linh xác nhận trên #85 và hai manifest hash đã được điền vào notebook. B1 QA chưa chạy. Hai run candidate U còn chờ. Linh đã kiểm prompt, parser và phần cách ly gold trong review #78; D-09 đã merge ở #86.
+> Trạng thái (02/01/2027): lượt D3 thật đầu tiên đã chạy xong trên Colab T4 (40/40 candidate, run `b1-gptoss20b-d3-01`, kết quả ở §8). G2 DEV: hai run candidate QA và hai run candidate U đã được Linh xác nhận trên #85, `reconcile` cả bốn run đã đạt, và bốn manifest hash đã được điền vào notebook. B1 QA đã chạy xong và đã export. B1 U chưa chạy. Linh đã kiểm prompt, parser và phần cách ly gold trong review #78; D-09 đã merge ở #86.
 
 ## 1. Ngữ nghĩa của B1
 
@@ -232,9 +232,9 @@ Các lệnh trên Colab có trong notebook.
 
 ## 8. Giới hạn
 
-- Số đo thật mới có từ một lượt D3 trên T4: 40 candidate trong khoảng 13 phút, một lần nạp model với `n_batch = n_ubatch = 512`, không reply nào bị cắt, 1/40 reply không hợp lệ (`SCHEMA_INVALID`, tính `ABSTAIN` theo D-09). G2 DEV chưa được đo.
+- Số đo thật ghi ở đây lấy từ một lượt D3 trên T4: 40 candidate trong khoảng 13 phút, một lần nạp model với `n_batch = n_ubatch = 512`, không reply nào bị cắt, 1/40 reply không hợp lệ (`SCHEMA_INVALID`, tính `ABSTAIN` theo D-09). Trên G2 DEV, B1 QA đã chạy xong và đã export, còn B1 U chưa chạy; số liệu của G2 DEV chưa được công bố trước khi audit mù xong.
 - `temperature=0` và seed cố định không bảo đảm reply giống từng chữ. Trong lượt D3, hai candidate của `QA_P0006` có cùng `request_fingerprint`: `raw_output` giống hệt (verdict, reason code, giải thích), nhưng `thinking_text` khác một từ. Chưa xác định nguyên nhân. Đây là cặp request trùng duy nhất trong run, nên chưa nói được verdict ổn định tới mức nào.
-- Mọi test trong repo dùng mock. Phần publish, khôi phục và ghi commit của notebook mới kiểm offline với Drive giả lập, chưa chạy trên Colab thật.
+- Mọi test trong repo dùng mock. Luồng chạy bình thường của notebook (judge, freeze, publish, export và ghi commit judge) đã hoàn tất trên Colab T4 thật ở lượt G2 DEV QA. Phần khôi phục sau khi mất runtime và phần ghi tiếp khi publish bị ngắt mới chỉ kiểm offline với Drive giả lập.
 - Một tiến trình chết sau khi ghi attempt nhưng trước khi gửi cũng tạo ra attempt không kết quả. Runner vẫn dừng một cách thận trọng, và nếu dùng `--record-interrupted` thì attempt đó bị tính dù chưa gửi.
 
 ## 9. Handoff Colab
@@ -270,7 +270,7 @@ Cell 4 từ chối mọi commit không nằm trên `origin/main`.
 | `PROFILES[...]["generator_prompt"]` | Tên prompt generator đúng như trong manifest |
 | `PROFILES[...]["run_id"]`, `["preflight_id"]` | Run ID riêng cho từng dataset |
 
-Profile `d3` và `g2-dev-qa` đã đủ. Hai hash của `g2-dev-qa` (`g2-dev-qa-qwen-02` và `g2-dev-qa-gemma-01`) lấy từ [xác nhận của Linh trên #85](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8308397448). Profile `g2-dev-u` còn thiếu hash manifest của hai run U, và notebook từ chối chạy khi còn thiếu. Chỉ điền hash đã được Linh xác nhận, và chạy QA trước. `COMMIT` hiện tại đã đọc được `candidate/1.1`, nên khi điền hash không cần đổi `COMMIT`. Kết quả QA chỉ dùng chính thức sau khi `reconcile` cả bốn run ([G2_DEV_GENERATION.md](G2_DEV_GENERATION.md) §6). Tách hai profile để B1 trên QA không phải chờ tập U; mỗi profile cho một export, và runner #30 nhận cả hai (xem dưới). Kết quả, cache và snapshot nằm ở thư mục riêng theo `DATASET`.
+Cả ba profile đã đủ. Hai hash của `g2-dev-qa` (`g2-dev-qa-qwen-02` và `g2-dev-qa-gemma-01`) lấy từ [xác nhận QA của Linh trên #85](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8308397448). Hai hash của `g2-dev-u` (`g2-dev-u-qwen-01` và `g2-dev-u-gemma-01`) lấy từ [xác nhận registry cuối](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8311078023). Chỉ điền hash đã được Linh xác nhận; notebook từ chối chạy profile còn thiếu hash. `COMMIT` hiện tại đã đọc được `candidate/1.1`, nên khi điền hash không cần đổi `COMMIT`. `reconcile` cả bốn run candidate đã đạt ([G2_DEV_GENERATION.md](G2_DEV_GENERATION.md) §6). Tách hai profile để B1 trên QA không phải chờ tập U; mỗi profile cho một export, và runner #30 nhận cả hai (xem dưới). Kết quả, cache và snapshot nằm ở thư mục riêng theo `DATASET`.
 
 ### Gắn Drive
 
