@@ -1,8 +1,8 @@
 # Sinh candidate G2 DEV: input, prompt v3, registry và lệnh chạy
 
-Trạng thái: **đã duyệt ngày 30/12/2026, quyết định 5 sửa cùng ngày; ghim `num_batch=512` duyệt ngày 01/01/2027 (§4.1); chưa có run chính thức** · Owner: Long · Custodian: Linh · Chính sách chung: [GENERATION_POLICY.md](GENERATION_POLICY.md) · Template registry: [G2_DEV_REGISTRY_TEMPLATE.json](G2_DEV_REGISTRY_TEMPLATE.json)
+Trạng thái: **đã duyệt ngày 30/12/2026, quyết định 5 sửa cùng ngày; ghim `num_batch=512` duyệt ngày 01/01/2027 (§4.1); bốn run chính thức đã xong và `reconcile` đạt ngày 02/01/2027 (§6)** · Owner: Long · Custodian: Linh · Chính sách chung: [GENERATION_POLICY.md](GENERATION_POLICY.md) · Template registry: [G2_DEV_REGISTRY_TEMPLATE.json](G2_DEV_REGISTRY_TEMPLATE.json)
 
-Quyết định của nhóm (§1) được ghi vào `G2_DEV_APPROVAL` trong `src/generation/run_generation.py`. Chỉ chạy preflight từ `main` sau khi PR ghim `num_batch` (§4.1) đã merge. Các preflight đã chạy đều không dùng được cho run chính thức: Qwen × QA ngày 30/12 không đạt theo luật output cũ ([PREFLIGHT_OUTPUT_BUDGET.md](PREFLIGHT_OUTPUT_BUDGET.md) §3); bốn preflight ngày 01/01 chạy khi chưa ghim `num_batch`, và một trong bốn không đạt.
+Quyết định của nhóm (§1) được ghi vào `G2_DEV_APPROVAL` trong `src/generation/run_generation.py`. Chỉ chạy preflight từ `main` sau khi PR ghim `num_batch` (§4.1) đã merge. Các preflight chạy trước khi có luật output mới hoặc trước khi ghim `num_batch` đều không dùng được cho run chính thức: Qwen × QA ngày 30/12 không đạt theo luật output cũ ([PREFLIGHT_OUTPUT_BUDGET.md](PREFLIGHT_OUTPUT_BUDGET.md) §3); bốn preflight đầu ngày 01/01 chạy khi chưa ghim `num_batch`, và một trong bốn không đạt. Bốn run chính thức dùng bốn preflight chạy lại tối 01/01 với `num_batch=512` (`20270101-215559-g2-dev-*`), cả bốn đều đạt.
 
 ## 1. Quyết định đã duyệt
 
@@ -160,7 +160,7 @@ Registry khóa prompt, digest hai model, hash split, hash nguồn và assignment
 
 ## 6. Run chính thức và reconcile
 
-Code đọc candidate G2 phải có `candidate/1.1`. Notebook B1 đã ghim `COMMIT` `317e3c68913d2f70b1c6fdda3fd0fce21bee7413` trên `main`; commit này có schema đó nên đọc được cả run D3 lẫn run G2. Nếu chỉ điền hash của run G2 thì không cần ghim lại `COMMIT`. Hash vẫn phải qua `verify` và được Linh xác nhận trên #85 rồi mới điền vào notebook ([ISSUE_23_B1.md](ISSUE_23_B1.md) §9). Hai hash QA đã được [xác nhận](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8308397448) và điền; hai hash U còn chờ. Kết quả QA chỉ dùng chính thức sau khi `reconcile` cả bốn run.
+Code đọc candidate G2 phải có `candidate/1.1`. Notebook B1 đã ghim `COMMIT` `317e3c68913d2f70b1c6fdda3fd0fce21bee7413` trên `main`; commit này có schema đó nên đọc được cả run D3 lẫn run G2. Nếu chỉ điền hash của run G2 thì không cần ghim lại `COMMIT`. Hash vẫn phải qua `verify` và được Linh xác nhận trên #85 rồi mới điền vào notebook ([ISSUE_23_B1.md](ISSUE_23_B1.md) §9). Hai hash QA ([xác nhận](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8308397448)) và hai hash U ([xác nhận](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8311078023)) đã được điền. `reconcile` cả bốn run đã đạt với registry cuối `sha256:cdc94e96d5f652064c3f9edfff73e250e590bb9280bb0cc6fbaefefbb622d952`.
 
 ```powershell
 $Registry = '<g2-dev-launch-registry.json>'
