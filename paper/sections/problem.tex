@@ -7,7 +7,8 @@
 % B2: A, B, C ACCEPT; D REJECT CALC_ERROR (its cells are not in T).
 % Values are hypothetical (PROJECT_CONTEXT 2), not data of a real company.
 % v0.3 (31/12/2026): Input+Output merged, Constraints folded into Input and output / Validity,
-% Scope shortened; no rule changed.
+% Scope shortened; no rule changed. v0.4 (02/01/2027, page cut): Scope list shortened, nothing removed
+% from it ("multi-year measures" covers averages and CAGR).
 
 \section{Problem Description}
 \label{sec:problem}
@@ -28,7 +29,7 @@ We aim for a low false accept rate (FAR, the share of invalid candidates accepte
 
 \paragraph{Scope.}
 Questions belong to four operations (Section~\ref{sec:registry}): \emph{lookup} of one cell, \emph{difference} and \emph{growth} (in percent) between two years of one item, and \emph{share/margin} of one item in another within one year.
-Ratios with competing definitions (e.g.\ ROE), multi-year averages and CAGR, comparisons across companies, financial institutions and text-only claims are out of scope, and published reports serve only to check table values (no OCR).
+Ratios with competing definitions (e.g.\ ROE), multi-year measures, cross-company comparisons, financial institutions and text-only claims are out of scope; reports only serve to check table values.
 
 \paragraph{Example.}
 In Table~\ref{tab:example}, candidates B and C reproduce their own answers exactly, yet both are wrong: B divides by the wrong year, and C reaches the right number from the wrong line item.

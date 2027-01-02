@@ -30,9 +30,9 @@ The main limits are the size of the data, templated questions and labels that fo
 \section*{Summary of the Proposed Method}
 % Course item 8. Credits as in PROJECT_CONTEXT 2.1: verdicts, checks, metric registry and re-execution
 % from FinVerify; the formula fixed independently of the answer from VeriFin; cell-level evidence
-% from FinGround (review #89).
-P1 keeps the three-way verdicts, the idea of the checks and the re-execution of the candidate's program from FinVerify \citep{guan2026finverify}, and fixes the formula independently of the answer as VeriFin does \citep{hall2026verifin}.
-We adapt these ideas to Vietnamese statements without XBRL facts: a rules-first parser turns the Vietnamese question into a specification of operation, operand roles, years, scope and unit; FinVerify's metric registry becomes a Formula Registry that compares programs by meaning and operand role, so a growth rate divided by the wrong year is caught even when its arithmetic is right; evidence is checked cell by cell, as in FinGround \citep{guo2026finground}, with Vietnamese scale words and scope; and a whitelisted executor takes the place of a solver.
+% from FinGround (review #89). Page cut 02/01/2027: wording tightened, credits unchanged.
+P1 keeps FinVerify's three-way verdicts, the idea of its checks and the re-execution of the candidate's program \citep{guan2026finverify} and, like VeriFin, fixes the formula independently of the answer \citep{hall2026verifin}.
+For Vietnamese statements without XBRL facts we add a rules-first parser from the Vietnamese question to a specification of operation, operand roles, years, scope and unit; a Formula Registry, built from FinVerify's metric registry, that compares programs by meaning and operand role, catching a growth rate divided by the wrong year even when its arithmetic is right; cell-level evidence checks as in FinGround \citep{guo2026finground}, with Vietnamese scale words and scope; and a whitelisted executor in place of a solver.
 
 \section*{Data, Source Code and Notebook}
 % Course item 9. TODO(Linh, Long): zip of the repository at the submission tag, the G2 inputs and

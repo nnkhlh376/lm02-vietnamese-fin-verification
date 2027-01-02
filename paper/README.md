@@ -21,7 +21,7 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
 | File | Owner | Content |
 |---|---|---|
 | `sections/abstract.tex`, `introduction.tex`, `problem.tex`, `conclusion.tex` | Linh | problem, RQs, contributions, conclusion; course items 8 and 9 are at the end of `conclusion.tex` |
-| `sections/method.tex` | Linh (4.1–4.4), Long (4.5 Implementation) | v0.4 (01/01), cut for the page limit |
+| `sections/method.tex` | Linh (4.1–4.4), Long (implementation sentence in 4.4) | v0.5 (02/01): §4.5 folded into §4.4 in the page cut |
 | `sections/introduction.tex`, `problem.tex` | Linh | draft v0.2 (26/12) |
 | `sections/related_work.tex`, `results.tex` | Trang | |
 | `sections/experimental_setup.tex` | Nhân (data), Long (models, config), Trang (metrics) | data part v0.4 (01/01), cut for the page limit |
@@ -96,3 +96,14 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
 - **Method v0.4:** prose from about 790 to about 650 words (figure unchanged); Experimental Setup now starts on page 3. Nothing about the method changed. Dropped from the main text because Appendix A or B already has them: the codes `UNDEFINED_BASE_ZERO`, `WRONG_UNIT_TYPE`, `NO_ANSWER`, `PROGRAM_NOT_GROUNDED` by name, the tolerance values, the "B so với A / từ A đến B" rule and the `(c-b)/b x 100` example.
 - **Implementation (4.5)** is untouched, so #94 (Long) still applies.
 - **Introduction, contribution (i):** the TODO after #31 is resolved: the report values were read by an LLM, and the TEST cells a second time by another LLM blind to the source values (#96), as in Experimental Setup.
+
+## Notes on the page cut (02/01/2027)
+
+- **Rule:** the course allows the Appendix for prompts, data examples, detailed results and experimental setup, not for content that belongs in the main text. So the cut only moves setup details and removes repetition; no rule, number or credit is dropped.
+- **Moved to the Appendix:**
+  - Appendix C (data): the model names of the two PDF passes, the reasons for dropping the three companies, questions by operation (two rows of Table 2).
+  - Appendix D `app:gen` (new, Long): generator context and output limit, `num_batch`, retries, the output-budget rule; judge context, output limit and the rest of its prompt.
+  - Appendix E `app:labels` (new, Trang): the full labelling and audit rules.
+  - Appendix F `app:results` (new, Trang): Table 4 (E3) and the numeric-only table.
+- **Repetition removed:** the worked example in the Introduction (now one sentence pointing to Table 1); the verdict rules in Method 4.1 (they are in Problem, Validity); the B1 paragraph in 5.3 (merged into 5.2); §4.5 Implementation (folded into 4.4); Summary of the Proposed Method tightened, credits unchanged.
+- **Effect:** the main text, course items 8 and 9 included, went from about 5.5 to about 4.9 pages, with Results still holding placeholders. About 1 page more must go, plus room for the filled Results (about 1.5 columns with Table 3).

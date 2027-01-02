@@ -92,6 +92,7 @@ Companies must have complete 2023--2025 data and are skipped if they fail basic 
 An income statement has 22~items and a balance sheet 118.
 We exclude earnings per share (inconsistent units in the source), EBIT and EBITDA (computed by the provider), and items tied to one reporting regime.
 Costs are stored as negative numbers in the source, while the reports print them as positive; we keep the source sign.
+By operation, DEV has 14 lookup, 15 difference, 15 growth and 28 share/margin questions, and TEST 21, 19, 18 and 38.
 
 \paragraph{Gold answers.}
 Each answer is computed in two ways, directly and by evaluating the gold formula on the table, and the two must agree.
@@ -100,7 +101,7 @@ A continuous-integration check enforces that the gold script imports no verifier
 \paragraph{Checks.}
 Four accounting identities per statement, e.g.\ total assets equal current plus non-current assets, are tested in every year; all 744 tests on the 62 tables of the 31 drawn companies pass.
 The source audit and the search for cells that could recover a hidden value in U use NumPy \citep{harris2020numpy}.
-The three dropped companies take 18 questions with them.
+Three companies are dropped after the reports are read: one with all six mismatches, whose fiscal year ends in September, and two whose reports switch between separate and consolidated scope; they take 18 questions with them.
 Each company was assigned to a split before its values were compared with the reports.
 
 \paragraph{Reading the reports.}
@@ -125,3 +126,60 @@ The source files were downloaded with the \code{huggingface\_hub} client \citep{
 The reports are public documents of the companies, downloaded from their websites and from the financial portals CafeF and Vietstock (one from a Google Drive link); we do not redistribute them.
 The link and page of every checked cell are listed in \nolinkurl{data/gold/g2/pdf_spotcheck_done.csv} in the repository.
 Gold answers for TEST are not published there; only their SHA-256 hashes are.
+
+% Owner: Long (#35). Moved from Section 5.2 in the page cut (02/01/2027) without change of content.
+% Sources: docs/GENERATION_POLICY.md sections 3, 4, 8 and 11, docs/ISSUE_23_B1.md section 2; num_batch:
+% PR #104 and the decision on #85 of 01/01/2027. The B1 judge does not set num_batch.
+\section{Generation and judge configuration}
+\label{app:gen}
+
+\paragraph{Generators.}
+Both generators use a context of 24{,}576 tokens and at most 1{,}024 output tokens.
+We also fix Ollama's prompt batch size (\code{num\_batch}) at 512 for both: by default it depends on free GPU memory, and in a controlled check changing it changed some replies to identical prompts.
+A request is repeated only after a transport failure, never because of what the model replied.
+The trial run over all inputs may contain at most 5\% of replies that nearly or fully use the output limit; we set this limit after a first trial in which one of 72 replies was cut off, before scoring any answer.
+
+\paragraph{LLM judge (B1).}
+The judge uses a context of 32{,}768 tokens and at most 4{,}096 output tokens.
+Besides the rules of Section~\ref{sec:generators}, its prompt states the difference between missing and wrong evidence.
+It may use every reason code of Table~\ref{tab:codes} except \code{PROGRAM\_NOT\_GROUNDED}, \code{NO\_PROGRAM} and \code{CALC\_ERROR}, and its codes are combined as \code{REJECT} over \code{ABSTAIN} over \code{ACCEPT}.
+No rule of P1 or B2 overrides its verdict, and replies are never resampled for quality.
+
+% Owner: Trang (#34). Moved from Section 5.3 in the page cut (02/01/2027) without change of content.
+% Sources: docs/GOLD_POLICY.md v0.7 sections 3, 4, 6.
+\section{Labels and manual audit}
+\label{app:labels}
+
+\paragraph{Labels.}
+The auto-labeler checks the numeric answer, unit and scale, the answer within the tolerance of Appendix~\ref{app:p1}, the cited cells, the program against the gold formula and its result against the answer.
+A candidate without a numeric answer, abstained or unparsable, is labelled \code{NO\_ANSWER}.
+
+\paragraph{Manual audit.}
+The auditor reads the question, the table, the gold and the candidate's raw output, but not the verdicts of B1, B2 or P1.
+The random sample is stratified by company, operation and label, with a fixed seed.
+A right number without cited cells or a grounded program is \code{ACCEPT} if the raw output names no wrong operand, period or formula, \code{REJECT} if it does, and stays under review if it is ambiguous.
+The number of cases that leave the evaluation set is reported.
+A corrected label triggers a check of its whole stratum and, for a rule error, a fix of the labeler.
+
+% Owner: Trang (#34). Table 4 moved here from Results in the page cut (02/01/2027).
+\section{Detailed results}
+\label{app:results}
+
+\begin{table}[h]
+  \centering\small
+  \setlength{\tabcolsep}{2pt}
+  \begin{tabular}{lcccc}
+    \toprule
+    & FAR & FRR & Coverage & ABSTAIN \\
+    \midrule
+    P1 & -- & -- & -- & -- \\
+    E3-A & -- & -- & -- & -- \\
+    E3-B & -- & -- & -- & -- \\
+    E3-C & -- & -- & -- & -- \\
+    \bottomrule
+  \end{tabular}
+  \caption{E3 on DEV ($N = $ \pending{[n]}), percentages. E3-A removes the Evidence and Period checks, E3-B the Formula check, E3-C the Unit check.}
+  \label{tab:e3}
+\end{table}
+
+\pending{[Numeric-only version of Table~\ref{tab:e1}.]}

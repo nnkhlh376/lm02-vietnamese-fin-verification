@@ -5,6 +5,8 @@
 % src.eval.bootstrap (intervals, paired differences, direction rule of GOLD_POLICY 6.1 (c)),
 % src.eval.e4 (Long, #35). Every FAR comes with FRR, coverage and ABSTAIN (GOLD_POLICY 6).
 % Qualitative part: pick examples from the audited labels, never from unaudited ones.
+% Page cut (02/01/2027, Linh as editor): Table 4 (E3) moved to Appendix F (app:results); give the key
+% E3 numbers in the text. Budget for this section once filled: about 1.5 columns with Table 3.
 
 \section{Results and Analysis}
 \label{sec:results}
@@ -31,30 +33,14 @@ Table~\ref{tab:e1} compares the verifiers on TEST.
     P1 $-$ B2 & -- & -- & -- & -- & -- \\
     \bottomrule
   \end{tabular}
-  \caption{E1 on TEST ($N = $ \pending{[n]} candidates, \pending{[q]} questions): percentages with 95\% paired bootstrap intervals; the numeric-only table is in Appendix~\pending{[ref]}.}
+  \caption{E1 on TEST ($N = $ \pending{[n]} candidates, \pending{[q]} questions): percentages with 95\% paired bootstrap intervals; the numeric-only table is in Appendix~\ref{app:results}.}
   \label{tab:e1}
 \end{table}
 
 \paragraph{Ablation (E3, DEV).}
-Table~\ref{tab:e3} removes one check group at a time.
+Table~\ref{tab:e3} (Appendix~\ref{app:results}) removes one check group at a time on DEV.
 \pending{[Which errors each group catches: the rise in FAR when a group is removed, and the abstentions it causes; E3-A measures Evidence and Period together.]}
 
-\begin{table}[t]
-  \centering\small
-  \setlength{\tabcolsep}{2pt}
-  \begin{tabular}{lcccc}
-    \toprule
-    & FAR & FRR & Coverage & ABSTAIN \\
-    \midrule
-    P1 & -- & -- & -- & -- \\
-    E3-A & -- & -- & -- & -- \\
-    E3-B & -- & -- & -- & -- \\
-    E3-C & -- & -- & -- & -- \\
-    \bottomrule
-  \end{tabular}
-  \caption{E3 on DEV ($N = $ \pending{[n]}), percentages. E3-A removes the Evidence and Period checks, E3-B the Formula check, E3-C the Unit check.}
-  \label{tab:e3}
-\end{table}
 
 \paragraph{Stress set (U).}
 \pending{[Confusion matrix of P1 and B1 (label $\times$ verdict, three classes) and macro-F1; how often a verifier accepts a candidate whose required cell was removed, and how often the generators abstain themselves.]}
