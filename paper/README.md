@@ -114,3 +114,6 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
   - Experimental Setup: Table 2 (with its operation rows back) and the construction of U moved to Appendix C, bootstrap settings to Appendix F; the split sizes stay in the text.
   - Kept in the main text, because the paper must read without them: Table 1 (example), Figure 1, Table 3 (E1), the B1 and audit procedure, the metric definitions, the analysis.
   - Effect: the main text ends at the bottom of column 1 on page 5 (about 4.5 pages), with Results still holding placeholders. About 1.5 columns more must go once Results are filled.
+- **Review of #111 (Trang, same day):**
+  - Course III.2.5 asks for the procedure *and* the criteria of human evaluation and LLM-as-a-judge in the main text. Two criteria moved back: how B1's reason codes combine into a verdict (§5.2) and when a right number without evidence is accepted in the audit (§5.3). Appendices D and E keep the full rules.
+  - Why items 8 and 9 stay as Appendices G and H: the course lists them as main content, but the ACL rule gives no room for two more sections in 4 pages. The main text still carries both in short form: the first sentence of the Conclusion summarises the method, and its last sentence gives the repository URL and the Drive link. The lecturer was asked and did not answer.

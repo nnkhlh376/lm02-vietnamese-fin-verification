@@ -60,7 +60,7 @@ Each model answers each question once, never resampled because of its reply; mal
 
 \paragraph{LLM judge (B1).}
 The judge is gpt-oss-20b \citep{openai2025gptoss} with low reasoning effort and temperature~0.
-Its Vietnamese prompt states the four operations, the base and compared years, the sign and direction rules and the tolerance, and asks for a verdict with P1's reason codes except the three about the candidate's program (Appendix~\ref{app:codes}).
+Its Vietnamese prompt states the four operations, the base and compared years, the sign and direction rules and the tolerance, and asks for a verdict with P1's reason codes except the three about the candidate's program, combined as \code{REJECT} over \code{ABSTAIN} over \code{ACCEPT} (Appendix~\ref{app:codes}).
 It sees the question, the table and the parsed fields of the candidate, but not the generator's name, its raw reply, the gold answer or the verdict of another verifier.
 The verdict comes from the model alone; a reply that cannot be parsed, or no reply after three attempts, counts as \code{ABSTAIN} and is reported apart.
 We departed from the original plan by using gpt-oss-20b without the planned comparison with Mistral-Small-3.2, and by choosing Colab over the dual-T4 Kaggle setup.
@@ -68,13 +68,16 @@ We departed from the original plan by using gpt-oss-20b without the planned comp
 \subsection{Labels and metrics}
 \label{sec:metrics}
 % Owner: Trang. v0.2 (01/01/2027, #34): B1 procedure and the manual audit spelled out (asked by the
-% lecturer). Sources: docs/GOLD_POLICY.md v0.7 sections 3, 4, 6; docs/ISSUE_23_B1.md;
+% lecturer). v0.3 (02/01/2027, review of #111): the B1 combination rule and the audit criterion for a
+% right number without evidence stay in the main text (course III.2.5: procedure AND criteria).
+% Sources: docs/GOLD_POLICY.md v0.7 sections 3, 4, 6; docs/ISSUE_23_B1.md;
 % src/verifiers/llm_judge.py (judge_view), prompts/b1_judge_vi_v1.txt; FORMULA_POLICY section 14 (D-09).
 % Audit counts and agreement are pending until the DEV and TEST labels exist.
 
 \paragraph{Labels.}
 An auto-labeler compares each candidate with the gold, never with a verifier's verdict, and labels it correct (\code{ACCEPT}) or wrong (\code{REJECT}) by its answer, unit, cited cells and program, with one reason code per error; a candidate without a numeric answer stays in the set as wrong (\code{NO\_ANSWER}).
-A team member who sees the gold and the raw output but no verdict audits every case the rules cannot settle, every \code{NO\_ANSWER}, every rejected candidate with the gold number and a stratified random sample of at least 20\% of the other labels; a case still undecided leaves the evaluation set (Appendix~\ref{app:labels}) \pending{[audit counts and changed labels after DEV and TEST]}.
+A team member who sees the gold and the raw output but no verdict audits every case the rules cannot settle, every \code{NO\_ANSWER}, every rejected candidate with the gold number and a stratified random sample of at least 20\% of the other labels.
+A right number without cited cells or a grounded program is accepted only if the raw output names no wrong operand, period or formula; a case still undecided leaves the evaluation set (Appendix~\ref{app:labels}) \pending{[audit counts and changed labels after DEV and TEST]}.
 
 \paragraph{Metrics.}
 Over the labelled natural candidates $N$, FAR is the share of wrong candidates accepted, the false reject rate (FRR) the share of correct candidates rejected, Accepted Precision the share of accepted candidates that are correct, and Coverage the share of $N$ accepted.
