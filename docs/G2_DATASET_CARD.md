@@ -41,7 +41,7 @@ Bộ pilot (20 QA `QA_P…`, 5 ca U ban đầu) là bộ riêng, không tính v�
 ## 3. Nguồn gốc dữ liệu
 
 - **Nguồn A:** [`thanhnp-uel/vietnam-listed-companies-financial-statements`](https://huggingface.co/datasets/thanhnp-uel/vietnam-listed-companies-financial-statements), bản `v1.0.0`, tác giả Ngo Phu Thanh. SHA-256 của từng file Parquet ở [`source_manifest.csv`](../data/audit/source_manifest.csv); mỗi bảng G2 cũng ghi SHA-256 của file nguồn trong `provenance`.
-- **Nguồn C:** BCTC dạng PDF do doanh nghiệp công bố, dùng để đối chiếu nguồn A. Link, số trang, người kiểm được ghi theo từng ô trong `pdf_spotcheck_done.csv` và `sample_pdf_checks`. Cả 270 ô đều đọc từ báo cáo đã kiểm toán. File PDF không commit.
+- **Nguồn C:** BCTC dạng PDF do doanh nghiệp công bố, dùng để đối chiếu nguồn A. Link, số trang, người kiểm được ghi theo từng ô trong `pdf_spotcheck_done.csv` và `sample_pdf_checks`. Cả 270 ô đều đọc từ báo cáo đã kiểm toán. Riêng file CAP 2025 tên là `VI_BaoCaoTaiChinh_Q4_2025` nhưng là báo cáo năm đã kiểm toán (niên độ 01/10/2024–30/09/2025): trang 10–11 của PDF là báo cáo kiểm toán độc lập số 1002.01.02/2025/BCTC-NTV2 của Công ty TNHH Kiểm toán Nhân Tâm Việt, ngày 05/11/2025. File PDF không commit.
 - Nguồn A là bảng tổng hợp nhiều doanh nghiệp, không trỏ tới PDF cụ thể và không ghi báo cáo riêng hay hợp nhất. Vì vậy `scope` và ngày kết thúc năm tài chính lấy từ PDF. Lý do chọn A + C: [D2_source_decision.md](../data/audit/D2_source_decision.md).
 
 ## 4. Cách tạo

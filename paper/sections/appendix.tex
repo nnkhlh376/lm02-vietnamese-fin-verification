@@ -85,6 +85,7 @@ E3 therefore measures the errors lost when a group is removed, under fixed attri
 
 \paragraph{Dataset.}
 We use revision v1.0.0 of \citet{thanhnp2025vnfs}, which covers 693 companies on two exchanges (HSX and HNX); the SHA-256 hash of each source file is recorded in our repository.\footnote{\url{https://github.com/nnkhlh376/lm02-vietnamese-fin-verification}}
+We read the source files with pandas \citep{mckinney2010pandas} and Apache Arrow \citep{apachearrow}, and every input, candidate, verifier output and label is validated against a JSON Schema with jsonschema \citep{berman-jsonschema}.
 
 \paragraph{Selection and tables.}
 Companies must have complete 2023--2025 data and are skipped if they fail basic consistency checks or yield too few questions; one more was skipped because its report covers show a change of scope.
@@ -98,6 +99,7 @@ A continuous-integration check enforces that the gold script imports no verifier
 
 \paragraph{Checks.}
 Four accounting identities per statement, e.g.\ total assets equal current plus non-current assets, are tested in every year; all 744 tests on the 62 tables of the 31 drawn companies pass.
+The source audit and the search for cells that could recover a hidden value in U use NumPy \citep{harris2020numpy}.
 The three dropped companies take 18 questions with them.
 Each company was assigned to a split before its values were compared with the reports.
 
@@ -119,5 +121,7 @@ DEV: ADC, CAG, FRT, HAH, HCC, NAP, PGN, PVC, SMC, TDP, THT, VRE.
 TEST: CMX, CX8, DGW, HCT, HDC, HHS, HII, HJS, KHP, KKC, LCG, NRC, PGT, SHI, TOT, TTT.
 Removed in the PDF check: CAP (DEV), BKC and VFG (TEST).
 \paragraph{Published reports.}
+The source files were downloaded with the \code{huggingface\_hub} client \citep{huggingfacehub}.
+The reports are public documents of the companies, downloaded from their websites and from the financial portals CafeF and Vietstock (one from a Google Drive link); we do not redistribute them.
 The link and page of every checked cell are listed in \nolinkurl{data/gold/g2/pdf_spotcheck_done.csv} in the repository.
 Gold answers for TEST are not published there; only their SHA-256 hashes are.

@@ -59,17 +59,64 @@
     url = "https://arxiv.org/abs/2604.23588"
 }
 
+% Software used by the data scripts only (src/data: audit_d2, audit_d4, build_u_stress).
+% NumPy: citation given on numpy.org/citing-numpy, checked 01/01/2027.
+@article{harris2020numpy,
+    title = "Array programming with {NumPy}",
+    author = "Harris, Charles R.  and
+      Millman, K. Jarrod  and
+      van der Walt, St{\'e}fan J.  and
+      Gommers, Ralf  and
+      Virtanen, Pauli  and
+      Cournapeau, David  and
+      Wieser, Eric  and
+      Taylor, Julian  and
+      Berg, Sebastian  and
+      Smith, Nathaniel J.  and
+      Kern, Robert  and
+      Picus, Matti  and
+      Hoyer, Stephan  and
+      van Kerkwijk, Marten H.  and
+      Brett, Matthew  and
+      Haldane, Allan  and
+      del R{\'i}o, Jaime Fern{\'a}ndez  and
+      Wiebe, Mark  and
+      Peterson, Pearu  and
+      G{\'e}rard-Marchant, Pierre  and
+      Sheppard, Kevin  and
+      Reddy, Tyler  and
+      Weckesser, Warren  and
+      Abbasi, Hameer  and
+      Gohlke, Christoph  and
+      Oliphant, Travis E.",
+    journal = "Nature",
+    volume = "585",
+    number = "7825",
+    pages = "357--362",
+    year = "2020",
+    doi = "10.1038/s41586-020-2649-2"
+}
+
+@misc{huggingfacehub,
+    title = "huggingface\_hub: The official {Python} client for the {Hugging Face Hub}",
+    author = "{Hugging Face}",
+    year = "2026",
+    url = "https://github.com/huggingface/huggingface_hub"
+}
+
 % Source A. Title, author and version from the dataset's companion package
 % vnfinancialdata (PyPI, README section 25 "Citation"; checked 17/12/2026).
 % The package README asks to report dataset revision v1.0.0 and package version 0.1.2.
-% Year = first PyPI release of the package (08/2026). The Hugging Face card itself
-% could not be opened from our sandbox; re-check it if it gives a preferred citation.
+% Year = first PyPI release of the package (08/2026). Hugging Face card checked 01/01/2027: it asks
+% for the title and "Dataset version v1.0.0", and to acknowledge the original public sources
+% (done in Appendix "Published reports"). Our code reads the Parquet files directly and never
+% imports the package, so the note must not say "loaded with".
 % Key kept as thanhnp2025vnfs because sections/experimental_setup.tex already cites it.
 @misc{thanhnp2025vnfs,
     title = "{V}ietnamese Listed Companies Financial Data",
     author = "Ngo, Phu Thanh",
     howpublished = "Hugging Face dataset \texttt{thanhnp-uel/\allowbreak vietnam-\allowbreak listed-\allowbreak companies-\allowbreak financial-\allowbreak statements}, revision v1.0.0",
-    note = "Loaded with the \texttt{vnfinancialdata} Python package, version 0.1.2, schema 1.0",
+    note = "Schema 1.0; documented in the companion Python package \texttt{vnfinancialdata}, version 0.1.2",
     year = "2026",
     url = "https://huggingface.co/datasets/thanhnp-uel/vietnam-listed-companies-financial-statements"
 }
@@ -195,4 +242,38 @@
     year = "2026",
     month = nov,
     url = "https://deploymentsafety.openai.com/gpt-6-2-astra-sol"
+}
+
+% Software (course rule III.3: cite every library and tool used). Versions: requirements.txt gives
+% the minimums; Ollama 0.40.22 is pinned in docs/GENERATION_POLICY.md section 4. Checked 01/01/2027.
+@inproceedings{mckinney2010pandas,
+    title = "Data Structures for Statistical Computing in {P}ython",
+    author = "McKinney, Wes",
+    booktitle = "Proceedings of the 9th {P}ython in Science Conference",
+    year = "2010",
+    pages = "56--61",
+    doi = "10.25080/Majora-92bf1922-00a"
+}
+
+@misc{apachearrow,
+    title = "{Apache Arrow}",
+    author = "{Apache Software Foundation}",
+    year = "2026",
+    url = "https://arrow.apache.org"
+}
+
+@misc{berman-jsonschema,
+    title = "jsonschema: An implementation of {JSON Schema} for {P}ython",
+    author = "Berman, Julian",
+    year = "2026",
+    url = "https://github.com/python-jsonschema/jsonschema"
+}
+
+% Cite where Section 5.2 names Ollama (#94).
+@misc{ollama,
+    title = "{Ollama}",
+    author = "{Ollama}",
+    year = "2026",
+    note = "Version 0.40.22",
+    url = "https://github.com/ollama/ollama"
 }
