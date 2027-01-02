@@ -50,13 +50,16 @@ To test abstention, a separate set U derives two cases from each question by hid
 % claim full determinism. The B1 judge does not set num_batch: report its batch from the server log of each run.
 % Model digests are in GENERATION_POLICY section 4; prompt gen_v3 sha256:2a80e416...
 % The output-budget rule is active since PR #92 (docs/PREFLIGHT_OUTPUT_BUDGET.md). No official G2 run
-% exists yet: the count in red waits for the frozen manifests.
+% Official DEV QA runs (02/01/2027, #85): g2-dev-qa-qwen-02 sha256:20b67c06... (68 OK, 3 PARSE_ERROR,
+% 1 TRUNCATED) and g2-dev-qa-gemma-01 sha256:56d56b50... (71 OK, 1 SCHEMA_INVALID), verified by Linh.
+% qwen-01 (sha256:87433168...) superseded, decision on #85 (comment 8303095131), condition 6: the paper
+% records it. The U counts wait for the two U runs; these numbers are generation facts, not verdicts.
 
 \paragraph{Generators.}
 Candidates come from two open-weight models, Qwen3.5~9B \citep{qwen2026qwen35} and Gemma~4~E4B \citep{gemmateam2026gemma4}, with 4-bit quantization (Q4\_K\_M), run locally with Ollama~0.40.22 \citep{ollama} at temperature~0, with a fixed seed and no thinking mode (full configuration in Appendix~\ref{app:gen}).
 One Vietnamese prompt asks for a JSON object with the answer, unit, scale, evidence cells, an expression over table cells and a short explanation; it gives no formula, and the model sees only the question and the table.
 Each model answers each question once, never resampled because of its reply; malformed or truncated replies stay in the data, and a question without any reply stays in the denominator of the end-to-end results.
-\pending{[Truncated replies per model and set: from the frozen manifests.]}
+On DEV QA, 1 of 72 Qwen replies and no Gemma reply was truncated \pending{[U: truncated replies per model]}; one Qwen run stopped when the Ollama server failed and was rerun in full (Appendix~\ref{app:gen}).
 
 \paragraph{LLM judge (B1).}
 The judge is gpt-oss-20b \citep{openai2025gptoss} with low reasoning effort and temperature~0.

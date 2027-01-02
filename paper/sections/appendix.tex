@@ -167,6 +167,9 @@ Both generators use a context of 24{,}576 tokens and at most 1{,}024 output toke
 We also fix Ollama's prompt batch size (\code{num\_batch}) at 512 for both: by default it depends on free GPU memory, and in a controlled check changing it changed some replies to identical prompts.
 A request is repeated only after a transport failure, never because of what the model replied.
 The trial run over all inputs may contain at most 5\% of replies that nearly or fully use the output limit; we set this limit after a first trial in which one of 72 replies was cut off, before scoring any answer.
+The first official Qwen run on DEV QA stopped after 20 of 72 questions because the Ollama server stopped, an infrastructure failure.
+The team approved its replacement before any answer was scored: a new run of all 72 questions with the same configuration, the stopped run kept unchanged and left out of every denominator.
+Its 19 replies are identical, byte for byte, to those of the new run, so the rerun could not pick better answers.
 
 \paragraph{LLM judge (B1).}
 The judge uses a context of 32{,}768 tokens and at most 4{,}096 output tokens.
