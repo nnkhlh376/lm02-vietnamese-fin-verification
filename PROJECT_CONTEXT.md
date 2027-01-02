@@ -512,7 +512,7 @@ Phụ thuộc cần bàn giao cho ai:
 
 ## 12. TÀI LIỆU ĐỐI CHIẾU
 
-- `LM-code_requirements(1).pdf` — yêu cầu chính thức của thầy, 9 trang. Nếu file khác tên trong repo, tìm theo nội dung và giữ nguồn gốc.
+- `LM-code_requirements(1).pdf` — yêu cầu chính thức của thầy, 9 trang. **Không commit vào repo** (tài liệu của giảng viên, repo public; `.gitignore` chặn `LM-code_requirements*.pdf`): mỗi thành viên giữ bản của mình ở thư mục gốc.
 - `LM02_H8_Ke_Hoach_Phan_Cong_v7_Research_Alignment.md` — phạm vi, owner, timeline, gate G0–G4, slide, paper và cơ sở nghiên cứu.
 - `https://aclanthology.org/2026.acl-long.557/` — **Nền tảng LM02:** Zhou, Ma, Friedrich, Mesgar (2026), *Table Question Answering in the Era of Large Language Models: A Comprehensive Survey of Tasks, Methods, and Evaluation*, ACL 2026 (Long), pp. 12161–12189, DOI 10.18653/v1/2026.acl-long.557.
 - `https://huggingface.co/datasets/thanhnp-uel/vietnam-listed-companies-financial-statements` — nguồn Parquet A.
