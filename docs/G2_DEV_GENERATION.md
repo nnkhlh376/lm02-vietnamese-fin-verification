@@ -160,7 +160,7 @@ Registry khóa prompt, digest hai model, hash split, hash nguồn và assignment
 
 ## 6. Run chính thức và reconcile
 
-Code đọc candidate G2 phải có `candidate/1.1`. Notebook B1 đã ghim `COMMIT` `317e3c68913d2f70b1c6fdda3fd0fce21bee7413` trên `main`; commit này có schema đó nên đọc được cả run D3 lẫn run G2. Nếu chỉ điền hash của run G2 thì không cần ghim lại `COMMIT`. Hash vẫn phải qua `verify` và được Linh xác nhận trên #85 rồi mới điền vào notebook, trong một PR riêng ([ISSUE_23_B1.md](ISSUE_23_B1.md) §9).
+Code đọc candidate G2 phải có `candidate/1.1`. Notebook B1 đã ghim `COMMIT` `317e3c68913d2f70b1c6fdda3fd0fce21bee7413` trên `main`; commit này có schema đó nên đọc được cả run D3 lẫn run G2. Nếu chỉ điền hash của run G2 thì không cần ghim lại `COMMIT`. Hash vẫn phải qua `verify` và được Linh xác nhận trên #85 rồi mới điền vào notebook ([ISSUE_23_B1.md](ISSUE_23_B1.md) §9). Hai hash QA đã được [xác nhận](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8308397448) và điền; hai hash U còn chờ. Kết quả QA chỉ dùng chính thức sau khi `reconcile` cả bốn run.
 
 ```powershell
 $Registry = '<g2-dev-launch-registry.json>'

@@ -1,6 +1,6 @@
 # Issue #23: B1 LLM-as-a-Judge (GPT-OSS 20B)
 
-> Trạng thái (01/01): lượt D3 thật đầu tiên đã chạy xong trên Colab T4 (40/40 candidate, run `b1-gptoss20b-d3-01`, kết quả ở §8). G2 DEV chưa chạy: còn chờ run candidate G2 và registry. Linh đã kiểm prompt, parser và phần cách ly gold trong review #78; D-09 đã merge ở #86.
+> Trạng thái (02/01/2027): lượt D3 thật đầu tiên đã chạy xong trên Colab T4 (40/40 candidate, run `b1-gptoss20b-d3-01`, kết quả ở §8). G2 DEV: hai run candidate QA đã được Linh xác nhận trên #85 và hai manifest hash đã được điền vào notebook. B1 QA chưa chạy. Hai run candidate U còn chờ. Linh đã kiểm prompt, parser và phần cách ly gold trong review #78; D-09 đã merge ở #86.
 
 ## 1. Ngữ nghĩa của B1
 
@@ -270,7 +270,7 @@ Cell 4 từ chối mọi commit không nằm trên `origin/main`.
 | `PROFILES[...]["generator_prompt"]` | Tên prompt generator đúng như trong manifest |
 | `PROFILES[...]["run_id"]`, `["preflight_id"]` | Run ID riêng cho từng dataset |
 
-Profile `d3` đã đủ. Hai profile `g2-dev-qa` và `g2-dev-u` chỉ còn thiếu hash manifest của run candidate: các run đó chưa có, và notebook từ chối chạy khi còn thiếu. Điền hash do Linh công bố, trong một PR riêng, và chạy QA trước. `COMMIT` hiện tại đã đọc được `candidate/1.1`, nên PR đó không cần đổi `COMMIT`. Tách hai profile để B1 trên QA không phải chờ tập U; mỗi profile cho một export, và runner #30 nhận cả hai (xem dưới). Kết quả, cache và snapshot nằm ở thư mục riêng theo `DATASET`.
+Profile `d3` và `g2-dev-qa` đã đủ. Hai hash của `g2-dev-qa` (`g2-dev-qa-qwen-02` và `g2-dev-qa-gemma-01`) lấy từ [xác nhận của Linh trên #85](https://github.com/nnkhlh376/lm02-vietnamese-fin-verification/pull/85#issuecomment-8308397448). Profile `g2-dev-u` còn thiếu hash manifest của hai run U, và notebook từ chối chạy khi còn thiếu. Chỉ điền hash đã được Linh xác nhận, và chạy QA trước. `COMMIT` hiện tại đã đọc được `candidate/1.1`, nên khi điền hash không cần đổi `COMMIT`. Kết quả QA chỉ dùng chính thức sau khi `reconcile` cả bốn run ([G2_DEV_GENERATION.md](G2_DEV_GENERATION.md) §6). Tách hai profile để B1 trên QA không phải chờ tập U; mỗi profile cho một export, và runner #30 nhận cả hai (xem dưới). Kết quả, cache và snapshot nằm ở thư mục riêng theo `DATASET`.
 
 ### Gắn Drive
 
