@@ -8,23 +8,22 @@
 % Values are hypothetical (PROJECT_CONTEXT 2), not data of a real company.
 % v0.3 (31/12/2026): Input+Output merged, Constraints folded into Input and output / Validity,
 % Scope shortened; no rule changed. v0.4 (02/01/2027, page cut): Scope list shortened, nothing removed
-% from it ("multi-year measures" covers averages and CAGR).
+% from it ("multi-year measures" covers averages and CAGR). Page cut 3: Input and output in fewer
+% sentences; the stress-set remark left to Section 5.1, where U is defined.
 
 \section{Problem Description}
 \label{sec:problem}
 
 \paragraph{Input and output.}
-A \emph{logical table} $T$ covers one company, one statement (income statement or balance sheet) and one scope over several fiscal years.
-Each cell is addressed by \code{(item\_code, year)} and holds a value, a unit and an item name; the metadata (ticker, statement, years and scope, possibly \code{UNKNOWN}) are part of $T$.
-A question $q$ in Vietnamese asks for one number computed from $T$.
-A generator LLM answers with a candidate $c$: a number with its unit and scale, the cells it cites, a calculation over cell references and a short explanation.
+A \emph{logical table} $T$ covers one company, one statement (income statement or balance sheet) and one scope over several fiscal years; each cell, addressed by \code{(item\_code, year)}, holds a value, a unit and an item name, and the metadata (ticker, statement, years and scope, possibly \code{UNKNOWN}) are part of $T$.
+A Vietnamese question $q$ asks for one number computed from $T$, and a generator LLM answers with a candidate $c$: a number with its unit and scale, the cells it cites, a calculation over cell references and a short explanation.
 A deterministic parser turns the calculation into a program without recomputing it, so the verifier checks the number the model wrote; a candidate without a number, empty or unreadable, is never valid (\code{NO\_ANSWER}).
 Given only $(q, T, c)$, never gold answers, formulas or labels, a verifier returns \code{ACCEPT}, \code{REJECT} or \code{ABSTAIN} with reason codes.
 
 \paragraph{Validity.}
 A candidate is \emph{valid} only if it is right for the right reasons: its number matches the gold answer within a fixed tolerance, it uses the cells the question requires, its program computes the requested formula and its unit is correct.
 The right number from the wrong cells is not valid, and a number that merely appears in $T$ is not evidence.
-\code{REJECT} is expected when an error can be shown from $T$, and \code{ABSTAIN} when $T$ lacks an essential condition, such as a required cell or the scope the question asks about, and no error can be shown; in a stress set where a required cell is removed, no candidate can be accepted.
+\code{REJECT} is expected when an error can be shown from $T$, and \code{ABSTAIN} when $T$ lacks an essential condition, such as a required cell or the scope the question asks about, and no error can be shown.
 We aim for a low false accept rate (FAR, the share of invalid candidates accepted) at comparable coverage, and report false rejections and abstentions separately.
 
 \paragraph{Scope.}
@@ -32,7 +31,7 @@ Questions belong to four operations (Section~\ref{sec:registry}): \emph{lookup} 
 Ratios with competing definitions (e.g.\ ROE), multi-year measures, cross-company comparisons, financial institutions and text-only claims are out of scope; reports only serve to check table values.
 
 \paragraph{Example.}
-In Table~\ref{tab:example}, candidates B and C reproduce their own answers exactly, yet both are wrong: B divides by the wrong year, and C reaches the right number from the wrong line item.
+In Table~\ref{tab:example}, B and C reproduce their own answers yet are wrong: B divides by the wrong year, and C takes the right number from the wrong line item.
 
 \begin{table}[t]
   \centering\small

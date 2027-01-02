@@ -12,17 +12,18 @@
 % VeriFin, FinGround and FinVerify: one sentence here (01/01/2027), details in Related Work (#102).
 % v0.4 (02/01/2027, page cut): the worked example is one sentence pointing to Table 1 (problem.tex);
 % contribution (i) no longer lists the PDF passes (Section 5.1 and Appendix C have them).
+% Page cut 3 (02/01/2027): sentences 1-2 merged; the reports' positive sign of costs is in Appendix C;
+% contribution (iii) no longer repeats the metrics of RQ2.
 
 \section{Introduction}
 \label{sec:intro}
 
-Large language models (LLMs) are now widely used to answer questions over tables \citep{zhou-etal-2026-table}.
-On financial statements, a numerical answer is only useful if it can be traced to the right line item, fiscal year and reporting scope, combined by the right formula and stated in the right unit.
+Large language models (LLMs) are widely used to answer questions over tables \citep{zhou-etal-2026-table}, but on financial statements a numerical answer is only useful if it traces to the right line item, fiscal year and reporting scope, formula and unit.
 
-An answer can look right and still fail this test: a growth rate divided by the wrong year, or the right number taken from the wrong line item (Table~\ref{tab:example}), is reproduced by the model's own calculation, so a check that only recomputes it accepts both, while an LLM judge gives no trace of the cells and formula its verdict rests on.
+A growth rate divided by the wrong year, or the right number taken from the wrong line item (Table~\ref{tab:example}), is reproduced by the model's own calculation, so a check that only recomputes it accepts both, while an LLM judge gives no trace of the cells and formula behind its verdict.
 
 Structured verifiers such as VeriFin, FinGround and FinVerify address this for English financial documents by grounding each answer in facts or table cells before accepting it \citep{hall2026verifin,guo2026finground,guan2026finverify}; Section~\ref{sec:related} describes them.
-We study how to adapt this approach to Vietnamese questions over Vietnamese statements, where no XBRL facts anchor the values and the data have their own conventions: scale words such as \vi{tỷ đồng} ($10^9$~VND), separate versus consolidated statements, and costs stored as negative numbers although the reports print them as positive.
+We adapt this approach to Vietnamese questions over Vietnamese statements, where no XBRL facts anchor the values and the data have their own conventions: scale words such as \vi{tỷ đồng} ($10^9$~VND), separate versus consolidated statements, and costs stored as negative numbers.
 
 Following the three-way verdicts and checks of FinVerify, our verifier P1 maps each question to a structured specification and checks a candidate's evidence, period and scope, formula, calculation and unit at the level of table cells, abstaining when the table cannot settle an essential condition.
 We compare it with accepting every answer (B0), an LLM judge that sees the same table (B1) and a calculation-only check (B2), on one frozen set of answers from two open LLMs, and ask:
@@ -33,5 +34,5 @@ We compare it with accepting every answer (B0), an LLM judge that sees the same 
 Our contributions are
 (i) a Vietnamese numerical table QA set of 168 questions over 28 listed companies, split by company, with gold answers computed by code independent of the verifiers and every gold evidence cell checked against the audited reports;
 (ii) an adaptation of structured verification to this setting: a rules-first Vietnamese Question Specification, a Formula Registry that compares programs by meaning and operand role, and cell-level checks over a safe executor; and
-(iii) a controlled comparison of B0, B1, B2 and P1 on natural errors, reporting FAR with coverage, false rejections and abstentions, with an ablation of the check groups on DEV and an analysis of errors by type.
+(iii) a controlled comparison of B0, B1, B2 and P1 on natural errors, with an ablation on DEV and an error analysis.
 % TODO(Linh, after E1): one sentence with the main finding, stated with its coverage and sample size.

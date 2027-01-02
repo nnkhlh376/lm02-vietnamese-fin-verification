@@ -1,7 +1,8 @@
 % Owner: Linh (method idea, 4.1-4.4); Long (implementation sentence in 4.4).
 % v0.6 (02/01/2027, page cut 2, ACL rule: the paper must read without the Appendix): parser keywords
 % and codes, formula matching (N, k, code mapping), executor operations and the E3 groups moved to
-% Appendix B without change; 4.2-4.4 keep one sentence on each.
+% Appendix B without change; 4.2-4.4 keep one sentence on each. Page cut 3: 'a matching number is no
+% support' is said once, in Problem (Validity).
 % v0.5 (02/01/2027, page cut): 4.1 points to the verdict rules of Section 2 instead of restating them;
 % 4.5 Implementation (Long, v0.2) folded into the first sentence of 4.4: its rule on missing B1
 % replies is stated in Section 5.2. Sources of 4.5: docs/GENERATION_POLICY.md sections 2-3,
@@ -20,7 +21,7 @@
 
 We follow the three-way verdicts of FinVerify \citep{guan2026finverify} as set out in Section~\ref{sec:problem}: \code{ACCEPT} only when every applicable check passes, codes combined by the precedence \code{REJECT} $>$ \code{ABSTAIN} $>$ \code{ACCEPT}, and each error reported once, by the check responsible for it (Appendices~\ref{app:codes} and~\ref{app:p1}).
 We distinguish three levels: the \emph{calculation} (the program yields the stated number), the \emph{evidence} (the operands are cells of the requested item, period, scope and unit) and the \emph{formula} (the operation and each operand's role fit the question).
-The calculation-only baseline B2 checks the first level; the proposed verifier P1 checks all three.
+B2 checks the first level and P1 all three.
 
 \begin{figure}[t]
   \centering
@@ -86,7 +87,7 @@ A program is compared with it by meaning and operand role, not text, by executin
 
 \subsection{Evidence, period, calculation and unit checks}
 
-The cells the program uses must exist in $T$ and belong to the required items and years; a matching number alone never counts as support.
+The cells the program uses must exist in $T$ and belong to the required items and years.
 A known mismatch between the table's metadata and the question is a \code{REJECT} and unknown metadata the question depends on an \code{ABSTAIN}; a required cell absent from $T$ gives \code{MISSING\_EVIDENCE} (\code{ABSTAIN}) without hiding independent errors.
 A safe executor evaluates the program over the visible cells, and a number typed into the program instead of a cell is not grounded (\code{ABSTAIN}).
 The stated answer, converted by its scale word (\vi{tỷ đồng} is $10^9$~VND), must match both the result and the registry formula on $T$ within a fixed tolerance and with the right sign (Appendix~\ref{app:p1}); an answer off by an exact scale factor is a unit error, not a calculation error.
