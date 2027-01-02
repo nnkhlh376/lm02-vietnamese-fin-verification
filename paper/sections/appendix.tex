@@ -45,6 +45,10 @@ A verdict is \code{REJECT} if any code leads to \code{REJECT}, otherwise \code{A
 \section{Details of P1}
 \label{app:p1}
 
+\paragraph{Question Specification.}
+Operations come from Vietnamese keywords, e.g.\ \vi{chiếm} or \vi{tỷ trọng} for share, and items are matched to table labels through an alias lexicon extended on DEV only.
+An ambiguous essential field gives \code{SPEC\_UNKNOWN} and an operation outside the four, such as ROE, gives \code{OUT\_OF\_SCOPE\_OPERATION}; both lead to \code{ABSTAIN}.
+
 \paragraph{Attribution.}
 Each error is reported once, by the check responsible for it: a wrong year is a period error even if it also makes the formula look wrong, and an answer that copies a reversed program is an order error, not a second calculation error.
 A missing required cell does not hide independent errors: a wrong item, a wrong year, a wrong formula or a missing answer are still reported, and the candidate is rejected.
@@ -53,6 +57,8 @@ A missing required cell does not hide independent errors: a wrong item, a wrong 
 Both \vi{B so với A} (``B compared with A'') and \vi{từ A đến B} (``from A to B'') make A the base year, so the value of A is the denominator of a growth rate and is subtracted in a difference.
 
 \paragraph{Formula matching.}
+A program is compared with the registry formula by meaning, not text: it is executed on $N = 4$ pseudo-random assignments of values to its cells, and it matches if, for some assignment of its cells to the roles, its ratio to the formula is the same $k = \pm 10^{n}$ on every draw.
+Roles that differ from the specification, e.g.\ growth divided by the compare year, give \code{WRONG\_FORMULA\_DENOMINATOR}; $k < 0$ in a difference or growth gives \code{WRONG\_FORMULA\_ORDER} unless a decrease is asked; $|k| \neq 1$ is a scale slip (\code{WRONG\_UNIT\_SCALE}); and no match is \code{WRONG\_FORMULA\_OPERATION}.
 Two more cases give \code{WRONG\_FORMULA\_OPERATION}: a negated program for lookup or share/margin, and a constant ratio $|k| \neq 1$ that no scale factor explains.
 Two refinements keep the comparison sound.
 First, roles are read from the specification; when a cell has a wrong year it has no role of its own, so it is read both chronologically and by the cell that matches the specification, and the program is accepted as the right formula if either reading agrees.
@@ -60,6 +66,7 @@ The wrong year is then reported only by the Period check.
 Second, synthetic draws can miss a term that is negligible on them but not on the real table, so the matched program is also run on the visible cells and must equal $k$ times the formula there, up to floating-point rounding.
 
 \paragraph{Executor and tolerance.}
+The executor allows only $+$, $-$, $\times$, $\div$ and negation, and tracks dimension and scale.
 Programs have at most depth~10 and 20 leaves.
 Multiplying a ratio by 100 converts it to percent once, while a leftover factor is arithmetic, so a double $\times 100$ is caught.
 Constants must be 100 or a scale factor ($10^3$, $10^6$, $10^9$); the only exception is the ``ratio $-\,1$'' form of growth.
@@ -74,6 +81,7 @@ When the two cells are equal, the only correct answer is 0, whatever the questio
 If the question names no scope and the table's scope is unknown, the candidate is only flagged (\code{SCOPE\_UNVERIFIED}), and such questions are reported separately from the main test.
 
 \paragraph{Ablations.}
+E3-A removes Evidence and Period/Scope together, so only their joint effect is measured; E3-B removes Formula and E3-C removes Unit.
 An ablation only stops its checks: the remaining checks keep their own rules unchanged, and nothing is added to compensate.
 For example, Calculation always leaves an answer off by an exact scale factor to the Unit check, so E3-C can accept such an answer even though B2 rejects it; a scale factor left inside the program, however, is still caught by the Formula check.
 Likewise, without Formula (E3-B), a program that is a multiple of the formula is still caught when the answer keeps the formula's value (by Calculation, or by Unit for an exact scale factor), but not when the answer copies the program.
@@ -92,6 +100,25 @@ Companies must have complete 2023--2025 data and are skipped if they fail basic 
 An income statement has 22~items and a balance sheet 118.
 We exclude earnings per share (inconsistent units in the source), EBIT and EBITDA (computed by the provider), and items tied to one reporting regime.
 Costs are stored as negative numbers in the source, while the reports print them as positive; we keep the source sign.
+Table~\ref{tab:data} gives the size of each split.
+
+\begin{table}[h]
+  \centering\small
+  \begin{tabular}{lrrr}
+    \toprule
+    & DEV & TEST & Total \\
+    \midrule
+    Companies / tables & 12 / 24 & 16 / 32 & 28 / 56 \\
+    Questions & 72 & 96 & 168 \\
+    \quad lookup / difference & 14 / 15 & 21 / 19 & 35 / 34 \\
+    \quad growth / share & 15 / 28 & 18 / 38 & 33 / 66 \\
+    Gold evidence cells & 105 & 141 & 246 \\
+    U cases & 144 & 192 & 336 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Dataset by split, after the PDF check.}
+  \label{tab:data}
+\end{table}
 
 \paragraph{Gold answers.}
 Each answer is computed in two ways, directly and by evaluating the gold formula on the table, and the two must agree.
@@ -100,7 +127,7 @@ A continuous-integration check enforces that the gold script imports no verifier
 \paragraph{Checks.}
 Four accounting identities per statement, e.g.\ total assets equal current plus non-current assets, are tested in every year; all 744 tests on the 62 tables of the 31 drawn companies pass.
 The source audit and the search for cells that could recover a hidden value in U use NumPy \citep{harris2020numpy}.
-The three dropped companies take 18 questions with them.
+Three companies are dropped after the reports are read: one with all six mismatches, whose fiscal year ends in September, and two whose reports switch between separate and consolidated scope; they take 18 questions with them.
 Each company was assigned to a split before its values were compared with the reports.
 
 \paragraph{Reading the reports.}
@@ -116,6 +143,9 @@ Four cells had a seal stamped over the digits; the model reported them readable,
 DEV cells were read only once.
 The forms, the readings and the comparison script are in the repository.
 
+\paragraph{Stress set U.}
+U derives two cases from each question: one hides an operand cell and the cells from which identities could recover it, the other hides the operand's whole year.
+
 \paragraph{Companies (ticker symbols).}
 DEV: ADC, CAG, FRT, HAH, HCC, NAP, PGN, PVC, SMC, TDP, THT, VRE.
 TEST: CMX, CX8, DGW, HCT, HDC, HHS, HII, HJS, KHP, KKC, LCG, NRC, PGT, SHI, TOT, TTT.
@@ -125,3 +155,81 @@ The source files were downloaded with the \code{huggingface\_hub} client \citep{
 The reports are public documents of the companies, downloaded from their websites and from the financial portals CafeF and Vietstock (one from a Google Drive link); we do not redistribute them.
 The link and page of every checked cell are listed in \nolinkurl{data/gold/g2/pdf_spotcheck_done.csv} in the repository.
 Gold answers for TEST are not published there; only their SHA-256 hashes are.
+
+% Owner: Long (#35). Moved from Section 5.2 in the page cut (02/01/2027) without change of content.
+% Sources: docs/GENERATION_POLICY.md sections 3, 4, 8 and 11, docs/ISSUE_23_B1.md section 2; num_batch:
+% PR #104 and the decision on #85 of 01/01/2027. The B1 judge does not set num_batch.
+\section{Generation and judge configuration}
+\label{app:gen}
+
+\paragraph{Generators.}
+Both generators use a context of 24{,}576 tokens and at most 1{,}024 output tokens.
+We also fix Ollama's prompt batch size (\code{num\_batch}) at 512 for both: by default it depends on free GPU memory, and in a controlled check changing it changed some replies to identical prompts.
+A request is repeated only after a transport failure, never because of what the model replied.
+Each trial run, per model and set, may contain at most 5\% of replies that use the output limit or end with fewer than 256 tokens to spare (3 of 72 for QA, 7 of 144 for U); we set this rule after a first trial in which one of 72 replies was cut off, before scoring any answer.
+The first official Qwen run on DEV QA stopped after 20 of 72 questions because the Ollama server stopped, an infrastructure failure.
+The team approved its replacement before any answer was scored: a new run of all 72 questions with the same configuration, the stopped run kept unchanged and left out of every denominator.
+Its 19 replies are identical, byte for byte, to those of the new run, so the rerun could not pick better answers.
+
+\paragraph{LLM judge (B1).}
+The judge uses a context of 32{,}768 tokens and at most 4{,}096 output tokens.
+Besides the rules of Section~\ref{sec:generators}, its prompt states the difference between missing and wrong evidence.
+It may use every reason code of Table~\ref{tab:codes} except \code{PROGRAM\_NOT\_GROUNDED}, \code{NO\_PROGRAM} and \code{CALC\_ERROR}, and its codes are combined as \code{REJECT} over \code{ABSTAIN} over \code{ACCEPT}.
+No rule of P1 or B2 overrides its verdict, and replies are never resampled for quality.
+
+% Owner: Trang (#34). Moved from Section 5.3 in the page cut (02/01/2027) without change of content.
+% Sources: docs/GOLD_POLICY.md v0.7 sections 3, 4, 6.
+\section{Labels and manual audit}
+\label{app:labels}
+
+\paragraph{Labels.}
+The auto-labeler checks the numeric answer, unit and scale, the answer within the tolerance of Appendix~\ref{app:p1}, the cited cells, the program against the gold formula and its result against the answer.
+A candidate without a numeric answer, abstained or unparsable, is labelled \code{NO\_ANSWER}.
+
+\paragraph{Manual audit.}
+The auditor reads the question, the table, the gold and the candidate's raw output, but not the verdicts of B1, B2 or P1.
+The random sample is stratified by company, operation and label, with a fixed seed.
+A right number without cited cells or a grounded program is \code{ACCEPT} if the raw output names no wrong operand, period or formula, \code{REJECT} if it does, and stays under review if it is ambiguous.
+The number of cases that leave the evaluation set is reported.
+A corrected label triggers a check of its whole stratum and, for a rule error, a fix of the labeler.
+
+% Owner: Trang (#34). Table 4 moved here from Results in the page cut (02/01/2027).
+\section{Detailed results}
+\label{app:results}
+
+Intervals use 2{,}000 paired bootstrap replicates over questions; resampling companies is a sensitivity check.
+
+\begin{table}[h]
+  \centering\small
+  \setlength{\tabcolsep}{2pt}
+  \begin{tabular}{lcccc}
+    \toprule
+    & FAR & FRR & Coverage & ABSTAIN \\
+    \midrule
+    P1 & -- & -- & -- & -- \\
+    E3-A & -- & -- & -- & -- \\
+    E3-B & -- & -- & -- & -- \\
+    E3-C & -- & -- & -- & -- \\
+    \bottomrule
+  \end{tabular}
+  \caption{E3 on DEV ($N = $ \pending{[n]}), percentages. E3-A removes the Evidence and Period checks, E3-B the Formula check, E3-C the Unit check.}
+  \label{tab:e3}
+\end{table}
+
+\pending{[Numeric-only version of Table~\ref{tab:e1}.]}
+
+% Owner: Linh. Course items 8 and 9, moved from the end of conclusion.tex (ACL rule, 02/01/2027).
+\section{Summary of the Proposed Method}
+\label{app:summary}
+% Course item 8. Credits as in PROJECT_CONTEXT 2.1: verdicts, checks, metric registry and re-execution
+% from FinVerify; the formula fixed independently of the answer from VeriFin; cell-level evidence
+% from FinGround (review #89). Page cut 02/01/2027: wording tightened, credits unchanged.
+P1 keeps FinVerify's three-way verdicts, the idea of its checks and the re-execution of the candidate's program \citep{guan2026finverify} and, like VeriFin, fixes the formula independently of the answer \citep{hall2026verifin}.
+For Vietnamese statements without XBRL facts we add a rules-first parser from the Vietnamese question to a specification of operation, operand roles, years, scope and unit; a Formula Registry, built from FinVerify's metric registry, that compares programs by meaning and operand role, catching a growth rate divided by the wrong year even when its arithmetic is right; cell-level evidence checks as in FinGround \citep{guo2026finground}, with Vietnamese scale words and scope; and a whitelisted executor in place of a solver.
+
+\section{Data, Source Code and Notebook}
+\label{app:release}
+% Course item 9. TODO(Linh, Long): zip of the repository at the submission tag, the G2 inputs and
+% DEV gold, the candidate caches and verifier outputs that may be shared (D-10), and the notebooks.
+% The TEST gold and the source PDFs are not included (G2_DATASET_CARD 2, 9).
+\pending{[Google Drive link.]}

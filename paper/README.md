@@ -20,8 +20,8 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
 
 | File | Owner | Content |
 |---|---|---|
-| `sections/abstract.tex`, `introduction.tex`, `problem.tex`, `conclusion.tex` | Linh | problem, RQs, contributions, conclusion; course items 8 and 9 are at the end of `conclusion.tex` |
-| `sections/method.tex` | Linh (4.1–4.4), Long (4.5 Implementation) | v0.4 (01/01), cut for the page limit |
+| `sections/abstract.tex`, `introduction.tex`, `problem.tex`, `conclusion.tex` | Linh | problem, RQs, contributions, conclusion; course items 8 and 9 are the last two appendices (`app:summary`, `app:release`) in `appendix.tex` |
+| `sections/method.tex` | Linh (4.1–4.4), Long (implementation sentence in 4.4) | v0.5 (02/01): §4.5 folded into §4.4 in the page cut |
 | `sections/introduction.tex`, `problem.tex` | Linh | draft v0.2 (26/12) |
 | `sections/related_work.tex`, `results.tex` | Trang | |
 | `sections/experimental_setup.tex` | Nhân (data), Long (models, config), Trang (metrics) | data part v0.4 (01/01), cut for the page limit |
@@ -96,3 +96,24 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
 - **Method v0.4:** prose from about 790 to about 650 words (figure unchanged); Experimental Setup now starts on page 3. Nothing about the method changed. Dropped from the main text because Appendix A or B already has them: the codes `UNDEFINED_BASE_ZERO`, `WRONG_UNIT_TYPE`, `NO_ANSWER`, `PROGRAM_NOT_GROUNDED` by name, the tolerance values, the "B so với A / từ A đến B" rule and the `(c-b)/b x 100` example.
 - **Implementation (4.5)** is untouched, so #94 (Long) still applies.
 - **Introduction, contribution (i):** the TODO after #31 is resolved: the report values were read by an LLM, and the TEST cells a second time by another LLM blind to the source values (#96), as in Experimental Setup.
+
+## Notes on the page cut (02/01/2027)
+
+- **Rule:** the course allows the Appendix for prompts, data examples, detailed results and experimental setup, not for content that belongs in the main text. So the cut only moves setup details and removes repetition; no rule, number or credit is dropped.
+- **Moved to the Appendix:**
+  - Appendix C (data): the model names of the two PDF passes, the reasons for dropping the three companies, questions by operation (two rows of Table 2).
+  - Appendix D `app:gen` (new, Long): generator context and output limit, `num_batch`, retries, the output-budget rule; judge context, output limit and the rest of its prompt.
+  - Appendix E `app:labels` (new, Trang): the full labelling and audit rules.
+  - Appendix F `app:results` (new, Trang): Table 4 (E3) and the numeric-only table.
+- **Repetition removed:** the worked example in the Introduction (now one sentence pointing to Table 1); the verdict rules in Method 4.1 (they are in Problem, Validity); the B1 paragraph in 5.3 (merged into 5.2); §4.5 Implementation (folded into 4.4); Summary of the Proposed Method tightened, credits unchanged.
+- **Effect:** the main text, course items 8 and 9 included, went from about 5.5 to about 4.9 pages, with Results still holding placeholders. About 1 page more must go, plus room for the filled Results (about 1.5 columns with Table 3).
+- **Page limit decided (02/01/2027):** the lecturer did not answer, so the team follows the ACL short-paper rule: 4 pages of content; references, Limitations and the Appendix do not count, and the paper must be understandable without the Appendix. Tables and figures in the main text count.
+- **Second pass (same day, same rule):**
+  - Course items 8 (Summary) and 9 (Data link) are not ACL sections: they are now Appendices G and H, and the Conclusion points to H in one sentence.
+  - Method: parser keywords and codes, formula matching (N, k, code mapping), executor operations and the E3 groups moved to Appendix B; 4.2–4.4 keep one sentence on each.
+  - Experimental Setup: Table 2 (with its operation rows back) and the construction of U moved to Appendix C, bootstrap settings to Appendix F; the split sizes stay in the text.
+  - Kept in the main text, because the paper must read without them: Table 1 (example), Figure 1, Table 3 (E1), the B1 and audit procedure, the metric definitions, the analysis.
+  - Effect: the main text ends at the bottom of column 1 on page 5 (about 4.5 pages), with Results still holding placeholders. About 1.5 columns more must go once Results are filled.
+- **Review of #111 (Trang, same day):**
+  - Course III.2.5 asks for the procedure *and* the criteria of human evaluation and LLM-as-a-judge in the main text. Two criteria moved back: how B1's reason codes combine into a verdict (§5.2) and when a right number without evidence is accepted in the audit (§5.3). Appendices D and E keep the full rules.
+  - Why items 8 and 9 stay as Appendices G and H: the course lists them as main content, but the ACL rule gives no room for two more sections in 4 pages. The main text still carries both in short form: the first sentence of the Conclusion summarises the method, and its last sentence gives the repository URL and the Drive link. The lecturer was asked and did not answer.

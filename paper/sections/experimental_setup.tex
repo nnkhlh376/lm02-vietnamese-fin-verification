@@ -1,5 +1,12 @@
 % Owner: Nhân (Data) + Long (Generators and configuration) + Trang (Labels and metrics)
 % Data part v0.4 (01/01/2027, #33): cut for the 4-page limit; details moved to the Appendix.
+% Page cut (02/01/2027, Linh as editor, #32): nothing was dropped, only moved. Verification: the model
+% names and the reasons for dropping the three companies are in Appendix C; questions by operation too.
+% Generators: context, output limit, num_batch, retries and the output-budget rule in Appendix D (app:gen).
+% B1: the two B1 paragraphs (5.2 and 5.3) are one paragraph in 5.2; context, output limit and the rest
+% of the prompt in Appendix D. Labels and audit: the full rules are in Appendix E (app:labels).
+% Page cut 2 (02/01/2027, ACL rule): Table 2 and the construction of U moved to Appendix C, the bootstrap
+% settings to Appendix F; the split sizes stay in the text.
 % Sources: data/audit/D2_source_decision.md,
 % D4_audit_note.md, docs/G2_PDF_SPOTCHECK.md, src/data/{generate_gold_qa,g2_gold,build_u_stress}.py.
 % Counts: main after PR #83: data/splits/g2_ticker_split.json v1.1, data/gold/g2/{g2_report,
@@ -28,32 +35,11 @@ Gold answers, formulas and evidence cells come from a script that shares no code
 
 \paragraph{Verification.}
 All accounting identities we test hold, but the provider may have derived totals itself, so every gold evidence cell is also compared with the audited report in PDF.
-In a first pass, an LLM (Claude; \citealp{anthropic2026claude}) that could see the source values read the reports, and 264 of 270 cells match.
-We drop three companies: one with all six mismatches, whose fiscal year ends in September, and two whose reports switch between separate and consolidated scope.
-A second LLM (GPT-6.2 Sol; \citealp{openai2026gpt62}), shown neither the source values nor the first readings, then re-read the 141 remaining TEST cells; all agree with the source and the first pass (procedure in Appendix~\ref{app:data}).
+An LLM reader that could see the source values matched 264 of 270 cells, and we drop the three companies behind the mismatches and the changes of scope; a second LLM, shown neither the source values nor the first readings, re-read the 141 remaining TEST cells, and all agree (Appendix~\ref{app:data}).
 
 \paragraph{Splits and missing evidence.}
-We split by company (Table~\ref{tab:data}); DEV includes our pilot companies and was used to develop prompts and rules, and nothing is run on TEST before the method and configurations are frozen.
-To test abstention, a separate set U derives two cases from each question: one hides an operand cell and the cells from which identities could recover it, the other hides the operand's whole year.
-The expected verdict is \code{ABSTAIN} unless the candidate contains an independent error; U is reported separately.
-
-\begin{table}[t]
-  \centering\small
-  \begin{tabular}{lrrr}
-    \toprule
-    & DEV & TEST & Total \\
-    \midrule
-    Companies / tables & 12 / 24 & 16 / 32 & 28 / 56 \\
-    Questions & 72 & 96 & 168 \\
-    \quad lookup / difference & 14 / 15 & 21 / 19 & 35 / 34 \\
-    \quad growth / share & 15 / 28 & 18 / 38 & 33 / 66 \\
-    Gold evidence cells & 105 & 141 & 246 \\
-    U cases & 144 & 192 & 336 \\
-    \bottomrule
-  \end{tabular}
-  \caption{Dataset by split, after the PDF check.}
-  \label{tab:data}
-\end{table}
+We split by company: DEV has 72 questions over 12 companies and TEST 96 over 16 (Table~\ref{tab:data} in Appendix~\ref{app:data}); DEV includes our pilot companies and was used to develop prompts and rules, and nothing is run on TEST before the method and configurations are frozen.
+To test abstention, a separate set U derives two cases from each question by hiding a required operand (Appendix~\ref{app:data}); the expected verdict is \code{ABSTAIN} unless the candidate contains an independent error, and U is reported separately.
 
 \subsection{Generators and configuration}
 \label{sec:generators}
@@ -64,52 +50,42 @@ The expected verdict is \code{ABSTAIN} unless the candidate contains an independ
 % claim full determinism. The B1 judge does not set num_batch: report its batch from the server log of each run.
 % Model digests are in GENERATION_POLICY section 4; prompt gen_v3 sha256:2a80e416...
 % The output-budget rule is active since PR #92 (docs/PREFLIGHT_OUTPUT_BUDGET.md). No official G2 run
-% exists yet: the count in red waits for the frozen manifests.
+% Official DEV QA runs (02/01/2027, #85): g2-dev-qa-qwen-02 sha256:20b67c06... (68 OK, 3 PARSE_ERROR,
+% 1 TRUNCATED) and g2-dev-qa-gemma-01 sha256:56d56b50... (71 OK, 1 SCHEMA_INVALID), verified by Linh.
+% qwen-01 (sha256:87433168...) superseded, decision on #85 (comment 8303095131), condition 6: the paper
+% records it. The U counts wait for the two U runs; these numbers are generation facts, not verdicts.
 
 \paragraph{Generators.}
-Candidates come from two open-weight models, Qwen3.5~9B \citep{qwen2026qwen35} and Gemma~4~E4B \citep{gemmateam2026gemma4}, with 4-bit quantization (Q4\_K\_M), run locally with Ollama~0.40.22 \citep{ollama}.
-Both use temperature~0, a fixed seed, no thinking mode, a context of 24{,}576 tokens and at most 1{,}024 output tokens.
-For both generators we also fix Ollama's prompt batch size (\code{num\_batch}) at 512: by default it depends on free GPU memory, and in a controlled check changing it changed some replies to identical prompts.
-One Vietnamese prompt asks for a JSON object with the answer, unit, scale, evidence cells, an expression over table cells and a short explanation.
-It gives no formula for any question type, and the model sees only the question and the table.
-Each model answers each question once: a request is repeated only after a transport failure, never because of what the model replied.
-Malformed or truncated replies stay in the data, and a question without any reply stays in the denominator of the end-to-end results.
-The trial run over all inputs may contain at most 5\% of replies that nearly or fully use the output limit; we set this limit after a first trial in which one of 72 replies was cut off, before scoring any answer.
-\pending{[Truncated replies per model and set: from the frozen manifests.]}
+Candidates come from two open-weight models, Qwen3.5~9B \citep{qwen2026qwen35} and Gemma~4~E4B \citep{gemmateam2026gemma4}, with 4-bit quantization (Q4\_K\_M), run locally with Ollama~0.40.22 \citep{ollama} at temperature~0, with a fixed seed and no thinking mode (full configuration in Appendix~\ref{app:gen}).
+One Vietnamese prompt asks for a JSON object with the answer, unit, scale, evidence cells, an expression over table cells and a short explanation; it gives no formula, and the model sees only the question and the table.
+Each active run keeps at most one reply per question, never resampled because of its reply; malformed or truncated replies stay in the data, and a question without any reply stays in the denominator of the end-to-end results.
+On DEV QA, 1 of 72 Qwen replies and no Gemma reply was truncated \pending{[U: truncated replies per model]}; one Qwen run stopped when the Ollama server failed and was rerun in full (Appendix~\ref{app:gen}).
 
 \paragraph{LLM judge (B1).}
-The judge is gpt-oss-20b \citep{openai2025gptoss} with low reasoning effort, temperature~0, a context of 32{,}768 tokens and at most 4{,}096 output tokens.
+The judge is gpt-oss-20b \citep{openai2025gptoss} with low reasoning effort and temperature~0.
+Its Vietnamese prompt states the four operations, the base and compared years, the sign and direction rules and the tolerance, and asks for a verdict with P1's reason codes except the three about the candidate's program, combined as \code{REJECT} over \code{ABSTAIN} over \code{ACCEPT} (Appendix~\ref{app:codes}).
 It sees the question, the table and the parsed fields of the candidate, but not the generator's name, its raw reply, the gold answer or the verdict of another verifier.
+The verdict comes from the model alone; only a transport failure is retried, up to three attempts, and an invalid or missing judgment counts as \code{ABSTAIN} and is reported apart.
 We departed from the original plan by using gpt-oss-20b without the planned comparison with Mistral-Small-3.2, and by choosing Colab over the dual-T4 Kaggle setup.
 
 \subsection{Labels and metrics}
 \label{sec:metrics}
 % Owner: Trang. v0.2 (01/01/2027, #34): B1 procedure and the manual audit spelled out (asked by the
-% lecturer). Sources: docs/GOLD_POLICY.md v0.7 sections 3, 4, 6; docs/ISSUE_23_B1.md;
+% lecturer). v0.3 (02/01/2027, review of #111): the B1 combination rule and the audit criterion for a
+% right number without evidence stay in the main text (course III.2.5: procedure AND criteria).
+% Sources: docs/GOLD_POLICY.md v0.7 sections 3, 4, 6; docs/ISSUE_23_B1.md;
 % src/verifiers/llm_judge.py (judge_view), prompts/b1_judge_vi_v1.txt; FORMULA_POLICY section 14 (D-09).
 % Audit counts and agreement are pending until the DEV and TEST labels exist.
 
 \paragraph{Labels.}
-An auto-labeler compares each candidate with the gold, never with a verifier's verdict, and labels it correct (\code{ACCEPT}) or wrong (\code{REJECT}): it checks the numeric answer, unit and scale, the answer within the tolerance of Appendix~\ref{app:p1}, the cited cells, the program against the gold formula and its result against the answer, with one reason code per error.
-A candidate without a numeric answer, abstained or unparsable, stays in the set as wrong (\code{NO\_ANSWER}).
-
-\paragraph{Manual audit.}
-A team member reads the question, the table, the gold and the candidate's raw output, but not the verdicts of B1, B2 or P1.
-The audit covers every case the rules cannot settle, every \code{NO\_ANSWER}, every rejected candidate with the gold number, and a random sample of at least 20\% of the other labels, stratified by company, operation and label with a fixed seed.
-A right number without cited cells or a grounded program is \code{ACCEPT} if the raw output names no wrong operand, period or formula, \code{REJECT} if it does, and stays under review if it is ambiguous.
-A case still undecided after the audit leaves the evaluation set, and the number of such cases is reported.
-A corrected label triggers a check of its whole stratum and, for a rule error, a fix of the labeler \pending{[audit counts and changed labels after DEV and TEST]}.
-
-\paragraph{The LLM judge (B1).}
-B1 is the judge of Section~\ref{sec:generators}, prompted in Vietnamese and blind to the gold, the generator and the raw output.
-The prompt states the four operations, the base and compared years, the sign and direction rules, the tolerance, and the difference between missing and wrong evidence; the judge returns a verdict with reason codes from the vocabulary of P1 (Appendix~\ref{app:codes}) except the three about the candidate's program (\code{PROGRAM\_NOT\_GROUNDED}, \code{NO\_PROGRAM}, \code{CALC\_ERROR}), combined as \code{REJECT} over \code{ABSTAIN} over \code{ACCEPT}.
-The verdict comes from the model alone: no rule of P1 or B2 overrides it.
-A reply that cannot be parsed, or no reply after three attempts, counts as \code{ABSTAIN} and is reported apart; replies are never resampled for quality.
+An auto-labeler compares each candidate with the gold, never with a verifier's verdict, and labels it correct (\code{ACCEPT}) or wrong (\code{REJECT}) by its answer, unit, cited cells and program, with one reason code per error; a candidate without a numeric answer stays in the set as wrong (\code{NO\_ANSWER}).
+A team member who sees the gold and the raw output but no verdict audits every case the rules cannot settle, every \code{NO\_ANSWER}, every rejected candidate with the gold number and a stratified random sample of at least 20\% of the other labels.
+A right number without cited cells or a grounded program is accepted only if the raw output names no wrong operand, period or formula; a case still undecided leaves the evaluation set (Appendix~\ref{app:labels}) \pending{[audit counts and changed labels after DEV and TEST]}.
 
 \paragraph{Metrics.}
 Over the labelled natural candidates $N$, FAR is the share of wrong candidates accepted, the false reject rate (FRR) the share of correct candidates rejected, Accepted Precision the share of accepted candidates that are correct, and Coverage the share of $N$ accepted.
 \code{ABSTAIN} stays in every denominator and is reported as a rate; every verifier must judge every candidate.
 The stress set gets a three-class confusion matrix and macro-F1.
 Every table is also reported on the candidates with a numeric answer, fixed before any run, since candidates without a number lower the FAR and coverage of every verifier but B0.
-Intervals are 95\% percentile intervals from a paired bootstrap over questions (2{,}000 replicates; resampling companies is a sensitivity check).
+Intervals are 95\% percentile intervals from a paired bootstrap over questions (Appendix~\ref{app:results}).
 P1 is said to lower FAR relative to B1 or B2 only if the paired difference has the same sign on $N$ and on the numeric-only table and its interval excludes 0 on both, always with the coverage gap of each table.
