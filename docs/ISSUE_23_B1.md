@@ -30,9 +30,9 @@ Mọi candidate qua admission đều được judge, kể cả abstention có c�
 | Retry | Tối đa 3 lời gọi đã gửi cho mỗi candidate (2 retry vận chuyển), đếm qua các lần resume. Không retry reply đã nhận, không retry vì chất lượng |
 | Ollama | `0.40.22` (cùng bản với generator #14). Client đặt `retry_limit=0`, nên mỗi lời gọi là đúng một HTTP attempt và runner giữ sổ attempt |
 
-Có hai điểm lệch so với kế hoạch đã pre-register, cả hai là **đề xuất** chờ nhóm ghi nhận:
-- **D-16:** chỉ dùng GPT-OSS 20B. Chưa so sánh với Mistral-Small-3.2. Không kết luận GPT-OSS tốt hơn Mistral khi chưa có bằng chứng.
-- **D-17:** chạy trên Colab thay vì Kaggle T4x2. Lý do: GPU cục bộ chỉ có 12 GB. Khuyến nghị **T4**: lượt D3 thật chạy hết trên một T4 (14,6 GiB) với `num_ctx` 32768, cả 25/25 layer trên GPU. Đó là một phiên, không bảo đảm mọi phiên T4 đều đủ VRAM; preflight kiểm `fully_on_gpu` ở từng phiên. L4 hoặc A100 cũng dùng được.
+Có hai điểm lệch so với kế hoạch thực nghiệm ban đầu, **Linh đã xác nhận ngày 02/01/2027**:
+- **D-16 (chọn judge):** kế hoạch là cho GPT-OSS 20B và Mistral-Small-3.2 chấm cùng bộ candidate DEV rồi mới chọn. Thực tế chỉ dùng GPT-OSS 20B, không chạy Mistral. Vì không có so sánh, **không kết luận GPT-OSS tốt hơn Mistral**; kết quả B1 chỉ nói về GPT-OSS 20B với cấu hình ở trên.
+- **D-17 (môi trường chạy):** kế hoạch là Kaggle T4 ×2, còn Colab chỉ để dự phòng vì một T4 được cho là sát giới hạn với GPT-OSS 20B. Thực tế chạy trên Colab với **một T4**. Căn cứ: lượt D3 thật cho thấy GPT-OSS 20B với `num_ctx=32768` chạy được trên một Colab T4 (14,6 GiB): chấm xong 40/40 candidate, cả 25/25 layer trên GPU. Đó là một phiên, trên D3, không bảo đảm mọi phiên T4 đều đủ VRAM; preflight kiểm `fully_on_gpu` ở từng phiên. L4 hoặc A100 cũng dùng được.
 
 Ngoài ra, `num_ctx` 8192 trong pre-register không khả thi: user prompt DEV dài 9–48 KB và system prompt dài 6,8 KB.
 
@@ -228,7 +228,7 @@ Các lệnh trên Colab có trong notebook.
 1. **D-09 (Linh đồng ý ngày 26/12).** Reply không hợp lệ và lỗi vận hành là `ABSTAIN` + `VERIFIER_OUTPUT_INVALID` trong `verifier_output/1.1`, tính vào coverage và báo số lượng riêng. `NO_REPLY`, cách tính trên tập U và dòng độ nhạy (kết quả phụ) được duyệt ngày 30/12, ghi ở mục 6 của [D09_MIGRATION_PLAN.md](D09_MIGRATION_PLAN.md).
 2. **Số B1 chính thức** chỉ lấy từ output 1.1 sau khi #86 merge. Run đã freeze trước D-09 export lại được sang 1.1 dưới tên file mới, không cần chạy lại inference.
 3. **Reason code.** B1 liệt kê mọi mã, còn P1 theo P8 là "một lỗi một mã". Verdict không bị ảnh hưởng; paper ghi rõ khi so sánh theo mã.
-4. **Điểm lệch D-16/D-17** ở §2. Cần nhóm ghi nhận.
+4. **D-16/D-17 (Linh xác nhận ngày 02/01/2027).** Chỉ dùng GPT-OSS 20B, và chạy trên Colab một T4. Đây là hai điểm lệch đã được ghi nhận so với kế hoạch ban đầu; nội dung và căn cứ ở §2.
 
 ## 8. Giới hạn
 
