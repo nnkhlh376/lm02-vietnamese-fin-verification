@@ -58,7 +58,8 @@ The expected verdict is \code{ABSTAIN} unless the candidate contains an independ
 \subsection{Generators and configuration}
 \label{sec:generators}
 % Long, draft v0.2 (01/01/2027). Sources: docs/GENERATION_POLICY.md sections 3, 4, 8 and 11,
-% docs/G2_DEV_GENERATION.md, docs/ISSUE_23_B1.md section 2 (judge D-16/D-17 still to be recorded).
+% docs/G2_DEV_GENERATION.md, docs/ISSUE_23_B1.md section 2. Judge D-16/D-17
+% (gpt-oss-20b only, on Colab) confirmed 02/01/2027: no comparison with Mistral was run, so claim no advantage over it.
 % num_batch: PR #104 and the decision on #85 of 01/01/2027; the check covered 5 prompts of one generator, so do not
 % claim full determinism. The B1 judge does not set num_batch: report its batch from the server log of each run.
 % Model digests are in GENERATION_POLICY section 4; prompt gen_v3 sha256:2a80e416...
@@ -66,7 +67,7 @@ The expected verdict is \code{ABSTAIN} unless the candidate contains an independ
 % exists yet: the count in red waits for the frozen manifests.
 
 \paragraph{Generators.}
-Candidates come from two open-weight models, Qwen3.5~9B \citep{qwen2026qwen35} and Gemma~4~E4B \citep{google2026gemma4}, with 4-bit quantization (Q4\_K\_M), run locally with Ollama~0.40.22.
+Candidates come from two open-weight models, Qwen3.5~9B \citep{qwen2026qwen35} and Gemma~4~E4B \citep{gemmateam2026gemma4}, with 4-bit quantization (Q4\_K\_M), run locally with Ollama~0.40.22 \citep{ollama}.
 Both use temperature~0, a fixed seed, no thinking mode, a context of 24{,}576 tokens and at most 1{,}024 output tokens.
 For both generators we also fix Ollama's prompt batch size (\code{num\_batch}) at 512: by default it depends on free GPU memory, and in a controlled check changing it changed some replies to identical prompts.
 One Vietnamese prompt asks for a JSON object with the answer, unit, scale, evidence cells, an expression over table cells and a short explanation.
@@ -79,6 +80,7 @@ The trial run over all inputs may contain at most 5\% of replies that nearly or 
 \paragraph{LLM judge (B1).}
 The judge is gpt-oss-20b \citep{openai2025gptoss} with low reasoning effort, temperature~0, a context of 32{,}768 tokens and at most 4{,}096 output tokens.
 It sees the question, the table and the parsed fields of the candidate, but not the generator's name, its raw reply, the gold answer or the verdict of another verifier.
+We departed from the original plan by using gpt-oss-20b without the planned comparison with Mistral-Small-3.2, and by choosing Colab over the dual-T4 Kaggle setup.
 
 \subsection{Labels and metrics}
 \label{sec:metrics}
