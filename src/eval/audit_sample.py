@@ -6,7 +6,7 @@ company x operation x verdict, at least one per stratum. The seed is written to 
 sidecar .meta.json so the sample can be redrawn.
 
 The sheet shows question, gold, visible-table values of the gold cells and the candidate's
-raw_output. It never shows B1/B2/P1 results.
+raw_output. It never shows B0/B1/B2/P1 results.
 
 The recheck_* columns speed up reading (as in the pilot audit, EVAL_PILOT_D3 section 2): plain
 arithmetic that does not call the labeler. recheck_answer is the answer in the gold's unit
