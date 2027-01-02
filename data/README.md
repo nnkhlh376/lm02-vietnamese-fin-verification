@@ -19,6 +19,8 @@ Quy tắc:
   (artifact audit đã duyệt). Fixture nhỏ tự tạo để test đặt ở `tests/fixtures/`.
 - Git cho phép theo dõi một file **không** có nghĩa là được phép commit: nội dung bị hạn chế license
   (snapshot nguồn, PDF BCTC tải về) không được commit ở bất kỳ đâu, kể cả `data/audit/`.
+- Tải lại snapshot nguồn A vào `raw/`: `python -m src.data.audit_d2 --download` (mặc định vào
+  `data/raw/source_a`). Lệnh này cần thêm `pip install huggingface_hub`, không có trong `requirements.txt`.
 
 - Generator (`src/generation/`) và verifier (`src/verifiers/`) **chỉ đọc `inputs/`**, không đọc
   `gold/` hay `labels/`, không import code evaluator. CI và `tests/test_generation_isolation.py` kiểm tra.
