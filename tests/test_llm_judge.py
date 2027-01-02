@@ -1426,12 +1426,15 @@ def test_notebook_profiles_are_pinned_and_separate():
     assert set(d3["PROFILE"]["runs"]) == {"candidates/issue14-official-v2-qwen-02",
                                           "candidates/issue14-official-v2-gemma-01"}
     assert (d3["PROFILE"]["dataset"], d3["PROFILE"]["dataset_version"]) == ("d3", judge_run.PILOT_VERSION)
+    active = {  # g2-dev-qa-qwen-01 stopped after 19/72 questions and was superseded by -02 (#85)
+        "g2-dev-qa": {"candidates/g2-dev-qa-qwen-02", "candidates/g2-dev-qa-gemma-01"},
+        "g2-dev-u": {"candidates/g2-dev-u-qwen-01", "candidates/g2-dev-u-gemma-01"}}
     for split, dataset in G2_DATASETS.items():  # QA and U are judged separately, QA first
         name = split.replace("_", "-")
         g2 = d3["PROFILES"][name]
         assert (g2["dataset"], g2["dataset_version"], g2["generator_prompt"]) == ("g2-dev", dataset.version, "gen_v3")
         assert g2["inputs"] == {f"repo:{dataset.path.relative_to(ROOT).as_posix()}": dataset.sha256}
-        assert sorted(g2["runs"]) == [f"candidates/{name}-gemma-01", f"candidates/{name}-qwen-01"]
+        assert set(g2["runs"]) == active[name]
         if None in g2["runs"].values():  # until the frozen prompt v3 runs exist, the profile stops
             with pytest.raises(RuntimeError, match=name):
                 _parameters("0" * 40, name)
@@ -1439,6 +1442,7 @@ def test_notebook_profiles_are_pinned_and_separate():
     ids = [profile[key] for profile in d3["PROFILES"].values() for key in ("run_id", "preflight_id")]
     assert len(set(ids)) == 6 and d3["RESULTS_DRIVE"].endswith("/d3") and d3["OUT_ROOT"].endswith("/d3")
     code = _notebook_code()
+    assert "g2-dev-qa-qwen-01" not in code  # the superseded run must not come back
     assert '"--dataset", PROFILE["dataset"]' in code and "--allow-test" not in code and "g2-test" not in code
     assert "drive.google.com" not in code
 
