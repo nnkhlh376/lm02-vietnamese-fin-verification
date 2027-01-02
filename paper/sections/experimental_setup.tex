@@ -5,6 +5,8 @@
 % Generators: context, output limit, num_batch, retries and the output-budget rule in Appendix D (app:gen).
 % B1: the two B1 paragraphs (5.2 and 5.3) are one paragraph in 5.2; context, output limit and the rest
 % of the prompt in Appendix D. Labels and audit: the full rules are in Appendix E (app:labels).
+% Page cut 2 (02/01/2027, ACL rule): Table 2 and the construction of U moved to Appendix C, the bootstrap
+% settings to Appendix F; the split sizes stay in the text.
 % Sources: data/audit/D2_source_decision.md,
 % D4_audit_note.md, docs/G2_PDF_SPOTCHECK.md, src/data/{generate_gold_qa,g2_gold,build_u_stress}.py.
 % Counts: main after PR #83: data/splits/g2_ticker_split.json v1.1, data/gold/g2/{g2_report,
@@ -36,25 +38,8 @@ All accounting identities we test hold, but the provider may have derived totals
 An LLM reader that could see the source values matched 264 of 270 cells, and we drop the three companies behind the mismatches and the changes of scope; a second LLM, shown neither the source values nor the first readings, re-read the 141 remaining TEST cells, and all agree (Appendix~\ref{app:data}).
 
 \paragraph{Splits and missing evidence.}
-We split by company (Table~\ref{tab:data}); DEV includes our pilot companies and was used to develop prompts and rules, and nothing is run on TEST before the method and configurations are frozen.
-To test abstention, a separate set U derives two cases from each question: one hides an operand cell and the cells from which identities could recover it, the other hides the operand's whole year.
-The expected verdict is \code{ABSTAIN} unless the candidate contains an independent error; U is reported separately.
-
-\begin{table}[t]
-  \centering\small
-  \begin{tabular}{lrrr}
-    \toprule
-    & DEV & TEST & Total \\
-    \midrule
-    Companies / tables & 12 / 24 & 16 / 32 & 28 / 56 \\
-    Questions & 72 & 96 & 168 \\
-    Gold evidence cells & 105 & 141 & 246 \\
-    U cases & 144 & 192 & 336 \\
-    \bottomrule
-  \end{tabular}
-  \caption{Dataset by split, after the PDF check (questions by operation in Appendix~\ref{app:data}).}
-  \label{tab:data}
-\end{table}
+We split by company: DEV has 72 questions over 12 companies and TEST 96 over 16 (Table~\ref{tab:data} in Appendix~\ref{app:data}); DEV includes our pilot companies and was used to develop prompts and rules, and nothing is run on TEST before the method and configurations are frozen.
+To test abstention, a separate set U derives two cases from each question by hiding a required operand (Appendix~\ref{app:data}); the expected verdict is \code{ABSTAIN} unless the candidate contains an independent error, and U is reported separately.
 
 \subsection{Generators and configuration}
 \label{sec:generators}
@@ -96,5 +81,5 @@ Over the labelled natural candidates $N$, FAR is the share of wrong candidates a
 \code{ABSTAIN} stays in every denominator and is reported as a rate; every verifier must judge every candidate.
 The stress set gets a three-class confusion matrix and macro-F1.
 Every table is also reported on the candidates with a numeric answer, fixed before any run, since candidates without a number lower the FAR and coverage of every verifier but B0.
-Intervals are 95\% percentile intervals from a paired bootstrap over questions (2{,}000 replicates; resampling companies is a sensitivity check).
+Intervals are 95\% percentile intervals from a paired bootstrap over questions (Appendix~\ref{app:results}).
 P1 is said to lower FAR relative to B1 or B2 only if the paired difference has the same sign on $N$ and on the numeric-only table and its interval excludes 0 on both, always with the coverage gap of each table.

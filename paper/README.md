@@ -20,7 +20,7 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
 
 | File | Owner | Content |
 |---|---|---|
-| `sections/abstract.tex`, `introduction.tex`, `problem.tex`, `conclusion.tex` | Linh | problem, RQs, contributions, conclusion; course items 8 and 9 are at the end of `conclusion.tex` |
+| `sections/abstract.tex`, `introduction.tex`, `problem.tex`, `conclusion.tex` | Linh | problem, RQs, contributions, conclusion; course items 8 and 9 are the last two appendices (`app:summary`, `app:release`) in `appendix.tex` |
 | `sections/method.tex` | Linh (4.1–4.4), Long (implementation sentence in 4.4) | v0.5 (02/01): §4.5 folded into §4.4 in the page cut |
 | `sections/introduction.tex`, `problem.tex` | Linh | draft v0.2 (26/12) |
 | `sections/related_work.tex`, `results.tex` | Trang | |
@@ -107,3 +107,10 @@ Vietnamese text uses the T5 encoding only inside `\vi{...}` (italic, for quoted 
   - Appendix F `app:results` (new, Trang): Table 4 (E3) and the numeric-only table.
 - **Repetition removed:** the worked example in the Introduction (now one sentence pointing to Table 1); the verdict rules in Method 4.1 (they are in Problem, Validity); the B1 paragraph in 5.3 (merged into 5.2); §4.5 Implementation (folded into 4.4); Summary of the Proposed Method tightened, credits unchanged.
 - **Effect:** the main text, course items 8 and 9 included, went from about 5.5 to about 4.9 pages, with Results still holding placeholders. About 1 page more must go, plus room for the filled Results (about 1.5 columns with Table 3).
+- **Page limit decided (02/01/2027):** the lecturer did not answer, so the team follows the ACL short-paper rule: 4 pages of content; references, Limitations and the Appendix do not count, and the paper must be understandable without the Appendix. Tables and figures in the main text count.
+- **Second pass (same day, same rule):**
+  - Course items 8 (Summary) and 9 (Data link) are not ACL sections: they are now Appendices G and H, and the Conclusion points to H in one sentence.
+  - Method: parser keywords and codes, formula matching (N, k, code mapping), executor operations and the E3 groups moved to Appendix B; 4.2–4.4 keep one sentence on each.
+  - Experimental Setup: Table 2 (with its operation rows back) and the construction of U moved to Appendix C, bootstrap settings to Appendix F; the split sizes stay in the text.
+  - Kept in the main text, because the paper must read without them: Table 1 (example), Figure 1, Table 3 (E1), the B1 and audit procedure, the metric definitions, the analysis.
+  - Effect: the main text ends at the bottom of column 1 on page 5 (about 4.5 pages), with Results still holding placeholders. About 1.5 columns more must go once Results are filled.

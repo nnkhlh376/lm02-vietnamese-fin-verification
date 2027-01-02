@@ -2,7 +2,10 @@
 % Course item 7: main results, limitations, future work that FOLLOWS FROM THE RESULTS.
 % Course item 8: summary of the proposed method (only what differs from the references).
 % Course item 9: Google Drive link to the zipped code, data and notebooks.
-% These three count toward the 4 pages: keep the Conclusion to ~8 lines and item 8 to ~5.
+% Page limit (02/01/2027): no answer from the lecturer, so the team follows the ACL short-paper rule:
+% 4 pages of content; references, Limitations and the Appendix do not count, and the paper must read
+% without the Appendix. Items 8 and 9 are not ACL sections, so they are the first two appendices
+% (app:summary, app:release) and the Conclusion points to them. Keep the Conclusion to ~8 lines.
 %
 % Future work: keep only the items the results support. Candidates and the result that would
 % motivate each:
@@ -26,16 +29,4 @@ We adapted structured verification to numerical question answering over Vietname
 \pending{[RQ3: which check catches which errors, and how many abstentions each causes.]}
 The main limits are the size of the data, templated questions and labels that follow the same policy as the verifier (see Limitations).
 \pending{[Future work: two or three directions that follow from the results; see the list in the comment above.]}
-
-\section*{Summary of the Proposed Method}
-% Course item 8. Credits as in PROJECT_CONTEXT 2.1: verdicts, checks, metric registry and re-execution
-% from FinVerify; the formula fixed independently of the answer from VeriFin; cell-level evidence
-% from FinGround (review #89). Page cut 02/01/2027: wording tightened, credits unchanged.
-P1 keeps FinVerify's three-way verdicts, the idea of its checks and the re-execution of the candidate's program \citep{guan2026finverify} and, like VeriFin, fixes the formula independently of the answer \citep{hall2026verifin}.
-For Vietnamese statements without XBRL facts we add a rules-first parser from the Vietnamese question to a specification of operation, operand roles, years, scope and unit; a Formula Registry, built from FinVerify's metric registry, that compares programs by meaning and operand role, catching a growth rate divided by the wrong year even when its arithmetic is right; cell-level evidence checks as in FinGround \citep{guo2026finground}, with Vietnamese scale words and scope; and a whitelisted executor in place of a solver.
-
-\section*{Data, Source Code and Notebook}
-% Course item 9. TODO(Linh, Long): zip of the repository at the submission tag, the G2 inputs and
-% DEV gold, the candidate caches and verifier outputs that may be shared (D-10), and the notebooks.
-% The TEST gold and the source PDFs are not included (G2_DATASET_CARD 2, 9).
-\pending{[Google Drive link.]}
+Code, data and notebooks are released with the paper (Appendix~\ref{app:release}).
