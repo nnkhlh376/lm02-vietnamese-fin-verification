@@ -58,14 +58,14 @@ To test abstention, a separate set U derives two cases from each question by hid
 \paragraph{Generators.}
 Candidates come from two open-weight models, Qwen3.5~9B \citep{qwen2026qwen35} and Gemma~4~E4B \citep{gemmateam2026gemma4}, with 4-bit quantization (Q4\_K\_M), run locally with Ollama~0.40.22 \citep{ollama} at temperature~0, with a fixed seed and no thinking mode (full configuration in Appendix~\ref{app:gen}).
 One Vietnamese prompt asks for a JSON object with the answer, unit, scale, evidence cells, an expression over table cells and a short explanation; it gives no formula, and the model sees only the question and the table.
-Each model answers each question once, never resampled because of its reply; malformed or truncated replies stay in the data, and a question without any reply stays in the denominator of the end-to-end results.
+Each active run keeps at most one reply per question, never resampled because of its reply; malformed or truncated replies stay in the data, and a question without any reply stays in the denominator of the end-to-end results.
 On DEV QA, 1 of 72 Qwen replies and no Gemma reply was truncated \pending{[U: truncated replies per model]}; one Qwen run stopped when the Ollama server failed and was rerun in full (Appendix~\ref{app:gen}).
 
 \paragraph{LLM judge (B1).}
 The judge is gpt-oss-20b \citep{openai2025gptoss} with low reasoning effort and temperature~0.
 Its Vietnamese prompt states the four operations, the base and compared years, the sign and direction rules and the tolerance, and asks for a verdict with P1's reason codes except the three about the candidate's program, combined as \code{REJECT} over \code{ABSTAIN} over \code{ACCEPT} (Appendix~\ref{app:codes}).
 It sees the question, the table and the parsed fields of the candidate, but not the generator's name, its raw reply, the gold answer or the verdict of another verifier.
-The verdict comes from the model alone; a reply that cannot be parsed, or no reply after three attempts, counts as \code{ABSTAIN} and is reported apart.
+The verdict comes from the model alone; only a transport failure is retried, up to three attempts, and an invalid or missing judgment counts as \code{ABSTAIN} and is reported apart.
 We departed from the original plan by using gpt-oss-20b without the planned comparison with Mistral-Small-3.2, and by choosing Colab over the dual-T4 Kaggle setup.
 
 \subsection{Labels and metrics}
