@@ -100,6 +100,6 @@ All rules, tolerances and versions (P1, Question Specification and B2, all v1.0)
 \subsection{Implementation}
 \label{sec:implementation}
 
-% TODO(Long): generator models and configuration, candidate cache and parser, B0/B1 setup,
-% how P1 is run over the cache (runner, #30). 3-4 sentences; details go to Experimental Setup.
-\textit{[Long: implementation paragraph.]}
+% Long, draft v0.2 (01/01/2027). Sources: docs/GENERATION_POLICY.md sections 2-3, docs/ISSUE_23_B1.md
+% sections 1 and 5, src/verifiers/runner.py (#30). Models and settings are in Experimental Setup.
+B0, B2 and P1 are deterministic programs that run offline on the frozen candidates; the replies of B1 are frozen the same way, and a case without a usable B1 reply counts as \code{ABSTAIN} and is reported separately.

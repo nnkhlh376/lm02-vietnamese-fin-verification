@@ -121,6 +121,34 @@
     url = "https://huggingface.co/datasets/thanhnp-uel/vietnam-listed-companies-financial-statements"
 }
 
+% The two generators and the B1 judge (Long, checked 31/12/2026). No Qwen3.5 report was found, so the
+% entry is the launch post. The Gemma 4 model card links a technical report; prefer it once checked.
+@misc{qwen2026qwen35,
+    title = "{Qwen3.5}: Towards Native Multimodal Agents",
+    author = "{Qwen Team}",
+    year = "2026",
+    month = feb,
+    url = "https://qwen.ai/blog?id=qwen3.5"
+}
+
+@misc{gemmateam2026gemma4,
+    title = "{Gemma} 4 Technical Report",
+    author = "{Gemma Team}",
+    year = "2026",
+    eprint = "2607.02770",
+    archivePrefix = "arXiv",
+    url = "https://arxiv.org/abs/2607.02770"
+}
+
+@misc{openai2025gptoss,
+    title = "gpt-oss-120b \& gpt-oss-20b Model Card",
+    author = "{OpenAI}",
+    year = "2025",
+    eprint = "2508.10925",
+    archivePrefix = "arXiv",
+    url = "https://arxiv.org/abs/2508.10925"
+}
+
 @inproceedings{chen-etal-2021-finqa,
     title = "{F}in{QA}: A Dataset of Numerical Reasoning over Financial Data",
     author = "Chen, Zhiyu  and
@@ -216,4 +244,38 @@
     year = "2026",
     month = nov,
     url = "https://deploymentsafety.openai.com/gpt-6-2-astra-sol"
+}
+
+% Software (course rule III.3: cite every library and tool used). Versions: requirements.txt gives
+% the minimums; Ollama 0.40.22 is pinned in docs/GENERATION_POLICY.md section 4. Checked 01/01/2027.
+@inproceedings{mckinney2010pandas,
+    title = "Data Structures for Statistical Computing in {P}ython",
+    author = "McKinney, Wes",
+    booktitle = "Proceedings of the 9th {P}ython in Science Conference",
+    year = "2010",
+    pages = "56--61",
+    doi = "10.25080/Majora-92bf1922-00a"
+}
+
+@misc{apachearrow,
+    title = "{Apache Arrow}",
+    author = "{Apache Software Foundation}",
+    year = "2026",
+    url = "https://arrow.apache.org"
+}
+
+@misc{berman-jsonschema,
+    title = "jsonschema: An implementation of {JSON Schema} for {P}ython",
+    author = "Berman, Julian",
+    year = "2026",
+    url = "https://github.com/python-jsonschema/jsonschema"
+}
+
+% Cite where Section 5.2 names Ollama (#94).
+@misc{ollama,
+    title = "{Ollama}",
+    author = "{Ollama}",
+    year = "2026",
+    note = "Version 0.40.22",
+    url = "https://github.com/ollama/ollama"
 }
