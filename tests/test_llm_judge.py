@@ -1426,12 +1426,15 @@ def test_notebook_profiles_are_pinned_and_separate():
     assert set(d3["PROFILE"]["runs"]) == {"candidates/issue14-official-v2-qwen-02",
                                           "candidates/issue14-official-v2-gemma-01"}
     assert (d3["PROFILE"]["dataset"], d3["PROFILE"]["dataset_version"]) == ("d3", judge_run.PILOT_VERSION)
+    active = {  # g2-dev-qa-qwen-01 stopped after 19/72 questions and was superseded by -02 (#85)
+        "g2-dev-qa": {"candidates/g2-dev-qa-qwen-02", "candidates/g2-dev-qa-gemma-01"},
+        "g2-dev-u": {"candidates/g2-dev-u-qwen-01", "candidates/g2-dev-u-gemma-01"}}
     for split, dataset in G2_DATASETS.items():  # QA and U are judged separately, QA first
         name = split.replace("_", "-")
         g2 = d3["PROFILES"][name]
         assert (g2["dataset"], g2["dataset_version"], g2["generator_prompt"]) == ("g2-dev", dataset.version, "gen_v3")
         assert g2["inputs"] == {f"repo:{dataset.path.relative_to(ROOT).as_posix()}": dataset.sha256}
-        assert sorted(g2["runs"]) == [f"candidates/{name}-gemma-01", f"candidates/{name}-qwen-01"]
+        assert set(g2["runs"]) == active[name]
         if None in g2["runs"].values():  # until the frozen prompt v3 runs exist, the profile stops
             with pytest.raises(RuntimeError, match=name):
                 _parameters("0" * 40, name)
@@ -1439,6 +1442,7 @@ def test_notebook_profiles_are_pinned_and_separate():
     ids = [profile[key] for profile in d3["PROFILES"].values() for key in ("run_id", "preflight_id")]
     assert len(set(ids)) == 6 and d3["RESULTS_DRIVE"].endswith("/d3") and d3["OUT_ROOT"].endswith("/d3")
     code = _notebook_code()
+    assert "g2-dev-qa-qwen-01" not in code  # the superseded run must not come back
     assert '"--dataset", PROFILE["dataset"]' in code and "--allow-test" not in code and "g2-test" not in code
     assert "drive.google.com" not in code
 
@@ -1461,3 +1465,440 @@ def test_notebook_finds_the_shared_folder_directly_or_by_shortcut(tmp_path):
     (tmp_path / "MyDrive" / "lm02_private" / "candidates").mkdir(parents=True)
     with pytest.raises(RuntimeError, match="2 thư mục"):
         find(str(tmp_path))
+
+
+# The batch Ollama really used is read from the server logs; it is evidence, never a gate.
+
+_BLOB = "ab" * 32
+
+
+def _server_log(*loads, opened="2027-01-03T01:00:00.000Z"):
+    """A synthetic server log: each load is (time, blob, batch, [reply times])."""
+    lines = [f'time={opened} level=INFO source=routes.go:2536 msg="server config" env="map[HF_TOKEN:hf_secret]"',
+             f'time={opened} level=INFO source=routes.go:2577 msg="Listening on 127.0.0.1:11434 (version 0.40.22)"']
+    for at, blob, batch, replies in loads:
+        flags = f"-b {batch} -ub {batch}" if batch else "-b 1024 -ub 1024"
+        lines.append(f'time=2027-01-03T{at}.000Z level=INFO msg="starting llama-server" '
+                     f'cmd="llama-server --model /root/.ollama/models/blobs/sha256-{blob} -c 32768 {flags}"')
+        if batch:
+            lines += [f"llama_context: n_batch               = {batch}", f"llama_context: n_ubatch              = {batch}"]
+        lines += [f'[GIN] 2027/01/03 - {reply} | 200 |   10.0s |       127.0.0.1 | POST     "/api/chat"' for reply in replies]
+    return "\n".join(lines) + "\n"
+
+
+def _batch_cell(tmp_path, calls=(), popen=None):
+    """Execute the evidence part of the notebook cell on synthetic logs; ``calls`` are (candidate, start time)."""
+    import glob
+    import subprocess
+    from types import SimpleNamespace
+
+    source = _notebook_cell("def save_batch_log")
+    source = source[:source.index("for namespace, run_id in")]
+    content, run = tmp_path / "content", tmp_path / "out" / "dev" / "run"
+    content.mkdir(exist_ok=True)
+    run.mkdir(parents=True, exist_ok=True)
+    (run / "judgments.jsonl").write_text("".join(json.dumps({
+        "candidate_id": name, "attempts": [{"started_at": f"2027-01-03T{at}+00:00", "latency_ms": 10000.0}]}) + "\n"
+        for name, at in calls), encoding="utf-8")
+    fake = SimpleNamespace(Popen=popen, PIPE=subprocess.PIPE, TimeoutExpired=subprocess.TimeoutExpired)
+    scope = {}
+    imports = _notebook_cell("PROFILES = {").partition("\n\n")[0]
+    exec(compile(imports, "imports", "exec"), scope)  # noqa: S102 - our own notebook cell
+    scope |= {"glob": glob, "subprocess": fake, "RESULTS_DRIVE": str(tmp_path / "drive"),
+              "OUT_ROOT": str(tmp_path / "out"), "OLLAMA_LOGS": str(content / "ollama-*.log"),
+              "MODEL": "gpt-oss:20b", "MODEL_BLOB": _BLOB, "model_digest": "sha256:" + "c" * 64,
+              "gpu_name": "Tesla T4", "ollama_version": "0.40.22"}
+    exec(compile(source, "batch", "exec"), scope)  # noqa: S102 - our own notebook cell
+    return scope, content, tmp_path / "drive" / "ollama_batch"
+
+
+def test_notebook_batch_evidence_covers_several_loads_and_a_lost_runtime(tmp_path):
+    calls = [("c1", "01:10:00"), ("c2", "01:20:00"), ("c3", "03:10:00")]
+    scope, content, saved = _batch_cell(tmp_path, calls)
+    first = content / "ollama-20270103T010000Z-aaaaaa.log"
+    first.write_text(_server_log(("01:09:00", _BLOB, 1024, ["01:10:10"]), ("01:19:00", _BLOB, 512, ["01:20:10"])),
+                     encoding="utf-8")
+    scope["save_batch_log"]()
+    first.unlink()   # the runtime is gone; only Drive is left
+    (content / "ollama-20270103T030000Z-bbbbbb.log").write_text(
+        _server_log(("03:09:00", _BLOB, 512, ["03:10:10"]), opened="2027-01-03T03:00:00.000Z"), encoding="utf-8")
+
+    report = scope["batch_report"]("dev", "run")
+    assert report["status"] == "VERIFIED" and report["without_evidence"] == []
+    assert report["by_batch"] == {"n_batch=1024 n_ubatch=1024": 1, "n_batch=512 n_ubatch=512": 2}
+    assert [load["server_log"][-10:] for load in report["model_loads"]] == ["aaaaaa.log", "aaaaaa.log", "bbbbbb.log"]
+    assert len(list(saved.glob("ollama-*.log"))) == 2
+    [written] = saved.glob("dev-run-*.json")
+    assert json.loads(written.read_text(encoding="utf-8")) == report
+    assert (report["run_id"], report["model_digest"]) == ("run", "sha256:" + "c" * 64)
+
+
+@pytest.mark.parametrize("load", [
+    None,                                                   # no server log at all
+    ("01:09:00", _BLOB, None, ["01:10:10"]),                # command line only, no effective values
+    ("01:09:00", "cd" * 32, 512, ["01:10:10"]),             # another model
+    ("01:09:00", _BLOB, 512, ["00:30:00"]),                 # an unrelated reply
+    ("01:30:00", _BLOB, 512, ["01:10:10"]),                 # loaded only after the call
+])
+def test_notebook_reports_missing_batch_evidence_as_unknown(tmp_path, load):
+    scope, content, _ = _batch_cell(tmp_path, [("c1", "01:10:00")])
+    if load:
+        (content / "ollama-20270103T010000Z-aaaaaa.log").write_text(_server_log(load), encoding="utf-8")
+    report = scope["batch_report"]("dev", "run")
+    assert (report["status"], report["by_batch"], report["without_evidence"]) == ("MISSING", {}, ["c1"])
+
+
+def test_notebook_marks_partly_covered_runs_and_never_stops_the_run(tmp_path, capsys):
+    scope, content, _ = _batch_cell(tmp_path, [("c1", "01:10:00"), ("c2", "02:10:00")])
+    (content / "ollama-20270103T010000Z-aaaaaa.log").write_text(
+        _server_log(("01:09:00", _BLOB, 512, ["01:10:10"])), encoding="utf-8")
+    report = scope["batch_report"]("dev", "run")
+    assert (report["status"], report["without_evidence"]) == ("PARTIAL", ["c2"])
+    assert scope["batch_report"]("dev", "no-such-run") is None   # a warning, not an exception
+    assert "CẢNH BÁO" in capsys.readouterr().out
+
+
+def test_notebook_exports_only_whitelisted_log_lines_and_never_rewrites_them(tmp_path):
+    scope, content, saved = _batch_cell(tmp_path)
+    log = content / "ollama-20270103T010000Z-aaaaaa.log"
+    log.write_text(_server_log(("01:09:00", _BLOB, 512, ["01:10:10"])) + "prompt: nội dung riêng\n", encoding="utf-8")
+    scope["save_batch_log"]()
+    copy = saved / log.name
+    text = copy.read_text(encoding="utf-8")
+    assert "hf_secret" not in text and "nội dung riêng" not in text and "n_ubatch" in text
+    log.write_text(_server_log(opened="2027-01-03T09:00:00.000Z"), encoding="utf-8")
+    scope["save_batch_log"]()
+    assert copy.read_text(encoding="utf-8") == text
+    assert not list(saved.glob("*.tmp"))
+
+
+def test_notebook_saves_the_log_while_judging_and_kills_the_runner_when_interrupted(tmp_path):
+    import subprocess
+
+    events = []
+
+    class Runner:
+        returncode = 0
+
+        def __init__(self, *args, **kwargs):
+            self.calls = 0
+
+        def communicate(self, timeout):
+            self.calls += 1
+            if self.calls == 1:
+                raise subprocess.TimeoutExpired("judge_run", timeout)
+            assert events == ["saved"]   # saved before the runner finished
+            if Runner.returncode is None:
+                raise KeyboardInterrupt
+            return '{"ok": true}', "lỗi"
+
+        def kill(self):
+            events.append("killed")
+
+        def wait(self):
+            events.append("waited")
+
+    scope, _, _ = _batch_cell(tmp_path, popen=Runner)
+    scope["save_batch_log"] = lambda: events.append("saved")
+    assert scope["judge"]("run") == {"ok": True} and events == ["saved", "saved"]
+    events.clear()
+    Runner.returncode = 2
+    with pytest.raises(RuntimeError, match="mã 2"):
+        scope["judge"]("run")
+    events.clear()
+    Runner.returncode = None
+    with pytest.raises(KeyboardInterrupt):
+        scope["judge"]("run")
+    assert events == ["saved", "killed", "waited", "saved"]
+
+
+def test_notebook_pins_the_digest_and_leaves_batch_and_gpu_type_open():
+    import re
+
+    code = _notebook_code()
+    assert re.search(r'(?m)^EXPECTED_MODEL_DIGEST = "sha256:[0-9a-f]{64}"', code)
+    assert 'with open(OLLAMA_LOG, "x")' in code   # one log per server start, never overwritten
+    assert code.index("model_digest == EXPECTED_MODEL_DIGEST") < code.index("with open(DIGEST_RECORD")
+    assert "--num-batch" not in code and "OLLAMA_NUM_BATCH" not in code
+    assert not re.search(r"assert[^\n]*(gpu_name|by_batch|batch_report)", code)
+
+
+# Publication on Drive (sections 9-12): existing results are checked and reused, never overwritten, and cost no call.
+# The real notebook cells run here against the mock judge; only git, the GPU query and the Drive folder are stand-ins.
+
+_OLD, _NEW = "a" * 40, "b" * 40
+_FINAL_FILES = {"MANIFEST.json", "RUN.json", "attempts.jsonl", "judgments.jsonl", "verifier_outputs.jsonl",
+                "verifier_outputs.accounting.jsonl", "verifier_outputs.export.json", "judge_provenance.json"}
+
+
+class _Runtime:
+    """One Colab runtime: a fresh local disk and kernel over a Drive folder that outlives it."""
+
+    def __init__(self, name, specs, tmp_path, monkeypatch, capsys, *, script=(), commit=_OLD, head=None, dirty="", **changes):
+        import glob
+        import os
+        from types import SimpleNamespace
+
+        runs, inp = specs
+        path, _, digest = inp.rpartition("=")
+        self.drive, self.capsys, self.output, self.commands = tmp_path / "drive", capsys, "", []
+        self.client = FakeOllama([ACCEPT, ACCEPT, *script])   # two preflight replies first
+        monkeypatch.undo()   # drop the previous runtime's client, then restore the autouse fixtures
+        monkeypatch.setattr(judge_run, "SPLIT_FILE", tmp_path / "fixture_split.json")
+        monkeypatch.setattr(judge_run, "_sleep", lambda _: None)
+        _use_real(monkeypatch, self.client)
+
+        def fake_run(command, **_):
+            answers = {"rev-parse": head or commit, "status": dirty}
+            return SimpleNamespace(returncode=0, stdout=next((v for k, v in answers.items() if k in command), ""))
+
+        self.scope = scope = {}
+        imports, _, parameters = _notebook_cell("PROFILES = {").partition("\n\n")
+        helper = parameters[parameters.index("def sha_file"):parameters.index("REPO_URL")]
+        exec(compile(imports + "\n" + helper, "imports", "exec"), scope)  # noqa: S102 - our own notebook cell
+        scope |= {
+            "glob": glob, "REPO": "repo", "COMMIT": commit, "PROMPT_SHA256": llm_judge.prompt_hash(), "MODEL": "gpt-oss:20b",
+            "OLLAMA_VERSION": "test", "ollama_version": "test", "MODEL_BLOB": None, "gpu_name": "Tesla T4",
+            "model_digest": json_hash({"default": judge_run.MOCK_REPLY}), "OLLAMA_LOGS": str(tmp_path / name / "ollama-*.log"),
+            "PROFILE": {"dataset": "g2-dev", "inputs": {f"repo:{path}": digest}}, "RUN_ID": "dev1", "PREFLIGHT_ID": "pf",
+            "THINK": "low", "NUM_CTX": NUM_CTX, "MAX_TOKENS": 4096, "TIMEOUT_SECONDS": 900, "RECORD_INTERRUPTED": False,
+            "OUT_ROOT": str(tmp_path / name), "RESULTS_DRIVE": str(self.drive), "staged": list(runs),
+            "RUN_ARGS": [arg for spec in runs for arg in ("--run", spec)], "INPUT_ARGS": ["--inputs", inp], **changes,
+        }
+        os.makedirs(self.drive, exist_ok=True)
+        functions, marker, restore = _notebook_cell("def save_batch_log").partition("for namespace, run_id in")
+        exec(compile(functions, "cell 9", "exec"), scope)  # noqa: S102
+        scope |= {"judge": self._judge, "subprocess": SimpleNamespace(run=fake_run)}
+        exec(compile(marker + restore, "cell 9", "exec"), scope)  # noqa: S102
+        exec(compile(_notebook_cell("def publish_final"), "cell 9b", "exec"), scope)  # noqa: S102
+
+    def _judge(self, *args):
+        self.output += self.capsys.readouterr().out
+        self.commands.append(args[0])
+        code = judge_run.main(list(args))
+        shown = self.capsys.readouterr()
+        if code:
+            raise RuntimeError(shown.err)
+        return json.loads(shown.out)
+
+    def section(self, *numbers):
+        markers = {10: 'judge("preflight"', 11: 'judge("run"', 12: 'judge("freeze"'}
+        for number in numbers:
+            exec(compile(_notebook_cell(markers[number]), f"cell {number}", "exec"), self.scope)  # noqa: S102
+        self.output += self.capsys.readouterr().out
+        return self
+
+    def refuses(self, match):
+        """Sections 10, 11 and 12 all stop, without a model call and without touching a published file."""
+        before = _published(self.drive)
+        for number in (10, 11, 12):
+            with pytest.raises(RuntimeError, match=match):
+                self.section(number)
+        assert self.client.calls == [] and self.commands.count("freeze") == 0
+        assert _published(self.drive) == before
+
+
+def _published(drive):
+    return {path.relative_to(drive / "final").as_posix(): (path.read_bytes(), path.stat().st_mtime_ns)
+            for path in (drive / "final").rglob("*") if path.is_file()}
+
+
+@pytest.fixture
+def runtime(specs, tmp_path, monkeypatch, capsys):
+    return lambda name, **changes: _Runtime(name, changes.pop("specs", specs), tmp_path, monkeypatch, capsys, **changes)
+
+
+@pytest.fixture
+def final(runtime, tmp_path):
+    """A complete publication by the first runtime."""
+    runtime("one", script=[ACCEPT, REJECT, "x"]).section(10, 11, 12)
+    return tmp_path / "drive" / "final" / "dev1"
+
+
+def test_first_publication_is_complete_and_sections_can_run_again(runtime, specs, tmp_path):
+    from src.verifiers import runner
+
+    one = runtime("one", script=[ACCEPT, REJECT, "x"]).section(10, 11, 12)
+    final = tmp_path / "drive" / "final" / "dev1"
+    assert {path.name for path in final.iterdir()} == _FINAL_FILES
+    assert len(one.client.calls) == 5
+    export_hash = sha256((final / "verifier_outputs.export.json").read_bytes())
+    assert f"EXPORT_SHA256 {export_hash}\n" in one.output   # the pin the verifier runner asks for
+    candidates, runs = runner.load_runs(specs[0])
+    rows, [entry], _ = runner.load_b1([f"{final / 'verifier_outputs.export.json'}={export_hash}"], candidates, runs, split="DEV")
+    assert len(rows) == 3 and entry["by_outcome"] == {"VERDICT": 2, "INVALID_OUTPUT": 1}   # D-09 is unchanged
+    provenance = json.loads((final / "judge_provenance.json").read_text(encoding="utf-8"))
+    assert (provenance["status"], provenance["calls_by_judge_commit"]) == ("VERIFIED", {_OLD: 3})
+    assert provenance["export_sha256"] == export_hash and provenance["published_by_commit"] == _OLD
+
+    before = _published(tmp_path / "drive")
+    one.section(12, 10, 11, 12)
+    assert _published(tmp_path / "drive") == before and len(one.client.calls) == 5
+    assert one.commands.count("freeze") == 1
+
+
+@pytest.mark.parametrize("keep_mirror", [True, False])
+def test_fresh_runtime_reuses_valid_results_without_any_call(final, runtime, tmp_path, keep_mirror):
+    if not keep_mirror:
+        shutil.rmtree(tmp_path / "drive" / "mirror")
+    before, sessions = _published(tmp_path / "drive"), len(list((tmp_path / "drive" / "judge_sessions").iterdir()))
+    two = runtime("two", commit=_NEW).section(10, 11, 12)
+    assert two.client.calls == [] and two.client.probes == 0
+    assert two.commands == (["restore", "restore"] if keep_mirror else [])
+    assert _published(tmp_path / "drive") == before
+    assert len(list((tmp_path / "drive" / "judge_sessions").iterdir())) == sessions
+    assert _OLD in two.output and _NEW not in two.output   # never credited to the new commit
+
+
+@pytest.mark.parametrize("published", range(8))
+def test_interrupted_publication_is_completed_with_the_same_manifest(runtime, tmp_path, published):
+    one = runtime("one", script=[ACCEPT, REJECT, "x"]).section(10, 11)
+    save, left = one.scope["save_new"], [published]
+
+    def dying(path, blob):
+        if not left[0]:
+            raise OSError("the runtime is gone")
+        left[0] -= 1
+        save(path, blob)
+
+    one.scope["save_new"] = dying
+    with pytest.raises(OSError, match="gone"):
+        one.section(12)
+    before = _published(tmp_path / "drive") if published else {}
+    assert len(before) == published and "dev1/verifier_outputs.export.json" not in before   # the marker comes last
+
+    two = runtime("two", commit=_NEW).section(10, 11, 12)
+    after = _published(tmp_path / "drive")
+    assert two.client.calls == [] and {name.split("/")[1] for name in after} == _FINAL_FILES
+    assert {name: after[name] for name in before} == before   # nothing already published changed
+    assert two.commands.count("freeze") == (0 if published else 1)   # a published manifest is never frozen again
+    provenance = json.loads(after["dev1/judge_provenance.json"][0])
+    assert provenance["calls_by_judge_commit"] == {_OLD: 3}   # the calls belong to the commit that made them
+
+
+def test_interrupted_publication_without_a_snapshot(runtime, final, tmp_path):
+    shutil.rmtree(tmp_path / "drive" / "mirror")
+    for name in ("verifier_outputs.export.json", "judge_provenance.json", "verifier_outputs.jsonl"):
+        (final / name).unlink()
+    two = runtime("two").section(10, 11, 12)   # Drive still has every file of the frozen run
+    assert two.client.calls == [] and {path.name for path in final.iterdir()} == _FINAL_FILES
+    for name in ("verifier_outputs.export.json", "judgments.jsonl"):
+        (final / name).unlink()
+    runtime("three").refuses("không còn bản nào của judgments.jsonl")
+
+
+@pytest.mark.parametrize(("problem", "match"), [
+    ("judgments.jsonl", "sai SHA-256"), ("RUN.json", "sai SHA-256"), ("verifier_outputs.jsonl", "khác bản dựng lại"),
+    ("verifier_outputs.accounting.jsonl", "khác bản dựng lại"), ("verifier_outputs.export.json", "khác bản dựng lại"),
+    ("judge_provenance.json", "không đọc được"), ("MANIFEST.json", "không đọc được"),
+    ("-MANIFEST.json", "thiếu MANIFEST.json"), ("-attempts.jsonl", "nhưng thiếu"),
+    ("-verifier_outputs.accounting.jsonl", "nhưng thiếu"), ("+notes.txt", "file lạ"),
+    ("provenance of another run", "thuộc run hoặc export khác"),
+])
+def test_damaged_or_conflicting_results_stop_every_section(runtime, final, problem, match):
+    if problem.startswith("-"):
+        (final / problem[1:]).unlink()
+    elif problem.startswith("+"):
+        (final / problem[1:]).write_text("?", encoding="utf-8")
+    elif problem.startswith("provenance"):
+        path = final / "judge_provenance.json"
+        path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "judge_run_id": "other"}), encoding="utf-8")
+    else:
+        blob = (final / problem).read_bytes()
+        (final / problem).write_bytes(blob[:len(blob) // 2])
+    runtime("two", script=[ACCEPT] * 3).refuses(match)
+
+
+def test_conflicting_partial_publication_is_not_completed(runtime, final):
+    (final / "verifier_outputs.export.json").unlink()
+    (final / "verifier_outputs.jsonl").write_bytes(b"{}\n")
+    before = (final / "verifier_outputs.jsonl").read_bytes()
+    two = runtime("two")
+    with pytest.raises(RuntimeError, match="nội dung khác"):
+        two.section(10, 11, 12)
+    assert two.client.calls == [] and (final / "verifier_outputs.jsonl").read_bytes() == before
+    assert not (final / "verifier_outputs.export.json").exists()
+
+
+@pytest.mark.parametrize(("change", "match"), [
+    ({"TIMEOUT_SECONDS": 901}, "timeout_seconds"), ({"THINK": "high"}, "config.think"), ({"NUM_CTX": 16384}, "config.num_ctx"),
+    ({"model_digest": "sha256:" + "d" * 64}, "model_digest"), ({"PROMPT_SHA256": "sha256:" + "e" * 64}, "prompt_hash"),
+    ({"PREFLIGHT_ID": "pf2"}, "preflight"),
+])
+def test_results_of_another_configuration_are_refused(runtime, final, change, match):
+    runtime("two", script=[ACCEPT] * 3, **change).refuses(match)
+
+
+def test_results_of_another_run_or_candidate_manifest_are_refused(runtime, final, specs, tmp_path, capsys):
+    shutil.copytree(final, final.with_name("dev2"))
+    runtime("two", script=[ACCEPT] * 3, RUN_ID="dev2").refuses("run_id")
+    root = tmp_path / "cache2"
+    assert generate(["run", "--model", MOCK_MODEL, "--run-id", "b1-other", "--limit", "3"], root=root) == 0
+    digest = json.loads(capsys.readouterr().out)["manifest_hash"]
+    other = [f"{run_path(root, 'mock', DATASET_VERSION, 'b1-other')}={digest}"], specs[1]
+    runtime("three", script=[ACCEPT] * 3, specs=other).refuses("candidate_runs")
+
+
+def test_results_published_before_provenance_stay_valid_and_unattributed(runtime, final, tmp_path):
+    (final / "judge_provenance.json").unlink()   # the layout of the completed D3 run
+    before = _published(tmp_path / "drive")
+    two = runtime("two", commit=_NEW).section(10, 11, 12)
+    assert two.client.calls == [] and _published(tmp_path / "drive") == before
+    assert "CHƯA BIẾT" in two.output and _NEW not in two.output
+
+
+def test_provenance_separates_the_commits_of_a_resumed_run(runtime, tmp_path):
+    one = runtime("one", script=[ACCEPT, None, None, None]).section(10)
+    with pytest.raises(RuntimeError, match="failed 3 times"):
+        one.section(11)
+    lost = runtime("two", commit=_NEW)
+    lost.client.script = [REJECT]
+    lost.section(11, 12)
+    provenance = tmp_path / "drive" / "final" / "dev1" / "judge_provenance.json"
+    record = json.loads(provenance.read_text(encoding="utf-8"))
+    assert len(lost.client.calls) == 1
+    assert (record["status"], record["calls_by_judge_commit"]) == ("VERIFIED", {_OLD: 4, _NEW: 1})
+
+
+@pytest.mark.parametrize(("keep_second", "status"), [(True, "PARTIAL"), (False, "UNKNOWN")])
+def test_calls_before_any_recorded_session_have_no_commit(runtime, tmp_path, keep_second, status):
+    one = runtime("one", script=[ACCEPT, None, None, None]).section(10)
+    with pytest.raises(RuntimeError, match="failed 3 times"):
+        one.section(11)
+    sessions = tmp_path / "drive" / "judge_sessions"
+    for path in sessions.glob("dev-*.json"):
+        path.unlink()
+    two = runtime("two", commit=_NEW)
+    two.client.script = [REJECT]
+    two.section(11)
+    if not keep_second:
+        for path in sessions.glob("dev-*.json"):
+            path.unlink()
+    two.section(12)
+    record = json.loads((tmp_path / "drive" / "final" / "dev1" / "judge_provenance.json").read_text(encoding="utf-8"))
+    assert (record["status"], record["calls_by_judge_commit"]) == (status, {_NEW: 1} if keep_second else {})
+    assert record["calls_without_known_commit"] == (4 if keep_second else 5)
+
+
+@pytest.mark.parametrize("state", [{"head": _NEW}, {"dirty": " M src/verifiers/judge_run.py"}])
+def test_no_call_is_made_from_unpinned_or_modified_code(runtime, state):
+    one = runtime("one", **state)
+    for number in (10, 11):
+        with pytest.raises(RuntimeError, match="không phải COMMIT"):
+            one.section(number)
+    assert one.client.calls == [] and one.client.probes == 0
+
+
+def test_no_call_is_made_when_the_session_cannot_be_recorded(runtime, tmp_path):
+    one = runtime("one")
+    (tmp_path / "drive" / "judge_sessions").write_text("not a directory", encoding="utf-8")
+    with pytest.raises(OSError):
+        one.section(10)
+    assert one.client.calls == [] and one.commands == []
+
+
+def test_notebook_has_no_overwriting_copy_of_the_results():
+    code = _notebook_code()
+    assert "copytree" not in code and "rmtree(FINAL" not in code and "--takeover-lock" not in code
+    publish = code[code.index("def publish_final"):]
+    assert publish.index("for name in (MANIFEST, *run_files)") < publish.index("save_new(f\"{FINAL}/{COMPLETION}\"")
